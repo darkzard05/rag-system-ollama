@@ -67,6 +67,14 @@ class GraphState(TypedDict):
     # Citations returned by generate. Without this channel LangGraph drops them
     # from the final result, so aquery and the QA trace see no references.
     citations: list[dict[str, Any]] | None
+    # Generate returns these alongside response. Without declared channels
+    # LangGraph drops them and the QA trace records defaults for every turn.
+    confidence: float
+    prompt_version: str
+    parse_failed: bool
+    echo_detected: bool
+    over_budget: bool
+    regenerated: str
     short_query: bool  # preprocess:337 반환 키 (FIX-1: fast path 채널 드롭 방지)
     retry_count: Annotated[int, reset_or_add]
     verification_route: str | None
