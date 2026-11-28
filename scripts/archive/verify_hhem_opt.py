@@ -2,8 +2,6 @@ import asyncio
 import time
 import torch
 from ragas.metrics import FaithfulnesswithHHEM
-from ragas.llms import LangchainLLMWrapper
-from langchain_ollama import ChatOllama
 from ragas.dataset_schema import SingleTurnSample
 
 async def verify_hhem_speed():
