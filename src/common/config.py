@@ -268,6 +268,15 @@ RERANKER_ORDER: str = _get_env(
 RERANKER_MAX_LENGTH: int = _get_env(
     "RERANKER_MAX_LENGTH", _reranker_config.get("max_length", 384), int
 )
+# FlashRank ONNX session intra-op threads. A 5-pair alternating A/B on 18
+# candidate chunks measured default median 4249.5 ms (4207-4323) vs 8 threads
+# 3718.1 ms (3693-3774), with identical score vectors. The env override lets
+# benchmarks sweep it without editing config.yml.
+RERANKER_ONNX_INTRA_OP_THREADS: int = _get_env(
+    "RERANKER_ONNX_INTRA_OP_THREADS",
+    _reranker_config.get("onnx_intra_op_threads", 8),
+    int,
+)
 
 TEXT_SPLITTER_CONFIG: dict = _rag_config.get(
     "text_splitter",

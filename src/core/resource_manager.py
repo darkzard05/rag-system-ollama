@@ -38,6 +38,7 @@ from common.config import (
     OLLAMA_TIMEOUT,
     RERANKER_MAX_LENGTH,
     RERANKER_MODEL_NAME,
+    RERANKER_ONNX_INTRA_OP_THREADS,
 )
 from common.exceptions import LLMInferenceError, ResourceBuildError
 from common.system_pressure import eviction_allowed, host_pressure_exceeded
@@ -512,11 +513,27 @@ class ClientPool:
 def _build_flashranker(name: str) -> Any:
     from flashrank import Ranker
 
-    return Ranker(
+    ranker = Ranker(
         model_name=name,
         cache_dir=MODEL_CACHE_DIR,
         max_length=RERANKER_MAX_LENGTH,
     )
+    # Listwise rankers have no ONNX session; leave them untouched.
+    if not hasattr(ranker, "session"):
+        return ranker
+    try:
+        import onnxruntime as ort
+    except ImportError:
+        # Keep the library default session when onnxruntime is unavailable.
+        return ranker
+    from flashrank.Config import model_file_map
+
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = RERANKER_ONNX_INTRA_OP_THREADS
+    ranker.session = ort.InferenceSession(
+        str(ranker.model_dir / model_file_map[name]), sess_options=options
+    )
+    return ranker
 
 
 class ResourceCoordinator:

@@ -1,4 +1,7 @@
 import contextlib
+import sys
+import types
+from pathlib import Path
 from unittest.mock import patch
 
 from core.session import SessionManager
@@ -81,3 +84,80 @@ def test_build_flashranker_passes_configured_max_length(monkeypatch):
     assert isinstance(ranker, _FakeRanker)
     assert calls["model_name"] == "test-model"
     assert calls["max_length"] == 384
+
+
+def test_build_flashranker_rebuilds_onnx_session_with_configured_threads(
+    monkeypatch,
+):
+    """FlashRank ONNX 세션이 설정된 intra_op_num_threads로 재구성되어야 한다."""
+    import flashrank.Config as flashrank_config
+
+    import core.resource_manager as rm_module
+
+    calls: dict[str, object] = {}
+
+    class _FakeSessionOptions:
+        def __init__(self) -> None:
+            self.intra_op_num_threads = None
+
+    class _FakeInferenceSession:
+        def __init__(self, path, sess_options=None) -> None:
+            calls["path"] = path
+            calls["sess_options"] = sess_options
+
+    class _FakeRanker:
+        def __init__(self, **kwargs) -> None:
+            self.session = "library default"
+            self.model_dir = Path("cache") / kwargs["model_name"]
+
+    fake_ort = types.ModuleType("onnxruntime")
+    fake_ort.SessionOptions = _FakeSessionOptions
+    fake_ort.InferenceSession = _FakeInferenceSession
+
+    monkeypatch.setitem(sys.modules, "onnxruntime", fake_ort)
+    monkeypatch.setattr("flashrank.Ranker", _FakeRanker)
+    monkeypatch.setattr(
+        flashrank_config, "model_file_map", {"test-model": "model.onnx"}
+    )
+    monkeypatch.setattr(rm_module, "RERANKER_ONNX_INTRA_OP_THREADS", 8)
+
+    ranker = rm_module._build_flashranker("test-model")
+
+    assert isinstance(ranker.session, _FakeInferenceSession)
+    assert calls["path"] == str(Path("cache/test-model/model.onnx"))
+    assert calls["sess_options"].intra_op_num_threads == 8
+
+
+def test_build_flashranker_leaves_listwise_ranker_untouched(monkeypatch):
+    """session 속성이 없는 listwise 랭커는 ONNX 세션 교체 대상이 아니다."""
+    import core.resource_manager as rm_module
+
+    class _FakeRanker:
+        def __init__(self, **kwargs) -> None:
+            self.llm_model = "listwise"
+
+    monkeypatch.setattr("flashrank.Ranker", _FakeRanker)
+
+    ranker = rm_module._build_flashranker("rank_zephyr_7b_v1_full")
+
+    assert isinstance(ranker, _FakeRanker)
+    assert not hasattr(ranker, "session")
+
+
+def test_build_flashranker_keeps_default_session_without_onnxruntime(monkeypatch):
+    """onnxruntime를 못 불러오면 라이브러리 기본 세션을 유지한다."""
+    import core.resource_manager as rm_module
+
+    default_session = object()
+
+    class _FakeRanker:
+        def __init__(self, **kwargs) -> None:
+            self.session = default_session
+            self.model_dir = Path("cache") / kwargs["model_name"]
+
+    monkeypatch.setattr("flashrank.Ranker", _FakeRanker)
+    monkeypatch.setitem(sys.modules, "onnxruntime", None)
+
+    ranker = rm_module._build_flashranker("test-model")
+
+    assert ranker.session is default_session
