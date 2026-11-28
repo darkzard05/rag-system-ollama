@@ -352,6 +352,7 @@ def ordered_reference_view(
     # 유지하고, 병합 시 가장 구체적인(긴) 섹션명을 보존한다.
     page_to_refs: dict[int, dict[str, Any]] = {}
     page_to_excerpt: dict[int, str] = {}
+    fallback_excerpt_pages: set[int] = set()
     seen_text_hashes: dict[str, int] = {}
     targets: list[tuple[int, dict[str, Any]]] = []
     for cit in doc_citations:
@@ -385,10 +386,18 @@ def ordered_reference_view(
         )
 
         span = cit.get("text_span")
+        has_grounded_span = isinstance(span, str) and bool(span)
         norm = _normalize_text_for_dedup(span) if span else doc_text_map.get(sid, "")
-        span_raw = span if isinstance(span, str) and span else doc_raw_map.get(sid, "")
-        if target_p not in page_to_excerpt and span_raw:
+        span_raw = span if has_grounded_span else doc_raw_map.get(sid, "")
+        if span_raw and (
+            target_p not in page_to_excerpt
+            or (has_grounded_span and target_p in fallback_excerpt_pages)
+        ):
             page_to_excerpt[target_p] = span_raw
+            if has_grounded_span:
+                fallback_excerpt_pages.discard(target_p)
+            else:
+                fallback_excerpt_pages.add(target_p)
         if norm:
             text_hash = fast_hash(norm)
             if text_hash in seen_text_hashes:
