@@ -391,6 +391,33 @@ def _enrich_citations(
     return enriched
 
 
+async def _dispatch_citation_add(
+    objs: list[Any],
+    *,
+    base_index: int,
+    arr_len: int,
+    attempt: int,
+    docs: list[Document] | None,
+    writer: StreamWriter | None,
+    config: RunnableConfig,
+) -> None:
+    """Emit one ``citations_add`` event, skipping empty enrichment results."""
+    items = _enrich_citations(objs, docs)
+    if not items:
+        return
+    await _dispatch_event(
+        "citations_add",
+        {
+            "items": items,
+            "base_index": base_index,
+            "arr_len": arr_len,
+            "attempt": attempt,
+        },
+        writer=writer,
+        config=config,
+    )
+
+
 def _render_doc_block(d: Document, *, content: str | None = None) -> str:
     """단일 문서의 컨텍스트 렌더 조각 — format_context/CTX 가드의 공유 단위.
 
@@ -986,21 +1013,15 @@ async def _generate_pass(
                                     else:
                                         runs.append([(index, normalized)])
                                 for run in runs:
-                                    items = _enrich_citations(
-                                        [obj for _, obj in run], docs
+                                    await _dispatch_citation_add(
+                                        [obj for _, obj in run],
+                                        base_index=run[0][0],
+                                        arr_len=citation_scanner.emitted,
+                                        attempt=attempt,
+                                        docs=docs,
+                                        writer=writer,
+                                        config=config,
                                     )
-                                    if items:
-                                        await _dispatch_event(
-                                            "citations_add",
-                                            {
-                                                "items": items,
-                                                "base_index": run[0][0],
-                                                "arr_len": citation_scanner.emitted,
-                                                "attempt": attempt,
-                                            },
-                                            writer=writer,
-                                            config=config,
-                                        )
                         await _dispatch_event(
                             "response_chunk",
                             {
@@ -1026,24 +1047,17 @@ async def _generate_pass(
                 if pending_content:
                     tail_cites = citation_scanner.feed(full_response)
                     if tail_cites:
-                        items = _enrich_citations(
+                        await _dispatch_citation_add(
                             _filter_stream_cite_items(
                                 [obj for _, obj in tail_cites], docs
                             ),
-                            docs,
+                            base_index=tail_cites[0][0],
+                            arr_len=citation_scanner.emitted,
+                            attempt=attempt,
+                            docs=docs,
+                            writer=writer,
+                            config=config,
                         )
-                        if items:
-                            await _dispatch_event(
-                                "citations_add",
-                                {
-                                    "items": items,
-                                    "base_index": tail_cites[0][0],
-                                    "arr_len": citation_scanner.emitted,
-                                    "attempt": attempt,
-                                },
-                                writer=writer,
-                                config=config,
-                            )
                 await _dispatch_event(
                     "response_chunk",
                     {
@@ -1057,22 +1071,15 @@ async def _generate_pass(
             elif writer is not None and full_response:
                 tail_cites = citation_scanner.feed(full_response)
                 if tail_cites:
-                    items = _enrich_citations(
+                    await _dispatch_citation_add(
                         _filter_stream_cite_items([obj for _, obj in tail_cites], docs),
-                        docs,
+                        base_index=tail_cites[0][0],
+                        arr_len=citation_scanner.emitted,
+                        attempt=attempt,
+                        docs=docs,
+                        writer=writer,
+                        config=config,
                     )
-                    if items:
-                        await _dispatch_event(
-                            "citations_add",
-                            {
-                                "items": items,
-                                "base_index": tail_cites[0][0],
-                                "arr_len": citation_scanner.emitted,
-                                "attempt": attempt,
-                            },
-                            writer=writer,
-                            config=config,
-                        )
 
     generate_ms = (t_stream_end := time.perf_counter()) - pass_start
     generate_ms *= 1000
