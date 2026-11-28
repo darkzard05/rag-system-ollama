@@ -178,6 +178,18 @@ def _log_hydration_task_failure(task: asyncio.Task[Any]) -> None:
         logger.error(f"[RAG] 문서 하이드레이션 실패: {exc}")
 
 
+def _spawn_hydration_task(
+    docs: list[Any], tasks: list[asyncio.Task[Any]]
+) -> asyncio.Task[Any]:
+    """하이드레이션 태스크를 시작하고 강한 참조·실패 로깅을 한 곳에 묶는다."""
+    task = asyncio.create_task(hydrate_documents(docs))
+    _pending_hydration_tasks.add(task)
+    task.add_done_callback(_pending_hydration_tasks.discard)
+    task.add_done_callback(_log_hydration_task_failure)
+    tasks.append(task)
+    return task
+
+
 def _dedup_docs(docs: list, seen: set[str]) -> list:
     """rewrite 루프 재실행 시 중복 도착 문서를 제거합니다.
 
@@ -425,17 +437,7 @@ class RAGSystem:
                                 if docs:
                                     new_docs = _dedup_docs(docs, seen_doc_keys)
                                     if new_docs:
-                                        task = asyncio.create_task(
-                                            hydrate_documents(new_docs)
-                                        )
-                                        _pending_hydration_tasks.add(task)
-                                        task.add_done_callback(
-                                            _pending_hydration_tasks.discard
-                                        )
-                                        task.add_done_callback(
-                                            _log_hydration_task_failure
-                                        )
-                                        hydration_tasks.append(task)
+                                        _spawn_hydration_task(new_docs, hydration_tasks)
                             yield ("updates", chunk)
                     elif kind == "on_chain_end" and langgraph_node == "generate":
                         # on_chain_stream 미수신 환경 폴백: 노드 종료 출력 캡처.
