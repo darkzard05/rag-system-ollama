@@ -190,6 +190,18 @@ def _spawn_hydration_task(
     return task
 
 
+def _record_qa_turn(session_id: str, **fields: Any) -> None:
+    """QA 턴에 세션 컨텍스트를 채워 기록한다.
+
+    세션 id와 업로드 파일명은 호출자가 반복하지 않고 이 한 곳에서 채운다.
+    """
+    record_qa_turn(
+        session_id=session_id,
+        file_name=SessionManager.get("last_uploaded_file_name", session_id=session_id),
+        **fields,
+    )
+
+
 def _dedup_docs(docs: list, seen: set[str]) -> list:
     """rewrite 루프 재실행 시 중복 도착 문서를 제거합니다.
 
@@ -286,9 +298,9 @@ class RAGSystem:
 
             perf_report = _lazy_perf_report()
             combined_perf = {**result.get("performance", {}), "metrics": perf_report}
-            record_qa_turn(
+            _record_qa_turn(
+                self.session_id,
                 source="aquery",
-                session_id=self.session_id,
                 query=query,
                 answer=result.get("response", "") or "",
                 model=model_name,
@@ -303,9 +315,6 @@ class RAGSystem:
                 intent=str(result.get("intent", "") or ""),
                 relevant_docs=result.get("relevant_docs", []),
                 performance=result.get("performance", {}),
-                file_name=SessionManager.get(
-                    "last_uploaded_file_name", session_id=self.session_id
-                ),
             )
             return {
                 "response": result.get("response", ""),
@@ -446,9 +455,9 @@ class RAGSystem:
                             qa_generate = output
 
                 if qa_generate is not None and not _aborted:
-                    record_qa_turn(
+                    _record_qa_turn(
+                        self.session_id,
                         source="astream",
-                        session_id=self.session_id,
                         query=query,
                         answer=qa_generate.get("response", "") or "",
                         model=model_name,
@@ -471,9 +480,6 @@ class RAGSystem:
                         intent=str(qa_preprocess.get("intent", "") or ""),
                         relevant_docs=qa_docs,
                         performance=qa_generate.get("performance", {}),
-                        file_name=SessionManager.get(
-                            "last_uploaded_file_name", session_id=self.session_id
-                        ),
                     )
             except (asyncio.CancelledError, GeneratorExit):
                 # 중단(클라이언트 절단·waiter 취소·aclose) — finally에서

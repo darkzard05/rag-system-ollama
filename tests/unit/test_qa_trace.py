@@ -227,6 +227,8 @@ async def test_astream_records_last_generate_once() -> None:
     record_mock.assert_called_once()
     kwargs = record_mock.call_args.kwargs
     assert kwargs["source"] == "astream"
+    assert kwargs["session_id"] == "qa-hook"
+    assert "file_name" in kwargs
     assert kwargs["answer"] == "최종"
     assert kwargs["is_cached"] is True
     assert kwargs["intent"] == "rag"
@@ -286,6 +288,8 @@ async def test_aquery_records_once() -> None:
     assert result["response"] == "답변입니다"
     record_mock.assert_called_once()
     kwargs = record_mock.call_args.kwargs
+    assert kwargs["session_id"] == "qa-hook-query"
+    assert "file_name" in kwargs
     assert kwargs["answer"] == "답변입니다"
     assert kwargs["is_cached"] is True
     assert kwargs["intent"] == "general"
