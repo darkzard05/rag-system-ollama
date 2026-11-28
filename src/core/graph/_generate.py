@@ -345,6 +345,28 @@ def _citation_field(cit: Any, key: str, default: Any = None) -> Any:
     return getattr(cit, key, default)
 
 
+def _resolve_text_span(anchor: str, content: str) -> str:
+    """Map a model-supplied anchor onto text that actually exists in the chunk.
+
+    The 4B generator paraphrases anchors and sometimes invents them. An
+    ungrounded anchor used as ``text_span`` makes the UI highlight words the
+    source never contained. Prefer the verbatim anchor, then a
+    case/whitespace-insensitive match against the source, then the chunk's
+    leading text (the existing empty-anchor fallback). All paths are local and
+    add no LLM calls or output tokens.
+    """
+    if not anchor:
+        return content[:100]
+    if anchor in content:
+        return anchor
+    pattern = r"\s+".join(re.escape(part) for part in anchor.split())
+    if pattern:
+        match = re.search(pattern, content, flags=re.IGNORECASE)
+        if match is not None:
+            return content[match.start() : match.end()]
+    return content[:100]
+
+
 def _enrich_citations(
     raw_citations: list[Any], docs: list[Document] | None
 ) -> list[dict[str, Any]]:
@@ -381,7 +403,7 @@ def _enrich_citations(
         enriched.append(
             {
                 "doc_id": cid,
-                "text_span": anchor or content[:100],
+                "text_span": _resolve_text_span(anchor, content),
                 "section": meta.get("section_path")
                 or meta.get("current_section", "일반 본문"),
                 "page": meta.get("page", 1),
