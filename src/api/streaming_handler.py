@@ -18,7 +18,7 @@ from api.stream_pipeline import (
     get_streaming_handler,
 )
 from api.stream_pipeline import _estimate_tokens as _estimate_tokens
-from common.config import UI_CONTENT_BUFFER_SIZE  # noqa: F401
+from common.config import UI_CONTENT_BUFFER_SIZE
 
 __all__ = [
     "AdaptiveStreamingController",

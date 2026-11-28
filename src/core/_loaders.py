@@ -168,7 +168,7 @@ def _get_torch():
             # 서브모듈을 명시적으로 로드해야 테스트의
             # patch("torch.cuda.is_available") 가 일관되게 적용된다
             # (lazy 로딩 시 패치가 누수됨).
-            import torch.cuda  # noqa: F401
+            import torch.cuda
 
             _torch = _torch_module
         except ImportError:

@@ -34,7 +34,7 @@ from ui.components.reference_plan import (
 # Re-export every merged name so all ``from ui.components.streaming import …``
 # paths (including chat.py, tests, and the old sibling-module stubs) keep
 # working unchanged.
-from ui.components.streaming_core import (  # noqa: E402
+from ui.components.streaming_core import (
     _AUX_STATE_KEY,
     _build_process,
     _clear_aux_state,

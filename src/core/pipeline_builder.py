@@ -49,7 +49,7 @@ def _warmup_faiss_import() -> None:
     except Exception as e:
         logger.debug(f"[RAG] [INDEX] FAISS 프리로드 스킵: {e}")
     try:
-        import torch  # noqa: F401
+        import torch
 
         if torch.cuda.is_available():
             torch.cuda.get_device_properties(0)
