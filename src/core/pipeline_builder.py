@@ -191,6 +191,33 @@ async def _schedule_model_preload() -> None:
             logger.warning("[RAG] [PRELOAD] 프리로드 태스크 생성 실패", exc_info=True)
 
 
+def _make_progress_reporter(
+    on_event: Callable[[BuildEvent], Any] | None,
+    on_progress: Callable[[int], Any] | None,
+) -> Callable[[BuildPhase, int, str], None]:
+    """타입 이벤트 + 레거시 pct 콜백을 함께 발행하는 진행률 보고자를 묶는다.
+
+    레거시 pct 콜백은 P3에서 제거 예정이며, 그때 이 한 곳만 손보면 된다.
+    """
+
+    def report(phase: BuildPhase, pct: int, status_text: str = "") -> None:
+        if on_event is not None:
+            try:
+                on_event(
+                    BuildEvent(
+                        phase=phase,
+                        pct=pct,
+                        detail_key=PHASE_DETAIL_KEY.get(phase, ""),
+                        status=status_text,
+                    )
+                )
+            except Exception as e:
+                logger.warning(f"[RAG] [INDEX] on_event 콜백 실패 — 우회: {e}")
+        emit_progress(on_progress, pct, detail=status_text)
+
+    return report
+
+
 class PipelineBuilder:
     """
     RAG 파이프라인 구축 전담 서비스.
@@ -333,21 +360,7 @@ class PipelineBuilder:
                     "파이프라인 구축이 사용자에 의해 취소되었습니다"
                 )
 
-        def _report(phase: BuildPhase, pct: int, status_text: str = "") -> None:
-            """타입 이벤트 + 레거시 pct 콜백 이중 발행 (P3에 레거시 제거)."""
-            if on_event is not None:
-                try:
-                    on_event(
-                        BuildEvent(
-                            phase=phase,
-                            pct=pct,
-                            detail_key=PHASE_DETAIL_KEY.get(phase, ""),
-                            status=status_text,
-                        )
-                    )
-                except Exception as e:
-                    logger.warning(f"[RAG] [INDEX] on_event 콜백 실패 — 우회: {e}")
-            emit_progress(on_progress, pct, detail=status_text)
+        _report = _make_progress_reporter(on_event, on_progress)
 
         start_time = time.time()
         logger.debug(f"[RAG] [INDEX] 파이프라인 구축 시작: {file_name}")
@@ -554,20 +567,7 @@ class PipelineBuilder:
         완료된 것이므로, 기존 코퍼스와 연결된 캐시/메모를 무효화합니다.
         """
 
-        def _report(phase: BuildPhase, pct: int, status_text: str = "") -> None:
-            if on_event is not None:
-                try:
-                    on_event(
-                        BuildEvent(
-                            phase=phase,
-                            pct=pct,
-                            detail_key=PHASE_DETAIL_KEY.get(phase, ""),
-                            status=status_text,
-                        )
-                    )
-                except Exception as e:
-                    logger.warning(f"[RAG] [INDEX] on_event 콜백 실패 — 우회: {e}")
-            emit_progress(on_progress, pct, detail=status_text)
+        _report = _make_progress_reporter(on_event, on_progress)
 
         _report(BuildPhase.REGISTERING, 85, "Building graph workflow...")
         if fresh_build:
