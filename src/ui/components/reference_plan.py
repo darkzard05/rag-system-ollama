@@ -419,10 +419,13 @@ def adopt_prewarmed_annotations(
     """
     _ = wait_s  # 하위 호환 시그니처: 렌더 스레드 대기에 사용하지 않음
     _t_join = time.perf_counter()
-    expected = _build_reference_plan(documents, citations, msg_id)
+    # Only the documents signature decides adoption. Building the full plan here
+    # reorders and hashes every citation on the render thread for a value the
+    # active plan already carries.
+    expected_docs_signature = _docs_signature(documents)
     with _registry_lock:
         active = _ACTIVE_PLANS.get((sid, msg_id))
-        if active is None or active.docs_signature != expected.docs_signature:
+        if active is None or active.docs_signature != expected_docs_signature:
             _ACTIVE_PLANS.pop((sid, msg_id), None)
             return None
         future = _PREWARM_FUTURES.get(active.docs_signature)
