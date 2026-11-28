@@ -470,23 +470,7 @@ def _retry_stopped_answer(sid: str, query: str) -> None:
     """중단된 턴의 마지막 질문을 새 스트리밍 플레이스홀더로 재제출하는 콜백."""
     if not query.strip():
         return
-    stream_msg_id = str(uuid.uuid4())
-    SessionManager.add_message(
-        "assistant",
-        "",
-        msg_type="streaming",
-        msg_id=stream_msg_id,
-        query=query,
-        thought="",
-        documents=[],
-        metrics={},
-        citations=[],
-        processed_content=None,
-        session_id=sid,
-    )
-    SessionManager.set("is_generating_answer", True, sid)
-    SessionManager.set("generation_cancel", False, sid)
-    SessionManager.set("active_stream_msg_id", stream_msg_id, sid)
+    _start_streaming_turn(sid, query)
 
 
 def _draw_streaming_message(msg: dict[str, Any], current_sid: str) -> None:
@@ -557,6 +541,37 @@ def _record_turn_start(sid: str, msg_id: str, t_start: float) -> None:
     """Persist the turn start clock for post-stream [PERF] elapsed baselines."""
     SessionManager.set("perf_turn_start", t_start, session_id=sid)
     SessionManager.set("perf_turn_msg_id", msg_id, session_id=sid)
+
+
+def _start_streaming_turn(
+    sid: str, query: str, *, turn_start: float | None = None
+) -> str:
+    """Create the empty streaming placeholder and arm the generation flags.
+
+    ``generation_cancel`` is always cleared: a Stop click queued during the
+    previous run must not cancel this turn. The perf clock is optional so the
+    retry path keeps its original no-clock behavior.
+    """
+    stream_msg_id = str(uuid.uuid4())
+    SessionManager.add_message(
+        "assistant",
+        "",
+        msg_type="streaming",
+        msg_id=stream_msg_id,
+        query=query,
+        thought="",
+        documents=[],
+        metrics={},
+        citations=[],
+        processed_content=None,
+        session_id=sid,
+    )
+    SessionManager.set("is_generating_answer", True, sid)
+    SessionManager.set("generation_cancel", False, sid)
+    SessionManager.set("active_stream_msg_id", stream_msg_id, sid)
+    if turn_start is not None:
+        _record_turn_start(sid, stream_msg_id, turn_start)
+    return stream_msg_id
 
 
 def report_rerun_wall_if_pending(sid: str) -> None:
@@ -707,24 +722,9 @@ def render_chat_input_area() -> None:
         elif SessionManager.is_ready_for_chat(session_id=current_sid):
             pending_sample = (_consume_sample_question() or "").strip()
             SessionManager.add_message("user", pending_sample, session_id=current_sid)
-            stream_msg_id = str(uuid.uuid4())
-            SessionManager.add_message(
-                "assistant",
-                "",
-                msg_type="streaming",
-                msg_id=stream_msg_id,
-                query=pending_sample,
-                thought="",
-                documents=[],
-                metrics={},
-                citations=[],
-                processed_content=None,
-                session_id=current_sid,
+            _start_streaming_turn(
+                current_sid, pending_sample, turn_start=time.perf_counter()
             )
-            SessionManager.set("is_generating_answer", True, current_sid)
-            SessionManager.set("generation_cancel", False, current_sid)
-            SessionManager.set("active_stream_msg_id", stream_msg_id, current_sid)
-            _record_turn_start(current_sid, stream_msg_id, time.perf_counter())
             # 조기 return 금지: 입력창을 항상 렌더해 DOM 순서를 유지한다.
             # 타임라인 브랜치가 이 run 후반부에서 스트림을 소비한다.
         # 준비 미완료면 큐에 남겨 유실을 막고 입력창 렌더로 진행한다.
@@ -780,27 +780,7 @@ def render_chat_input_area() -> None:
             # 서로 다른 script run으로 분할해, 프론트엔드 submittedRunScope가
             # 초기화되어 submit_mode="stop"의 ■ 중지 버튼이 렌더되지 않는다
             # (Playwright 실측: split-rerun 패턴 stop 버튼 0개 vs 동일 실행 패턴 1개).
-            stream_msg_id = str(uuid.uuid4())
-            SessionManager.add_message(
-                "assistant",
-                "",
-                msg_type="streaming",
-                msg_id=stream_msg_id,
-                query=query_text,
-                thought="",
-                documents=[],
-                metrics={},
-                citations=[],
-                processed_content=None,
-                session_id=current_sid,
-            )
-            SessionManager.set("is_generating_answer", True, current_sid)
-            # [Phase2-Oracle] 이전 턴에 잔존한 스테일 취소 플래그 제거: 동기 단일-런
-            # 동안 큐에 쌓인 Stop 클릭은 런 종료 후에만 반영되므로, 다음 제출 시
-            # 플래그를 항상 초기화해야 새 질문이 오작동 취소되지 않는다.
-            SessionManager.set("generation_cancel", False, current_sid)
-            SessionManager.set("active_stream_msg_id", stream_msg_id, current_sid)
-            _record_turn_start(current_sid, stream_msg_id, _t_submit)
+            _start_streaming_turn(current_sid, query_text, turn_start=_t_submit)
             logger.debug(
                 "[PERF] submit handler: setup took %.3fs",
                 time.perf_counter() - _t_submit,
