@@ -18,6 +18,7 @@ from core.session import SessionManager
 from ui.components.common import (
     get_doc_metadata,
     navigate_to_page,
+    resolve_pdf_annotations,
     show_pdf_error,
     ui_error,
 )
@@ -503,17 +504,7 @@ def render_pdf_viewer(pdf_path, current_page, file_hash):
         from streamlit_pdf_viewer import pdf_viewer  # lazy: PDF 표시 시에만 import
 
         sid = SessionManager.get_session_id()
-        raw_annotations = SessionManager.get("pdf_annotations", [], session_id=sid)
-        if isinstance(raw_annotations, dict):
-            annotations = (
-                raw_annotations.get("annotations", [])
-                if raw_annotations.get("file_hash") == file_hash
-                else []
-            )
-        else:
-            annotations = raw_annotations  # legacy list 형식 호환
-        if not isinstance(annotations, list):
-            annotations = []
+        annotations = resolve_pdf_annotations(sid, file_hash)
         scoped_annotations = _page_scoped_annotations(annotations, current_page)
         annotations_sig = (
             fast_hash(

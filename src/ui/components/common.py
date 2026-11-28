@@ -53,6 +53,18 @@ def retry_actions(message: str, cta: str, retry_kind: str) -> dict[str, Any]:
     }
 
 
+def resolve_pdf_annotations(sid: str, file_hash: str | None) -> list[dict[str, Any]]:
+    """Read annotations for one PDF file, keeping legacy list payloads valid."""
+    raw = SessionManager.get("pdf_annotations", [], session_id=sid)
+    if isinstance(raw, dict):
+        annotations = (
+            raw.get("annotations", []) if raw.get("file_hash") == file_hash else []
+        )
+    else:
+        annotations = raw
+    return annotations if isinstance(annotations, list) else []
+
+
 # ---------------------------------------------------------------------------
 # Document metadata extraction (D2): was duplicated 3x in chat/streaming
 # ---------------------------------------------------------------------------

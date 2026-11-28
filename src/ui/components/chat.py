@@ -29,6 +29,7 @@ from ui.components.chat_autoscroll import render_autoscroll_sentinel
 from ui.components.common import (
     AVATARS,
     format_chat_display_text,
+    resolve_pdf_annotations,
     retry_actions,
     role_avatar,
     status_line,
@@ -819,17 +820,7 @@ def _current_page_annotations(sid: str) -> list[dict[str, Any]]:
     from ui.components.viewer import _page_scoped_annotations
 
     file_hash = SessionManager.get("file_hash", None, session_id=sid)
-    raw_annotations = SessionManager.get("pdf_annotations", [], session_id=sid)
-    if isinstance(raw_annotations, dict):
-        annotations = (
-            raw_annotations.get("annotations", [])
-            if raw_annotations.get("file_hash") == file_hash
-            else []
-        )
-    else:
-        annotations = raw_annotations
-    if not isinstance(annotations, list):
-        return []
+    annotations = resolve_pdf_annotations(sid, file_hash)
     try:
         current_page = max(
             1, int(SessionManager.get("current_page", 1, session_id=sid) or 1)
