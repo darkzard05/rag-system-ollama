@@ -4,7 +4,7 @@ from typing import Any
 
 import streamlit as st
 
-from ui.components.common import AVATARS
+from ui.components.common import AVATARS, retry_actions
 from ui.components.doc_analysis.actions import on_cancel as _cancel_rebuild
 from ui.components.doc_analysis.panel import render_document_panel
 from ui.strings import t
@@ -30,13 +30,7 @@ def _render_build_card(sid: str, build: Any = None) -> None:
 
 
 def get_build_error_actions(error_msg: str) -> dict[str, Any]:
-    return {
-        "message": error_msg,
-        "cause": error_msg,
-        "retryable": True,
-        "retry_kind": "rebuild",
-        "cta": [t("action_retry_build")],
-    }
+    return retry_actions(error_msg, t("action_retry_build"), "rebuild")
 
 
 @st.fragment()

@@ -29,6 +29,7 @@ from ui.components.chat_autoscroll import render_autoscroll_sentinel
 from ui.components.common import (
     AVATARS,
     format_chat_display_text,
+    retry_actions,
     role_avatar,
     status_line,
     ui_error,
@@ -409,13 +410,7 @@ def _final_status_line(
 def get_stopped_answer_actions() -> dict[str, Any]:
     """중단된 답변용 구조화 액션 (chat_build.get_build_error_actions 미러링)."""
     message = t("status_stopped")
-    return {
-        "message": message,
-        "cause": message,
-        "retryable": True,
-        "retry_kind": "answer",
-        "cta": [t("action_retry_answer")],
-    }
+    return retry_actions(message, t("action_retry_answer"), "answer")
 
 
 def _last_user_query() -> str:

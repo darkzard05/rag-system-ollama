@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import html
 import time
+from typing import Any
 
 import streamlit as st
 from streamlit.errors import StreamlitAPIException
@@ -39,6 +40,17 @@ AVATARS: dict[str, str] = {
 def role_avatar(role: str) -> str:
     """Return the canonical avatar emoji for a chat role."""
     return AVATARS.get(role, "👤")
+
+
+def retry_actions(message: str, cta: str, retry_kind: str) -> dict[str, Any]:
+    """Build the retry-action payload shared by build and answer retries."""
+    return {
+        "message": message,
+        "cause": message,
+        "retryable": True,
+        "retry_kind": retry_kind,
+        "cta": [cta],
+    }
 
 
 # ---------------------------------------------------------------------------
