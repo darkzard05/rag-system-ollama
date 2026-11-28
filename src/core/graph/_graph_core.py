@@ -423,6 +423,17 @@ def _doc_stable_id(doc: Document) -> str:
     return doc_stable_id(doc)
 
 
+def _safe_score(raw: Any) -> float:
+    """Convert a score to float, mapping None/invalid/NaN to 0.0."""
+    if raw is None:
+        return 0.0
+    try:
+        val = float(raw)
+        return 0.0 if (val != val) else val  # NaN 방어 (val != val is True for NaN)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 # ============================================================================
 # _json_utils 섹션 — JSON 복구 헬퍼 (GENERATE 단계 파싱 실패 폴백, pure move)
 # ============================================================================

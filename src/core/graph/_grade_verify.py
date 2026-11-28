@@ -44,6 +44,7 @@ from core.graph._graph_core import (
     _get_session_id,
     _repair_json,
     _safe_invoke,
+    _safe_score,
     _start_speculative_generate,
     _strip_json_fence,
     get_state_attr,
@@ -184,13 +185,7 @@ def _safe_rerank_score(doc: Document) -> float:
         if hasattr(doc, "metadata") and doc.metadata
         else None
     )
-    if raw is None:
-        return 0.0
-    try:
-        val = float(raw)
-        return 0.0 if (val != val) else val  # NaN 방어 (val != val is True for NaN)
-    except (TypeError, ValueError):
-        return 0.0
+    return _safe_score(raw)
 
 
 async def grade_documents(

@@ -31,6 +31,7 @@ from core.graph._graph_core import (
     _is_valid_query_cache_value,
     _query_cache_key,
     _reset_stage_timings,
+    _safe_score,
     get_state_attr,
     query_cache_model,
 )
@@ -740,16 +741,6 @@ async def retrieve_and_rerank(
     _add_stage_ms("retrieve_ms", total_ms)
     _retrieve_op.__exit__(None, None, None)
     return {"relevant_docs": merged_context_docs}
-
-
-def _safe_score(raw: Any) -> float:
-    if raw is None:
-        return 0.0
-    try:
-        val = float(raw)
-        return 0.0 if (val != val) else val
-    except (TypeError, ValueError):
-        return 0.0
 
 
 def _safe_int(raw: Any, default: int = 0) -> int:
