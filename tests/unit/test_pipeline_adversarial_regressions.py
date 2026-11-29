@@ -210,3 +210,46 @@ def test_identical_text_on_different_pages_stays_retrievable(monkeypatch) -> Non
     assert 1 in pages and 2 in pages
 
 
+def test_api_query_protects_its_session(monkeypatch) -> None:
+    import core.rag_core as rc
+
+    sid = "api-liveness-test"
+    SessionManager.reset()
+    SessionManager.init_session(sid)
+    SessionManager.set("file_hash", "h", session_id=sid)
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    class _BlockingEngine:
+        async def ainvoke(self, state, config):
+            started.set()
+            await release.wait()
+            return {"response": "late", "relevant_docs": [], "citations": []}
+
+    async def _prepare(*args, **kwargs):
+        return {"configurable": {}}
+
+    async def _engine(self):
+        return _BlockingEngine()
+
+    monkeypatch.setattr(rc, "prepare_query_config_or_build", _prepare)
+    monkeypatch.setattr(rc.RAGSystem, "_get_rag_engine", _engine)
+
+    async def _run():
+        rag = rc.RAGSystem(session_id=sid)
+        task = asyncio.create_task(rag.aquery("q"))
+        await started.wait()
+        during = SessionManager.get("is_generating_answer", False, session_id=sid)
+        rag.clear_session()
+        kept_hash = SessionManager.get("file_hash", None, session_id=sid)
+        release.set()
+        await task
+        return during, kept_hash
+
+    during, kept_hash = asyncio.run(_run())
+
+    assert during is True
+    assert kept_hash == "h"
+    assert SessionManager.get("is_generating_answer", True, sid) is False
+
+
