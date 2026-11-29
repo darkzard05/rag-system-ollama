@@ -192,8 +192,8 @@ def _bind_file_owner(file_hash: str, user_id: str) -> None:
         if entry is None:
             _file_owners[file_hash] = (user_id, bound_at, frozenset({user_id}))
         else:
-            # 재업로드는 파일 mtime과 보존 기간을 갱신하므로 소유권도 함께 갱신한다.
-            # 같은 바이트를 올린 모든 사용자가 새 보존 기간 동안 접근할 수 있어야 한다.
+            # A re-upload refreshes retention, so refresh ownership too. Every
+            # uploader of the same bytes keeps access for the new window.
             _file_owners[file_hash] = (entry[0], bound_at, entry[2] | {user_id})
 
 

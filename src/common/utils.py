@@ -226,8 +226,8 @@ _RE_WORD_CLEAN = re.compile(r"[^\w\d]+")
 
 def _build_line_boxes(coords: list, page_val: int, content: str) -> list[dict]:
     """단일 페이지 좌표에서 줄 단위 하이라이트 박스 annotation 목록 생성."""
-    # 좌표 캐시는 JSON 경계다. 잘린 튜플 하나가 전체 하이라이트 추출을
-    # 중단시키지 않도록 5필드 좌표만 정규화해 사용한다.
+    # The coord cache is a JSON boundary. Drop truncated entries so one bad
+    # tuple cannot abort the whole highlight extraction.
     normalized: list[tuple[float, float, float, float, str]] = []
     for coord in coords:
         if not isinstance(coord, (list, tuple)) or len(coord) < 5:
@@ -479,8 +479,8 @@ def _extract_search_sentences(content: str, min_len: int = 20) -> list[str]:
     for s in raw_sentences:
         s = s.strip()
 
-        # [필터링 1] 최소 길이 상향 (8 -> 20). 짧은 grounded span은 호출자가
-        # 명시적으로 낮춰 전달한다.
+        # Minimum length was raised from 8 to 20. Callers pass a lower value
+        # for an explicit grounded span.
         if len(s) < min_len:
             continue
 
