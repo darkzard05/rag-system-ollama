@@ -7,6 +7,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from langchain_core.documents import Document
 
 import core.graph._grade_verify as gv
+from core.build_state import (
+    BuildEvent,
+    BuildPhase,
+    apply_event,
+    initial_build_state,
+)
 from core.graph._generate import format_context
 from core.graph._grade_verify import grade_documents
 from core.graph._graph_core import _recover_citations
@@ -76,3 +82,13 @@ def test_recover_citations_skips_doc_id_echoed_in_answer() -> None:
     )
 
     assert _recover_citations(blob) == [{"doc_id": "bbb222", "anchor": "real two"}]
+
+
+def test_build_phase_does_not_regress_at_same_pct() -> None:
+    state = initial_build_state("doc.pdf", "h")
+
+    apply_event(state, BuildEvent(BuildPhase.INDEXING, 60))
+    apply_event(state, BuildEvent(BuildPhase.CHUNKING, 60))
+
+    assert state.phase == BuildPhase.INDEXING
+    assert state.pct == 60

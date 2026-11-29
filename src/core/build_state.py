@@ -96,6 +96,9 @@ def is_terminal(phase: BuildPhase) -> bool:
     return phase in TERMINAL_PHASES
 
 
+_PHASE_RANK = {phase: rank for rank, phase in enumerate(BuildPhase)}
+
+
 def apply_event(state: BuildState, event: BuildEvent) -> BuildState:
     """이벤트를 상태에 반영한다 (제자리 변이 후 동일 객체 반환).
 
@@ -104,7 +107,13 @@ def apply_event(state: BuildState, event: BuildEvent) -> BuildState:
     """
     if is_terminal(state.phase):
         return state
-    if not is_terminal(event.phase) and event.pct < state.pct:
+    if not is_terminal(event.phase) and (
+        event.pct < state.pct
+        or (
+            event.pct == state.pct
+            and _PHASE_RANK[event.phase] < _PHASE_RANK[state.phase]
+        )
+    ):
         return state
     state.phase = event.phase
     state.pct = max(0, min(100, event.pct))
