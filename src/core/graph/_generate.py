@@ -51,6 +51,7 @@ from core.graph._graph_core import (
     _query_cache_key,
     _recover_citations,
     _repair_json,
+    _safe_score,
     _sanitize_channel_value,
     _stage_timing_var,
     _strip_json_fence,
@@ -456,7 +457,7 @@ def _render_doc_block(d: Document, *, content: str | None = None) -> str:
         "current_section", "일반 본문"
     )
     page = d.metadata.get("page", "?")
-    score = d.metadata.get("rerank_score", d.metadata.get("score", 0.0))
+    score = _safe_score(d.metadata.get("rerank_score", d.metadata.get("score", 0.0)))
     return (
         f"[doc:{stable_id}] [section:{section}] [page:{page}] [score:{score:.3f}]\n"
         f"{rendered_content}\n\n"
