@@ -331,6 +331,7 @@ class RAGSystem:
                 if cached_context is not None
                 else format_context(docs),
                 "documents": docs,
+                "citations": result.get("citations", []),
                 "performance": combined_perf,
             }
         finally:

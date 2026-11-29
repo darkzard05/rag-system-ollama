@@ -1,4 +1,3 @@
-# ruff: noqa: F401
 """Regressions for weaknesses found by adversarial pipeline review."""
 
 import asyncio
@@ -284,3 +283,32 @@ def test_ui_sync_mirrors_a_snapshot(monkeypatch) -> None:
     assert mirrored["status_logs"] == ["first"]
 
 
+def test_aquery_returns_graph_citations(monkeypatch) -> None:
+    import core.rag_core as rc
+
+    sid = "aquery-citations-test"
+    SessionManager.reset()
+    SessionManager.init_session(sid)
+    SessionManager.set("file_hash", "h1", session_id=sid)
+    citations = [{"doc_id": "abc", "text_span": "exact words", "page": 2}]
+
+    class _Engine:
+        async def ainvoke(self, state, config):
+            return {
+                "response": "answer",
+                "relevant_docs": [],
+                "citations": citations,
+            }
+
+    async def _prepare(*args, **kwargs):
+        return {"configurable": {}}
+
+    async def _engine(self):
+        return _Engine()
+
+    monkeypatch.setattr(rc, "prepare_query_config_or_build", _prepare)
+    monkeypatch.setattr(rc.RAGSystem, "_get_rag_engine", _engine)
+
+    result = asyncio.run(rc.RAGSystem(session_id=sid).aquery("q"))
+
+    assert result["citations"] == citations
