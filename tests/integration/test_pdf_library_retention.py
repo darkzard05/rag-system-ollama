@@ -141,7 +141,11 @@ def test_retained_pdf_owner_outlives_session_ttl(tmp_path: Path):
     pdf_file = tmp_path / f"{file_hash}.pdf"
     pdf_file.write_bytes(b"%PDF-1.4 retained")
     with api._owners_lock:
-        api._file_owners[file_hash] = ("test-user", time.time() - 8 * 24 * 3600)
+        api._file_owners[file_hash] = (
+            "test-user",
+            time.time() - 8 * 24 * 3600,
+            frozenset({"test-user"}),
+        )
     try:
         with patch("src.api.api_server.PDF_STORAGE_DIR", str(tmp_path)):
             api._sweep_stale_owners()

@@ -24,7 +24,7 @@ Provides external access to RAG capabilities via a FastAPI server with REST endp
 ## AUTH & OWNERSHIP
 - **Bootstrap** (`_bootstrap_credentials`): admin account (username `admin_user`, role `admin`) created at boot. Uses `TEST_ADMIN_PASSWORD` (else a random password is generated and printed to stderr once) and `TEST_API_KEY` (else a random 24h key is generated and printed to stderr once). Credentials go to **stderr**, never the file logger.
 - **State persistence**: users/sessions/API keys + a durable **deny-list** (revocation) are persisted to `AUTH_STATE_FILE` (default `.model_cache/auth_state.json`). JWT secret is persisted to `AUTH_SECRET_FILE` (default `.model_cache/.jwt_secret`, `0o600`) when `JWT_SECRET_KEY` is unset. Revocation survives restarts.
-- **Ownership policy**: files **fail-closed** (unbound or foreign file → `403` on `/api/v1/pdf/{hash}`); sessions **fail-open** (unbound session accessible to any authenticated user — documented shared-legacy). Bindings are first-wins at upload start.
+- **Ownership policy**: files **fail-closed** (unbound file or foreign uploader → `403` on `/api/v1/pdf/{hash}`); every uploader of identical bytes is granted access because the hash is the content. Sessions **fail-open** (unbound session accessible to any authenticated user — documented shared-legacy). Session bindings are first-wins at upload start.
 
 ## PDF LIFECYCLE
 - Uploads are persisted content-addressed (`{hash}.pdf`) under `PDF_STORAGE_DIR` = `data/temp/pdf_library` and retained 30 days via the retention sweep (`_sweep_expired_library_files`).

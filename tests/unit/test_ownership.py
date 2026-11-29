@@ -30,7 +30,7 @@ def test_stale_session_owner_swept():
 
 def test_stale_file_owner_swept():
     """디스크에 존재하지 않는 파일 소유권 항목은 _sweep_stale_owners 로 제거되어야 합니다."""
-    api._file_owners["b" * 64] = ("user-x", time.time())
+    api._file_owners["b" * 64] = ("user-x", time.time(), frozenset({"user-x"}))
     api._sweep_stale_owners()
     assert "b" * 64 not in api._file_owners
 
@@ -71,3 +71,19 @@ def test_header_body_session_match_or_absent_allowed():
     """헤더=본문 일치 또는 헤더 미지정(default)은 허용됩니다."""
     api._reject_session_mismatch("same-sid", "same-sid")
     api._reject_session_mismatch("default", "body-sid")
+
+
+def test_second_uploader_of_identical_bytes_can_serve_the_file():
+    """Content-addressed bytes belong to every user who uploaded them."""
+    from fastapi import HTTPException
+
+    api._file_owners.clear()
+    file_hash = "d" * 64
+    api._bind_file_owner(file_hash, "user-a")
+    api._bind_file_owner(file_hash, "user-b")
+
+    api._require_file_owner(file_hash, "user-a")
+    api._require_file_owner(file_hash, "user-b")
+    with pytest.raises(HTTPException) as exc_info:
+        api._require_file_owner(file_hash, "user-c")
+    assert exc_info.value.status_code == 403

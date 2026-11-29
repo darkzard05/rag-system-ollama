@@ -28,8 +28,9 @@ auth_scheme = HTTPBearer()
 auth_manager = AuthenticationManager()
 
 # --- 세션/파일 소유권 레지스트리 ---
-# session_id/file_hash -> (소유 user_id, 바인딩 시각 epoch).
-# 값 타입: 바인딩 시각을 포함한 tuple(만료 항목 스윕용).
+# session_id -> (소유 user_id, 바인딩 시각 epoch).
+# file_hash -> (첫 업로더, 바인딩 시각 epoch, 동일 바이트를 업로드한 사용자 집합).
+# 파일은 내용 주소이므로 같은 해시를 올린 모든 사용자가 같은 파일을 볼 수 있다.
 _OWNER_TTL_SECONDS = 7 * 24 * 3600
 # PDF 라이브러리 보존 기간: 세션 정리와 분리되어 오래된 업로드 파일을 수거
 _PDF_RETENTION_DAYS = 30
@@ -41,7 +42,8 @@ MAX_SESSION_ID_LENGTH = 64
 _PDF_SCAN_FALLBACK_LIMIT = 200
 
 _session_owners: dict[str, tuple[str, float]] = {}
-_file_owners: dict[str, tuple[str, float]] = {}
+_FileOwnerEntry = tuple[str, float, frozenset[str]]
+_file_owners: dict[str, _FileOwnerEntry] = {}
 _owners_lock = threading.RLock()
 
 # 프로세스 단위 부트스트랩 게이트.
@@ -179,16 +181,19 @@ def _reject_session_mismatch(header_sid: str, body_sid: str) -> None:
 
 def _bind_file_owner(file_hash: str, user_id: str) -> None:
     with _owners_lock:
-        if file_hash not in _file_owners:
-            _file_owners[file_hash] = (user_id, time.time())
+        entry = _file_owners.get(file_hash)
+        if entry is None:
+            _file_owners[file_hash] = (user_id, time.time(), frozenset({user_id}))
+        elif user_id not in entry[2]:
+            # 같은 바이트를 올린 사용자도 자신의 PDF를 볼 수 있어야 한다.
+            _file_owners[file_hash] = (entry[0], entry[1], entry[2] | {user_id})
 
 
 def _require_file_owner(file_hash: str, user_id: str) -> None:
     with _owners_lock:
         entry = _file_owners.get(file_hash)
-    owner = entry[0] if entry else None
-    # fail-closed: 미등록(unbound) 또는 타인 소유 파일은 403.
-    if owner is None or owner != user_id:
+    # fail-closed: 미등록(unbound)이거나 업로드하지 않은 사용자는 403.
+    if entry is None or user_id not in entry[2]:
         raise HTTPException(status_code=403, detail="문서에 접근할 권한이 없습니다.")
 
 
@@ -205,8 +210,8 @@ def _sweep_stale_owners() -> None:
             if now - entry[1] > _OWNER_TTL_SECONDS:
                 del _session_owners[session_id]
         storage = Path(_app_server_module().PDF_STORAGE_DIR)
-        for file_hash, entry in list(_file_owners.items()):
-            stale = now - entry[1] > file_ttl
+        for file_hash, file_entry in list(_file_owners.items()):
+            stale = now - file_entry[1] > file_ttl
             if stale or not (storage / f"{file_hash}.pdf").exists():
                 del _file_owners[file_hash]
 
