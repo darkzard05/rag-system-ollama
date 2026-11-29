@@ -112,3 +112,15 @@ def test_nested_citations_key_does_not_hide_top_level_array() -> None:
     out = scanner.feed(blob)
     assert [(index, obj["doc_id"]) for index, obj in out] == [(0, 1)]
     assert scanner.emitted == 1
+
+
+def test_unescaped_quote_and_brace_in_answer_do_not_hide_citations() -> None:
+    blob = '{"final_answer": "See "x} here", "citations": [' + _CITE + "]}"
+    for step in (len(blob), 7):
+        scanner = PartialCitationScanner()
+        accumulated = ""
+        harvested: list[int] = []
+        for start in range(0, len(blob), step):
+            accumulated += blob[start : start + step]
+            harvested.extend(obj["doc_id"] for _, obj in scanner.feed(accumulated))
+        assert harvested == [1], f"step={step}"

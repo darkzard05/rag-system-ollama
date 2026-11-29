@@ -12,6 +12,7 @@ import json
 from typing import Any
 
 _SUICIDE_BYTES = 64 * 1024
+_CITATIONS_KEY = '"citations"'
 
 _SEEK_KEY = "SEEK_KEY"
 _SEEK_COLON = "SEEK_COLON"
@@ -43,7 +44,37 @@ class PartialCitationScanner:
         self._seek_escape = False
         self._seek_token_start: int | None = None
         self._seek_depth = 0
+        self._key_search_from = 0
         self.dead = False
+
+    def _find_citations_key(self, accumulated: str) -> int | None:
+        """Find the last ``"citations"`` token that introduces an array.
+
+        The state machine can lose quote parity on unescaped quotes in the
+        answer. Looking for a key followed by ``: [`` recovers the real array
+        without mistaking a nested key or answer text for it.
+        """
+        latest: int | None = None
+        search_from = self._key_search_from
+        while True:
+            idx = accumulated.find(_CITATIONS_KEY, search_from)
+            if idx < 0:
+                break
+            cursor = idx + len(_CITATIONS_KEY)
+            while cursor < len(accumulated) and accumulated[cursor] in " \t\r\n":
+                cursor += 1
+            if cursor >= len(accumulated):
+                # The delimiter may arrive in the next chunk.
+                break
+            if accumulated[cursor] == ":":
+                cursor += 1
+                while cursor < len(accumulated) and accumulated[cursor] in " \t\r\n":
+                    cursor += 1
+                if cursor < len(accumulated) and accumulated[cursor] == "[":
+                    latest = idx
+            search_from = cursor
+        self._key_search_from = search_from
+        return latest
 
     @property
     def emitted(self) -> int:
@@ -62,6 +93,11 @@ class PartialCitationScanner:
             return []
         out: list[tuple[int, dict[str, Any]]] = []
         n = len(accumulated)
+        if self._state == _SEEK_KEY:
+            key_at = self._find_citations_key(accumulated)
+            if key_at is not None:
+                self._cursor = key_at + len(_CITATIONS_KEY)
+                self._state = _SEEK_COLON
         while self._cursor < n:
             ch = accumulated[self._cursor]
             if self._state == _SEEK_KEY:
