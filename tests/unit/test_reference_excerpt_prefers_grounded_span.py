@@ -36,3 +36,19 @@ def test_grounded_span_replaces_document_prefix_excerpt() -> None:
 
     assert "Grounded citation sentence." in excerpts[3]
     assert "Unrelated opening paragraph." not in excerpts[3]
+
+
+def test_whitespace_only_span_is_not_treated_as_grounded() -> None:
+    citations = [
+        {
+            "doc_id": "d1",
+            "page": 3,
+            "section": "First",
+            "text_span": "   ",
+        }
+    ]
+
+    _entries, excerpts = ordered_reference_view(_doc(), citations)
+
+    assert "Unrelated opening paragraph." in excerpts[3]
+    assert excerpts[3].strip() != ""

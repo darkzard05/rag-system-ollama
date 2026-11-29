@@ -36,3 +36,12 @@ def test_ungrounded_anchor_never_becomes_a_text_span() -> None:
         [{"doc_id": "abc123", "anchor": "hallucinated claim"}], [_DOC]
     )
     assert out[0]["text_span"] == _DOC.page_content[:100]
+
+
+def test_whitespace_only_anchor_falls_back_to_source_text() -> None:
+    spaced = Document(
+        page_content="alpha   beta",
+        metadata={"doc_id": "spaced", "page": 1},
+    )
+    out = _enrich_citations([{"doc_id": "spaced", "anchor": "   "}], [spaced])
+    assert out[0]["text_span"] == "alpha   beta"
