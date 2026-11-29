@@ -26,7 +26,9 @@ def test_reset_dialog_title_uses_active_language(
         patch.object(sidebar_mod, "_confirm_reset_all") as mock_confirm,
     ):
         mock_st.session_state = {CONFIRM_RESET_PENDING_KEY: True}
-        mock_st.dialog.return_value = MagicMock()
+        # Mirror st.dialog's decorator-factory contract: it takes a title and
+        # returns a decorator whose wrapper invokes the dialog body.
+        mock_st.dialog.side_effect = lambda _title, **_kwargs: lambda body: body
         sidebar_mod.render_pending_dialogs(callback, callback, callback, callback)
         mock_confirm.assert_called_once_with()
 

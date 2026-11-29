@@ -433,7 +433,8 @@ def render_pending_dialogs(
     """
     if st.session_state.pop(CONFIRM_RESET_PENDING_KEY, False):
         st.session_state[SETTINGS_DIALOG_OPEN_KEY] = False
-        _confirm_reset_all()
+        # 제목은 호출 시점 언어로 생성한다 (모듈 import 시점에 고정되지 않게).
+        st.dialog(t("sidebar_reset_title"))(_confirm_reset_all)()
         return
     if not st.session_state.get(SETTINGS_DIALOG_OPEN_KEY, False):
         return
@@ -456,7 +457,6 @@ def render_pending_dialogs(
     )
 
 
-@st.dialog(t("sidebar_reset_title"))
 def _confirm_reset_all() -> None:
     """파괴적 동작 전 사용자 확인 모달"""
     st.warning(t("sidebar_reset_body"))
