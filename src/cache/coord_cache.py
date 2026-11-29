@@ -549,6 +549,14 @@ class CoordCacheManager:
                 },
             ) from e
 
+    @staticmethod
+    def _coords_expired(created_at: Any) -> bool:
+        """TTL check shared by the sync and async coord read paths."""
+        try:
+            return time.time() - float(created_at) > CACHE_TTL_DAYS * 86400
+        except (TypeError, ValueError):
+            return True
+
     async def _get_coords_impl(
         self, file_hash: str, page_num: int
     ) -> list[dict[str, Any]] | None:
@@ -556,12 +564,15 @@ class CoordCacheManager:
             async with (
                 self._db_operation() as db,
                 db.execute(
-                    "SELECT coords FROM coords WHERE file_hash = ? AND page_num = ?",
+                    "SELECT coords, created_at FROM coords "
+                    "WHERE file_hash = ? AND page_num = ?",
                     (file_hash, page_num),
                 ) as cursor,
             ):
                 row = await cursor.fetchone()
                 if row:
+                    if self._coords_expired(row[1]):
+                        return None
                     return orjson.loads(row[0])  # type: ignore
             return None
         except Exception as e:
@@ -580,7 +591,8 @@ class CoordCacheManager:
                 COORD_CACHE_DIR.mkdir(parents=True, exist_ok=True)
             with sqlite3.connect(COORD_CACHE_DB) as conn:
                 cursor = conn.execute(
-                    "SELECT coords FROM coords WHERE file_hash = ? AND page_num = ?",
+                    "SELECT coords, created_at FROM coords "
+                    "WHERE file_hash = ? AND page_num = ?",
                     (file_hash, page_num),
                 )
                 row = cursor.fetchone()
@@ -597,6 +609,8 @@ class CoordCacheManager:
             logger.debug(f"좌표 캐시 조회 실패 ({file_hash}, p{page_num}): {e}")
             return None
         if row is None:
+            return None
+        if self._coords_expired(row[1]):
             return None
         try:
             payload = orjson.loads(row[0])

@@ -1,12 +1,16 @@
 """Regressions for weaknesses found by adversarial pipeline review."""
 
 import asyncio
+import importlib
+import sqlite3
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from langchain_core.documents import Document
 
 import core.graph._grade_verify as gv
+from cache.coord_cache import CoordCacheManager
 from core.build_state import (
     BuildEvent,
     BuildPhase,
@@ -92,3 +96,31 @@ def test_build_phase_does_not_regress_at_same_pct() -> None:
 
     assert state.phase == BuildPhase.INDEXING
     assert state.pct == 60
+
+
+def test_expired_coords_are_not_served(monkeypatch, tmp_path) -> None:
+    cc = importlib.import_module("cache.coord_cache")
+    cache_dir = tmp_path / "coord_cache"
+    db = cache_dir / "coords.db"
+    monkeypatch.setattr(cc, "COORD_CACHE_DIR", cache_dir)
+    monkeypatch.setattr(cc, "COORD_CACHE_DB", db)
+    manager = CoordCacheManager()
+    manager._create_schema_sync()
+
+    expired = time.time() - cc.CACHE_TTL_DAYS * 86400 - 60
+    payload = cc.orjson.dumps([[1.0, 2.0, 3.0, 4.0, "stale"]])
+    with sqlite3.connect(db) as conn:
+        conn.execute(
+            "INSERT INTO coords (file_hash, page_num, coords, created_at) "
+            "VALUES (?, ?, ?, ?)",
+            ("ttl", 1, payload, expired),
+        )
+        conn.execute(
+            "INSERT INTO coords (file_hash, page_num, coords, created_at) "
+            "VALUES (?, ?, ?, ?)",
+            ("ttl", 2, payload, time.time()),
+        )
+
+    assert manager.get_coords_sync("ttl", 1) is None
+    assert asyncio.run(manager._get_coords_impl("ttl", 1)) is None
+    assert manager.get_coords_sync("ttl", 2) is not None
