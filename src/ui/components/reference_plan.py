@@ -116,8 +116,10 @@ def _doc_content(doc: Any) -> str:
     return content if isinstance(content, str) else ""
 
 
-# [최적화] 문서 시그니처 계산 캐시 (단일 프로세스 내 중복 해싱 방지)
-_DOCS_SIG_CACHE: dict[tuple[int, int, str], str] = {}
+# [최적화] 문서 시그니처 계산 캐시 (단일 프로세스 내 중복 해싱 방지).
+# 키는 리스트 identity가 아니라 내용이다. CPython은 해제된 리스트의 주소를
+# 재사용하므로 id() 기반 키는 다른 문서 집합에 이전 서명을 돌려준다.
+_DOCS_SIG_CACHE: dict[tuple[tuple[str, str, str, str], ...], str] = {}
 
 
 def _docs_signature(documents: list[Any]) -> str:
@@ -125,9 +127,18 @@ def _docs_signature(documents: list[Any]) -> str:
     if not documents:
         return fast_hash("[]")
 
-    cache_key = (id(documents), len(documents), str(_doc_file_key(documents[0])))
-    if cache_key in _DOCS_SIG_CACHE:
-        return _DOCS_SIG_CACHE[cache_key]
+    cache_key = tuple(
+        (
+            doc_stable_id(doc),
+            _doc_file_key(doc),
+            str(_doc_page(doc)),
+            _doc_content(doc),
+        )
+        for doc in documents
+    )
+    cached = _DOCS_SIG_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
 
     parts: list[str] = []
     for doc in documents:
@@ -342,13 +353,19 @@ def _attach_prewarm_done_callback(
 
         # 같은 턴의 문서가 영속화된 뒤 서명이 달라졌다면 다른 문서 집합의
         # 좌표다. 스트리밍 중 documents=[]는 아직 영속화 전이므로 허용한다.
+        # 반대로 메시지가 아예 사라졌으면 New Chat/리셋으로 폐기된 턴이므로
+        # 완료된 future가 새 대화의 주석을 덮어쓰지 못하게 여기서 막는다.
         try:
+            turn_found = False
             for msg in SessionManager.get("messages", [], sid) or []:
                 if isinstance(msg, dict) and msg.get("msg_id") == msg_id:
+                    turn_found = True
                     persisted = msg.get("documents") or []
                     if persisted and _docs_signature(persisted) != docs_signature:
                         return
                     break
+            if not turn_found:
+                return
         except (AttributeError, TypeError, ValueError) as exc:
             logger.debug("[PREFETCH] 문서 서명 확인 생략: %s", exc)
         _make_prewarm_done_callback(sid, docs_signature, file_hash)(done)
@@ -408,11 +425,14 @@ def _make_prewarm_done_callback(
             resolved_hash = file_hash
             if resolved_hash is None:
                 resolved_hash = SessionManager.get("file_hash", None, sid)
-            had_annotations = bool(
-                (SessionManager.get("pdf_annotations", None, sid) or {}).get(
-                    "annotations"
-                )
-            )
+            existing = SessionManager.get("pdf_annotations", None, sid)
+            if isinstance(existing, dict):
+                had_annotations = bool(existing.get("annotations"))
+            else:
+                # 레거시 list 페이로드도 resolve_pdf_annotations가 지원한다.
+                # 여기서 .get()을 호출하면 콜백 예외가 삼켜져 새 좌표가 영구히
+                # 쓰이지 않으므로 리스트 자체를 기존 주석으로 취급한다.
+                had_annotations = bool(existing)
             SessionManager.set(
                 "pdf_annotations",
                 {"file_hash": resolved_hash, "annotations": annotations},
