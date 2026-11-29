@@ -121,6 +121,21 @@ def _bind_session_owner(session_id: str, user_id: str) -> None:
             _session_owners[session_id] = (user_id, time.time())
 
 
+def _reject_foreign_session_owner(session_id: str, user_id: str) -> None:
+    """Deny a session bound to someone else without claiming or resolving it.
+
+    Existence checks that return 404 before this guard turn the status code
+    into an existence oracle. This variant is deliberately read-only: an
+    unbound id stays unbound so a missing session cannot be reserved here.
+    """
+    with _owners_lock:
+        entry = _session_owners.get(session_id)
+    if entry is not None and entry[0] != user_id:
+        raise HTTPException(
+            status_code=403, detail="다른 사용자의 세션에 접근할 수 없습니다."
+        )
+
+
 def _require_session_owner(session_id: str, user_id: str) -> None:
     with _owners_lock:
         entry = _session_owners.get(session_id)

@@ -26,6 +26,7 @@ from api._deps import (
     _app_server_module,
     _doc_to_source,
     _owners_lock,
+    _reject_foreign_session_owner,
     _reject_session_mismatch,
     _require_session_owner,
     _session_owners,
@@ -337,6 +338,10 @@ async def delete_session(session_id: str, user_id: str = Depends(verify_token)):
     """특정 세션의 데이터를 삭제하고 메모리를 해제합니다. (소유자만 가능)"""
     srv = _app_server_module()
     _validate_session_id(session_id)
+    # Ownership is a boundary guard: reject a foreign binding before any
+    # existence lookup, otherwise 403 vs 404 reveals whether an id exists.
+    # This check does not claim the id, so a missing session stays unclaimed.
+    _reject_foreign_session_owner(session_id, user_id)
     # Resolve the session before claiming it. A delete of a missing id must
     # return 404 without reserving that id for the caller.
     if not srv.SessionManager.session_exists(session_id):

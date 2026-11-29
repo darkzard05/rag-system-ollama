@@ -57,16 +57,21 @@ def _ensure_valid_pdf(content: bytes, filename: str | None) -> None:
 # 동일 file_hash 경로의 동시 쓰기 경합 방지용 프로세스 내 락 테이블.
 # 내용-주소 저장소는 동일 해시 → 동일 경로이므로 per-path 락 + 원자적
 # 교체(tmp + os.replace)로 찢긴 읽기(torn read)를 방지한다.
+# 테이블은 고정된 수의 샤드로 제한한다. 서로 다른 경로가 샤드를 공유하면
+# 쓰기가 조금 더 직렬화될 뿐 상호 배제는 깨지지 않지만, 키마다 락을 무한히
+# 만들면 오래 뜬 서버가 업로드 Hash 수만큼 Lock 객체를 유지한다.
+_PERSIST_LOCK_SHARDS = 256
 _persist_locks_guard = threading.Lock()
-_persist_locks: dict[str, threading.Lock] = {}
+_persist_locks: dict[int, threading.Lock] = {}
 
 
 def _persist_lock_for(key: str) -> threading.Lock:
+    shard = hash(key) % _PERSIST_LOCK_SHARDS
     with _persist_locks_guard:
-        lock = _persist_locks.get(key)
+        lock = _persist_locks.get(shard)
         if lock is None:
             lock = threading.Lock()
-            _persist_locks[key] = lock
+            _persist_locks[shard] = lock
         return lock
 
 
