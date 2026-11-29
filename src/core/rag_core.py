@@ -272,6 +272,14 @@ class RAGSystem:
             self.session_id, model_name, build_fn=self.build_pipeline
         )
         file_hash = SessionManager.get("file_hash", session_id=self.session_id)
+        # The UI sets this flag before streaming. The API calls aquery directly,
+        # so mark the turn here too. clear_session() uses the flag to defer a
+        # reset until the in-flight answer stops writing into the session.
+        owns_generation_flag = not SessionManager.get(
+            "is_generating_answer", False, session_id=self.session_id
+        )
+        if owns_generation_flag:
+            SessionManager.set("is_generating_answer", True, session_id=self.session_id)
         try:
             rag_engine = await self._get_rag_engine()
             if not rag_engine:
@@ -334,6 +342,10 @@ class RAGSystem:
                 delete_spec_thread(self.session_id)
             except Exception as e:  # noqa: BLE001 - 정리 실패는 쿼리 실패 아님
                 logger.debug("[RAG] 투기 생성 정리 실패: %s", e)
+            if owns_generation_flag:
+                SessionManager.set(
+                    "is_generating_answer", False, session_id=self.session_id
+                )
             # D1: 쿼리 스코프 pin 균형 — prepare 단계의 get_retrievers pin(+1)은
             # 쿼리마다 반드시 해제한다. 단일 문서 보호는
             # RetrieverPool.check_memory_pressure(len<=1 no-evict)가 담당하므로
