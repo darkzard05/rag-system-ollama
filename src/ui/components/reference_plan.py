@@ -257,9 +257,11 @@ def note_stream_references(
     """sources/citations 이벤트에서 플랜 계산 + prewarm 1회 제출.
 
     동일 ``docs_signature`` 에는 fitz 작업을 단 1회만 제출하고(중복 제출
-    방지), 플랜은 최신 citations 기준으로 갱신한다. PDF 미로드 세션에는
-    아무 것도 하지 않는다. 세션 락을 잡지 않으며, 투기적 최적화이므로 어떤
-    실패에도 스트리밍을 깨지 않고 ``None`` 을 반환한다.
+    방지), 플랜은 최신 citations 기준으로 갱신한다. 제출한 future에는 생성
+    시점에 done 콜백을 1회 부착해 adopt가 miss나 재제출로 빗나가도 주석이
+    항상 하이드레이션된다. PDF 미로드 세션에는 아무 것도 하지 않는다. 세션
+    락을 잡지 않으며, 투기적 최적화이므로 어떤 실패에도 스트리밍을 깨지 않고
+    ``None`` 을 반환한다.
     """
     from common.async_worker import AsyncWorker
     from core.session import SessionManager
@@ -298,11 +300,33 @@ def note_stream_references(
         except RuntimeError as exc:
             logger.warning("[PREFETCH] prewarm 제출 실패: %s", exc)
             return plan
+        file_hash = SessionManager.get("file_hash", None, sid)
         _PREWARM_FUTURES[plan.docs_signature] = future
-        _PREWARM_FILE_HASH[plan.docs_signature] = SessionManager.get(
-            "file_hash", None, sid
-        )
+        _PREWARM_FILE_HASH[plan.docs_signature] = file_hash
         _evict_if_needed_locked()
+        # 생성 시점에 중복 등록을 막는다. adopt의 안전망은 이 플래그를 본다.
+        _PREWARM_CALLBACK_ATTACHED.add(plan.docs_signature)
+    hydration = _make_prewarm_done_callback(sid, plan.docs_signature, file_hash)
+
+    def _on_done(fut: Future[list[dict[str, Any]]]) -> None:
+        # 같은 턴의 문서가 영속화된 뒤 서명이 달라졌다면 다른 문서 집합의
+        # 좌표다. 스트리밍 중(아직 영속화 전)에는 투기적 하이드레이션을 유지한다.
+        try:
+            for msg in SessionManager.get("messages", [], sid) or []:
+                if isinstance(msg, dict) and msg.get("msg_id") == msg_id:
+                    if (
+                        _docs_signature(msg.get("documents") or [])
+                        != plan.docs_signature
+                    ):
+                        return
+                    break
+        except (AttributeError, TypeError, ValueError) as exc:
+            logger.debug("[PREFETCH] 문서 서명 확인 생략: %s", exc)
+        hydration(fut)
+
+    # add_done_callback은 future가 이미 완료됐으면 콜백을 즉시 호출한다.
+    # 콜백은 _registry_lock을 다시 잡으므로 반드시 락 밖에서 부착한다.
+    future.add_done_callback(_on_done)
     return plan
 
 
