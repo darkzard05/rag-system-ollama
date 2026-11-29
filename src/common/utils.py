@@ -226,6 +226,26 @@ _RE_WORD_CLEAN = re.compile(r"[^\w\d]+")
 
 def _build_line_boxes(coords: list, page_val: int, content: str) -> list[dict]:
     """단일 페이지 좌표에서 줄 단위 하이라이트 박스 annotation 목록 생성."""
+    # 좌표 캐시는 JSON 경계다. 잘린 튜플 하나가 전체 하이라이트 추출을
+    # 중단시키지 않도록 5필드 좌표만 정규화해 사용한다.
+    normalized: list[tuple[float, float, float, float, str]] = []
+    for coord in coords:
+        if not isinstance(coord, (list, tuple)) or len(coord) < 5:
+            continue
+        try:
+            normalized.append(
+                (
+                    float(coord[0]),
+                    float(coord[1]),
+                    float(coord[2]),
+                    float(coord[3]),
+                    str(coord[4]),
+                )
+            )
+        except (TypeError, ValueError):
+            continue
+    coords = normalized
+
     # [고도화] 연속성 기반 텍스트 매칭 (Sequence Matching)
     # 1. 청크 텍스트와 PDF 텍스트를 순수 단어 토큰으로 정규화
     # Fail-closed 대소문자: 양쪽 모두 lower() 후 비교한다. 기존에는 content만
