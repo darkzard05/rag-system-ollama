@@ -188,11 +188,13 @@ def _reject_session_mismatch(header_sid: str, body_sid: str) -> None:
 def _bind_file_owner(file_hash: str, user_id: str) -> None:
     with _owners_lock:
         entry = _file_owners.get(file_hash)
+        bound_at = time.time()
         if entry is None:
-            _file_owners[file_hash] = (user_id, time.time(), frozenset({user_id}))
-        elif user_id not in entry[2]:
-            # 같은 바이트를 올린 사용자도 자신의 PDF를 볼 수 있어야 한다.
-            _file_owners[file_hash] = (entry[0], entry[1], entry[2] | {user_id})
+            _file_owners[file_hash] = (user_id, bound_at, frozenset({user_id}))
+        else:
+            # 재업로드는 파일 mtime과 보존 기간을 갱신하므로 소유권도 함께 갱신한다.
+            # 같은 바이트를 올린 모든 사용자가 새 보존 기간 동안 접근할 수 있어야 한다.
+            _file_owners[file_hash] = (entry[0], bound_at, entry[2] | {user_id})
 
 
 def _require_file_owner(file_hash: str, user_id: str) -> None:

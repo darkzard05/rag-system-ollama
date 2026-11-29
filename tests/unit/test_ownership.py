@@ -8,9 +8,14 @@ true unit tests with no model or network dependency.
 """
 
 import time
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 import src.api.api_server as api
+
+from api import _deps as deps
 
 
 @pytest.fixture(autouse=True)
@@ -87,3 +92,22 @@ def test_second_uploader_of_identical_bytes_can_serve_the_file():
     with pytest.raises(HTTPException) as exc_info:
         api._require_file_owner(file_hash, "user-c")
     assert exc_info.value.status_code == 403
+
+
+def test_reupload_refreshes_ownership_for_every_uploader(tmp_path: Path) -> None:
+    """A fresh upload keeps all uploaders able to serve the retained PDF."""
+    file_hash = "e" * 64
+    (tmp_path / f"{file_hash}.pdf").write_bytes(b"%PDF-1.4 identical bytes")
+    server = SimpleNamespace(PDF_STORAGE_DIR=str(tmp_path))
+    first_upload = time.time() - 31 * 24 * 3600
+
+    deps._file_owners.clear()
+    with patch.object(deps.time, "time", return_value=first_upload):
+        deps._bind_file_owner(file_hash, "user-a")
+    deps._bind_file_owner(file_hash, "user-b")
+
+    with patch.object(deps, "_app_server_module", return_value=server):
+        deps._sweep_stale_owners()
+
+    deps._require_file_owner(file_hash, "user-a")
+    deps._require_file_owner(file_hash, "user-b")
