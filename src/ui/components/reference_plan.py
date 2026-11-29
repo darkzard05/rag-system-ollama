@@ -369,19 +369,22 @@ def _attach_prewarm_done_callback(
 
         # 같은 턴의 문서가 영속화된 뒤 서명이 달라졌다면 다른 문서 집합의
         # 좌표다. 스트리밍 중 documents=[]는 아직 영속화 전이므로 허용한다.
-        # 반대로 메시지가 아예 사라졌으면 New Chat/리셋으로 폐기된 턴이므로
-        # 완료된 future가 새 대화의 주석을 덮어쓰지 못하게 여기서 막는다.
+        # 타임라인이 살아 있는데 이 턴만 사라졌으면 New Chat/리셋으로 폐기된
+        # future다. 아직 메시지가 하나도 없으면 영속화 전 스트리밍이므로
+        # 하이드레이션을 허용한다.
         try:
-            turn_found = False
-            for msg in SessionManager.get("messages", [], sid) or []:
-                if isinstance(msg, dict) and msg.get("msg_id") == msg_id:
-                    turn_found = True
-                    persisted = msg.get("documents") or []
-                    if persisted and _docs_signature(persisted) != docs_signature:
-                        return
-                    break
-            if not turn_found:
-                return
+            messages = SessionManager.get("messages", [], sid) or []
+            if messages:
+                turn_found = False
+                for msg in messages:
+                    if isinstance(msg, dict) and msg.get("msg_id") == msg_id:
+                        turn_found = True
+                        persisted = msg.get("documents") or []
+                        if persisted and _docs_signature(persisted) != docs_signature:
+                            return
+                        break
+                if not turn_found:
+                    return
         except (AttributeError, TypeError, ValueError) as exc:
             logger.debug("[PREFETCH] 문서 서명 확인 생략: %s", exc)
         _make_prewarm_done_callback(sid, docs_signature, file_hash)(done)
