@@ -21,9 +21,8 @@ def _clean_owners() -> None:
 
 
 @pytest.mark.asyncio
-async def test_bound_session_delete_has_no_existence_oracle(
-    _clean_owners: None,
-) -> None:
+@pytest.mark.usefixtures("_clean_owners")
+async def test_bound_session_delete_has_no_existence_oracle() -> None:
     """A non-owner gets the same 403 for an existing and a missing session."""
     from api._deps import _bind_session_owner
 
@@ -43,6 +42,52 @@ async def test_bound_session_delete_has_no_existence_oracle(
             statuses.append(exc_info.value.status_code)
 
     assert statuses == [403, 403]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("_clean_owners")
+async def test_unbound_existing_session_cannot_be_claimed() -> None:
+    """An orphaned live session is not a free session for any authenticated user."""
+    from api.schemas import QueryRequest
+    from core.session import SessionManager
+
+    sid = "orphan-session"
+    SessionManager.init_session(sid)
+    deleted: list[str] = []
+
+    def _delete(sid: str) -> bool:
+        deleted.append(sid)
+        return True
+
+    srv = SimpleNamespace(
+        SessionManager=SimpleNamespace(
+            session_exists=lambda _sid: True,
+            get=lambda key, default=None, session_id=None: (
+                "doc.pdf" if key == "last_uploaded_file_name" else default
+            ),
+            set_session_id=lambda _sid: None,
+            init_session=lambda **_kwargs: None,
+            delete_session=_delete,
+        ),
+        RAGSystem=lambda **_kwargs: pytest.fail("query must not run for an orphan"),
+    )
+    try:
+        with patch.object(routes_chat, "_app_server_module", return_value=srv):
+            with pytest.raises(HTTPException) as exc_info:
+                await routes_chat.delete_session(sid, user_id="attacker")
+            assert exc_info.value.status_code == 403
+            with pytest.raises(HTTPException) as exc_info:
+                await routes_chat.query_rag(
+                    QueryRequest(query="secret", session_id=sid),
+                    user_id="attacker",
+                    _session_ctx="default",
+                )
+            assert exc_info.value.status_code == 403
+        assert deleted == []
+        assert sid not in _session_owners
+        assert SessionManager.session_exists(sid)
+    finally:
+        SessionManager.delete_session(sid)
 
 
 def test_persist_lock_table_is_bounded() -> None:

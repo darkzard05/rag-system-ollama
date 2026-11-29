@@ -139,12 +139,18 @@ def _reject_foreign_session_owner(session_id: str, user_id: str) -> None:
 
 
 def _require_session_owner(session_id: str, user_id: str) -> None:
+    from core.session import SessionManager
+
     with _owners_lock:
         entry = _session_owners.get(session_id)
         if entry is None:
-            # 미등록 세션: 최초 인증 사용자가 소유권을 점유(claim)한다.
-            # 이로써 다른 사용자가 해당 세션에 접근하는 구멍을 차단하며,
-            # 단일 사용자 로컬 플로우(업로드 전 질의 400 등)는 유지된다.
+            # 살아 있는 세션의 소유권이 TTL 스윕으로 사라진 경우, 최초 사용자로
+            # 위장한 타인이 삭제/질의할 수 없다. 아직 없는 세션은 업로드 등에서
+            # 최초 인증 사용자가 점유할 수 있다.
+            if SessionManager.session_exists(session_id):
+                raise HTTPException(
+                    status_code=403, detail="다른 사용자의 세션에 접근할 수 없습니다."
+                )
             _session_owners[session_id] = (user_id, time.time())
             return
         owner = entry[0]

@@ -24,6 +24,8 @@ def auth_headers():
 
 
 def _ready_session(sid: str) -> None:
+    api_server._session_owners.clear()
+    api_server._bind_session_owner(sid, TEST_USER)
     SessionManager.init_session(session_id=sid)
     SessionManager.set("last_uploaded_file_name", "doc.pdf", session_id=sid)
     SessionManager.set("rag_engine", object(), session_id=sid)

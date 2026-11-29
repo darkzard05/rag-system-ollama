@@ -30,6 +30,8 @@ def auth_headers():
 def session_state():
     """세션 state 를 준비해 질의 라우트가 파일 업로드/엔진 검사를 통과하도록 한다."""
     sid = "default"
+    api_server._session_owners.clear()
+    api_server._bind_session_owner(sid, TEST_USER)
     SessionManager.init_session(session_id=sid)
     SessionManager.set("last_uploaded_file_name", "doc.pdf", session_id=sid)
     SessionManager.set("rag_engine", object(), session_id=sid)
