@@ -41,7 +41,7 @@ session is serialized by that session's per-session lock regardless of which
 thread/async task performs it, the same `session_id` accessed concurrently from
 the `RAGSystem` worker and the Streamlit/UI thread cannot corrupt state or
 observe a torn update. The UI mirror (`sync_to_streamlit`) snapshots
-`_dirty_keys` and the referenced values while holding the per-session lock, so
+`_dirty_keys` and deep-copies the values while holding the per-session lock, so
 the partial-read / shared-alias / TOCTOU problems are excluded by
 construction. The optional `_ui_sync` adapter is only invoked AFTER the lock is
 released, so the UI layer never participates in the locked critical section.
@@ -386,7 +386,10 @@ class SessionManager:
                     snap_versions[k] = 0
                 target_keys.add(k)
                 if k not in cls._NON_UI_SYNC_KEYS:
-                    values[k] = state[k]
+                    # The mirror must keep the values as they were at this point.
+                    # A later in-place append to a shared list would otherwise
+                    # show up in the UI before the next sync.
+                    values[k] = copy.deepcopy(state[k])
 
             # 삭제 tombstone 스냅샷: state에 이미 없으므로 values에 담지 않고
             # 별도로 전달한다. set() 후 add는 동일 키 부활(set)과의 경합에서

@@ -253,3 +253,34 @@ def test_api_query_protects_its_session(monkeypatch) -> None:
     assert SessionManager.get("is_generating_answer", True, sid) is False
 
 
+def test_ui_sync_mirrors_a_snapshot(monkeypatch) -> None:
+    import streamlit.runtime as runtime
+    import streamlit.runtime.scriptrunner as scriptrunner
+
+    monkeypatch.setattr(runtime, "exists", lambda: True)
+    monkeypatch.setattr(scriptrunner, "get_script_run_ctx", lambda: object())
+
+    sid = "sync-snapshot-test"
+    SessionManager.reset()
+    SessionManager.init_session(sid)
+    mirrored: dict[str, object] = {}
+
+    class _Adapter:
+        def write(self, key, value) -> None:
+            mirrored[key] = value
+
+        def read(self, key, default=None):
+            return default
+
+        def delete(self, key) -> None:
+            mirrored.pop(key, None)
+
+    monkeypatch.setattr(SessionManager, "_ui_sync", _Adapter())
+    SessionManager.add_status_log("first", session_id=sid)
+    SessionManager.sync_to_streamlit(session_id=sid)
+
+    SessionManager.add_status_log("second", session_id=sid)
+
+    assert mirrored["status_logs"] == ["first"]
+
+
