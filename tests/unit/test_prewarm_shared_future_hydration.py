@@ -88,6 +88,7 @@ def _clear_registry() -> None:
         rp._ACTIVE_PLANS.clear()
         rp._PREWARM_FUTURES.clear()
         rp._PREWARM_FILE_HASH.clear()
+        rp._PREWARM_PLAN_HASH.clear()
         rp._PREWARM_CALLBACK_ATTACHED.clear()
 
 

@@ -18,6 +18,7 @@ from ui.components.reference_plan import (
     _PREWARM_CALLBACK_ATTACHED,
     _PREWARM_FILE_HASH,
     _PREWARM_FUTURES,
+    _PREWARM_PLAN_HASH,
     _docs_signature,
     discard_reference_plan,
     note_stream_references,
@@ -78,6 +79,7 @@ def test_reused_prewarm_future_hydrates_pdf_annotations() -> None:
     discard_reference_plan(_SID, _MSG)
     _PREWARM_FUTURES.pop(sig, None)
     _PREWARM_FILE_HASH.pop(sig, None)
+    _PREWARM_PLAN_HASH.pop(sig, None)
     _PREWARM_CALLBACK_ATTACHED.clear()
 
     try:
@@ -111,5 +113,6 @@ def test_reused_prewarm_future_hydrates_pdf_annotations() -> None:
         discard_reference_plan(_SID, _MSG)
         _PREWARM_FUTURES.pop(sig, None)
         _PREWARM_FILE_HASH.pop(sig, None)
+        _PREWARM_PLAN_HASH.pop(sig, None)
         _PREWARM_CALLBACK_ATTACHED.clear()
         SessionManager.reset_all_state(_SID)

@@ -5,8 +5,9 @@
 백그라운드 루프(``asyncio.to_thread``)에 선행 제출한다. 최종 확정 시점
 (``_finalize_pdf_side_effects``)에는 문서 서명 기준으로 적중(hit)을 판정해
 채택하고, 불일치(miss)/미완료이면 동기 폴백 없이 백그라운드 완료에 맡긴다
-(렌더 스레드 논블로킹). 영속화(persist) → 하이드레이션(hydrate) → 동기화(sync) 순서는
-절대 바꾸지 않는다.
+(렌더 스레드 논블로킹). 스냅샷은 인용의 ``text_span`` 도 담으므로 같은 문서라도
+인용이 바뀌면 추출을 다시 제출한다. 영속화(persist) → 하이드레이션(hydrate) →
+동기화(sync) 순서는 절대 바꾸지 않는다.
 
 좌표 불변식: 루프 격리(백그라운드는 ``SessionManager`` 락을 잡지 않음),
 write-behind no-drop(adopt 실패 시 동기 폴백이 항상 주석을 보장),
@@ -77,6 +78,9 @@ _ACTIVE_PLANS: dict[tuple[str, str], ReferencePlan] = {}
 _PREWARM_FUTURES: dict[str, Future[list[dict[str, Any]]]] = {}
 #: prewarm 제출 시점의 문서 해시. 완료 콜백이 새 문서의 해시를 읽지 않도록 보관.
 _PREWARM_FILE_HASH: dict[str, str | None] = {}
+#: 문서 서명별 마지막 제출 플랜. 스냅샷은 인용의 text_span도 포함하므로
+#: 인용이 바뀌면 같은 문서라도 새 추출을 제출해야 한다.
+_PREWARM_PLAN_HASH: dict[str, str] = {}
 _registry_lock = threading.Lock()
 
 #: done 콜백 등록 여부. future는 문서 서명별로 공유되지만 각 턴과 각 플랜은
@@ -272,6 +276,7 @@ def _evict_if_needed_locked() -> None:
         evicted_signature = next(iter(_PREWARM_FUTURES))
         del _PREWARM_FUTURES[evicted_signature]
         _PREWARM_FILE_HASH.pop(evicted_signature, None)
+        _PREWARM_PLAN_HASH.pop(evicted_signature, None)
         _discard_subscriptions_locked(evicted_signature)
 
 
@@ -291,10 +296,10 @@ def note_stream_references(
 ) -> ReferencePlan | None:
     """sources/citations 이벤트에서 플랜 계산 + prewarm 1회 제출.
 
-    동일 ``docs_signature`` 에는 fitz 작업을 단 1회만 제출하고(중복 제출
-    방지), 플랜은 최신 citations 기준으로 갱신한다. 제출한 future에는 생성
-    시점에 done 콜백을 1회 부착해 adopt가 miss나 재제출로 빗나가도 주석이
-    항상 하이드레이션된다. PDF 미로드 세션에는 아무 것도 하지 않는다. 세션
+    동일 ``docs_signature`` 와 citations 서명에는 fitz 작업을 1회만 제출하고,
+    서명이 바뀌면 새 스냅샷으로 재제출한다. 플랜은 최신 citations 기준으로
+    갱신한다. 제출한 future에는 생성 시점에 done 콜백을 1회 부착해 adopt가
+    miss나 재제출로 빗나가도 주석이 항상 하이드레이션된다. PDF 미로드 세션에는 아무 것도 하지 않는다. 세션
     락을 잡지 않으며, 투기적 최적화이므로 어떤 실패에도 스트리밍을 깨지 않고
     ``None`` 을 반환한다.
     """
@@ -320,7 +325,10 @@ def note_stream_references(
     with _registry_lock:
         _ACTIVE_PLANS[(sid, msg_id)] = plan
         future = _PREWARM_FUTURES.get(plan.docs_signature)
-        if future is None:
+        if (
+            future is None
+            or _PREWARM_PLAN_HASH.get(plan.docs_signature) != plan.plan_hash
+        ):
             snapshot = _snapshot_documents(documents, citations)
             if extractor is None:
                 from common.utils import extract_annotations_from_docs
@@ -338,6 +346,7 @@ def note_stream_references(
             file_hash = SessionManager.get("file_hash", None, sid)
             _PREWARM_FUTURES[plan.docs_signature] = future
             _PREWARM_FILE_HASH[plan.docs_signature] = file_hash
+            _PREWARM_PLAN_HASH[plan.docs_signature] = plan.plan_hash
             _evict_if_needed_locked()
         else:
             file_hash = _PREWARM_FILE_HASH.get(plan.docs_signature)
@@ -399,6 +408,12 @@ def _attach_prewarm_done_callback(
                 return
         except (AttributeError, TypeError, ValueError) as exc:
             logger.debug("[PREFETCH] 문서 서명 확인 생략: %s", exc)
+
+        # 인용 변경으로 같은 문서의 새 추출이 제출됐다면 이전 좌표는 폐기한다.
+        with _registry_lock:
+            current_hash = _PREWARM_PLAN_HASH.get(docs_signature)
+        if current_hash is not None and current_hash != plan_hash:
+            return
         _make_prewarm_done_callback(sid, docs_signature, file_hash)(done)
 
     # add_done_callback은 future가 이미 완료됐으면 콜백을 즉시 호출한다.
@@ -506,10 +521,10 @@ def adopt_prewarmed_annotations(
 ) -> list[dict[str, Any]] | None:
     """최종 확정 시점의 hit/miss 판정 (렌더 스레드 논블로킹).
 
-    문서 집합 서명(``docs_signature``) 기준으로 판정한다: 증분 인용 도착으로
-    citations 서명이 바뀌어도 문서는 동일하므로 prewarm이 깨지지 않는다.
-    하이라이트 좌표는 문서 본문에서 계산되며 인용은 순위 힌트에 불과하므로
-    정합성에 영향이 없다. prewarm future 가 확보되면 그 결과를 반환(hit)하고,
+    문서 집합 서명(``docs_signature``) 기준으로 판정한다: 문서가 같으면
+    증분 인용 도착으로 플랜이 바뀌어도 적중한다. 단, 추출 스냅샷에는 인용의
+    ``text_span`` 이 들어가므로 인용 변경은 새 prewarm 제출을 유발한다.
+    prewarm future 가 확보되면 그 결과를 반환(hit)하고,
     불일치(miss)/미완료이면 ``None`` 을 반환 — 호출자는 동기 폴백 대신
     백그라운드 완료를 기다린다.
 

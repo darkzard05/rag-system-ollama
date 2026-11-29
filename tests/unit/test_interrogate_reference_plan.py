@@ -28,6 +28,7 @@ def _clear() -> None:
         rp._ACTIVE_PLANS.clear()
         rp._PREWARM_FUTURES.clear()
         rp._PREWARM_FILE_HASH.clear()
+        rp._PREWARM_PLAN_HASH.clear()
         rp._PREWARM_CALLBACK_ATTACHED.clear()
     _DOCS_SIG_CACHE.clear()
     SessionManager.reset_all_state(_SID)
@@ -139,6 +140,54 @@ def test_stale_future_does_not_hydrate_an_emptied_timeline() -> None:
 
     stored = SessionManager.get("pdf_annotations", None, _SID)
     assert stored["annotations"] == [{"origin": "TURN2"}]
+
+
+def test_citations_arriving_after_sources_drive_the_highlight() -> None:
+    """The prewarm snapshot must use the span that arrives with citations."""
+    from common.utils import extract_annotations_from_docs
+
+    words = [
+        (0.0, 0.0, 10.0, 10.0, "Unrelated"),
+        (11.0, 0.0, 20.0, 10.0, "opening"),
+        (21.0, 0.0, 30.0, 10.0, "text"),
+        (100.0, 0.0, 110.0, 10.0, "Measured"),
+        (111.0, 0.0, 120.0, 10.0, "42"),
+        (121.0, 0.0, 135.0, 10.0, "percent"),
+    ]
+    docs: list[dict[str, Any]] = [
+        {
+            "page_content": "Unrelated opening text Measured 42 percent",
+            "metadata": {
+                "doc_id": "d1",
+                "page": 1,
+                "file_hash": "hash-span",
+                "word_coords": words,
+            },
+        }
+    ]
+    cits = [{"doc_id": "d1", "page": 1, "text_span": "Measured 42 percent"}]
+    gate = threading.Event()
+
+    def blocked(snapshot: list[Any]) -> list[dict[str, Any]]:
+        gate.wait(timeout=5)
+        return extract_annotations_from_docs(snapshot)
+
+    SessionManager.set("pdf_file_path", "C:/docs/report.pdf", _SID)
+    SessionManager.set("file_hash", "hash-span", _SID)
+    SessionManager.set("messages", [{"msg_id": "m-span", "documents": docs}], _SID)
+    rp.note_stream_references(_SID, "m-span", docs, [], extractor=blocked)
+    rp.note_stream_references(_SID, "m-span", docs, cits, extractor=blocked)
+
+    gate.set()
+    deadline = time.monotonic() + 5.0
+    stored = SessionManager.get("pdf_annotations", None, _SID)
+    while time.monotonic() < deadline and not (
+        isinstance(stored, dict) and stored.get("annotations")
+    ):
+        time.sleep(0.01)
+        stored = SessionManager.get("pdf_annotations", None, _SID)
+    assert isinstance(stored, dict)
+    assert min(item["x"] for item in stored["annotations"]) >= 100.0
 
 
 def test_callback_accepts_legacy_list_payload() -> None:
