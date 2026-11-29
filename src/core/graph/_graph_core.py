@@ -545,14 +545,19 @@ def _recover_citations(blob: str) -> list[dict[str, Any]]:
     while obj_start != -1:
         obj_end = _find_json_object_end(blob, obj_start)
         if obj_end == -1:
-            break
+            # This key can echo inside final_answer without a closing object.
+            # Keep looking so a real citation later in the blob is not lost.
+            obj_start = blob.find('"doc_id"', obj_start + len('"doc_id"'))
+            continue
         obj = blob[obj_start : obj_end + 1]
         # stable_id 는 fast_hash 결과뿐 아니라 메타데이터의 임의 문자열
         # (UUID의 하이픈, "chunk_12" 등)일 수 있다. 16진수/숫자만 허용하면
         # 절단된 JSON 에서 인용 id가 잘려 멤버십 검증에서 드롭된다.
         doc_id_m = re.search(r'"doc_id"\s*:\s*(?:"([^"\\]*)"|([^\s,}\]]+))', obj)
         if not doc_id_m:
-            obj_start = blob.find('"doc_id"', obj_end)
+            # The first match can be an echoed key inside final_answer. Moving
+            # past obj_end would skip the real citation object that follows it.
+            obj_start = blob.find('"doc_id"', obj_start + len('"doc_id"'))
             continue
         doc_id = (
             doc_id_m.group(1) if doc_id_m.group(1) is not None else doc_id_m.group(2)

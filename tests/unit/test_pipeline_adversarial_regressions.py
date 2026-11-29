@@ -9,6 +9,7 @@ from langchain_core.documents import Document
 import core.graph._grade_verify as gv
 from core.graph._generate import format_context
 from core.graph._grade_verify import grade_documents
+from core.graph._graph_core import _recover_citations
 
 
 def test_format_context_coerces_non_numeric_score() -> None:
@@ -66,3 +67,12 @@ def test_grade_non_object_json_fails_closed() -> None:
         result = asyncio.run(_grade_with_content(content))
 
         assert result["route"] == "transform"
+
+
+def test_recover_citations_skips_doc_id_echoed_in_answer() -> None:
+    blob = (
+        '{"final_answer": "The field "doc_id" identifies sources", '
+        '"citations": [{"doc_id": "bbb222", "anchor": "real two"}]'
+    )
+
+    assert _recover_citations(blob) == [{"doc_id": "bbb222", "anchor": "real two"}]
