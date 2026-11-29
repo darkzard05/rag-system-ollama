@@ -79,6 +79,42 @@ def _get_env(key: str, default: Any, cast_type: Callable[[Any], Any] = str) -> A
         return default
 
 
+def _bounded_positive_int(
+    raw: Any,
+    *,
+    name: str,
+    config_key: str,
+    maximum: int = 1024,
+) -> int:
+    """Coerce and bound an integer that crossed the YAML/env boundary.
+
+    ``_get_env`` returns the YAML value unchanged when the env var is absent,
+    so a quoted number stays a string. Parsing here keeps raw config data from
+    reaching a typed consumer such as onnxruntime's session options. The upper
+    bound rejects absurd thread counts: 100000 produces an unbounded ONNX
+    thread pool that never finishes building the session.
+    """
+    if isinstance(raw, bool):
+        raise ValueError(
+            f"{name} must be an integer >= 1, got {raw!r} (bool). "
+            f"Set env {name} or config key {config_key} to an integer >= 1."
+        )
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        raise ValueError(
+            f"{name} must be an integer, got {raw!r} "
+            f"(type={type(raw).__name__}). "
+            f"Set env {name} or config key {config_key} to an integer >= 1."
+        ) from None
+    if not 1 <= value <= maximum:
+        raise ValueError(
+            f"{name} must be an integer in [1, {maximum}], got {value}. "
+            f"Set env {name} or config key {config_key} to a bounded value."
+        )
+    return value
+
+
 def _resolve_cache_hmac_secret(configured: str | None) -> str:
     """CACHE_HMAC_SECRET 값을 결정합니다.
 
@@ -272,10 +308,13 @@ RERANKER_MAX_LENGTH: int = _get_env(
 # candidate chunks measured default median 4249.5 ms (4207-4323) vs 8 threads
 # 3718.1 ms (3693-3774), with identical score vectors. The env override lets
 # benchmarks sweep it without editing config.yml.
-RERANKER_ONNX_INTRA_OP_THREADS: int = _get_env(
-    "RERANKER_ONNX_INTRA_OP_THREADS",
-    _reranker_config.get("onnx_intra_op_threads", 8),
-    int,
+RERANKER_ONNX_INTRA_OP_THREADS: int = _bounded_positive_int(
+    _get_env(
+        "RERANKER_ONNX_INTRA_OP_THREADS",
+        _reranker_config.get("onnx_intra_op_threads", 8),
+    ),
+    name="RERANKER_ONNX_INTRA_OP_THREADS",
+    config_key="reranker.onnx_intra_op_threads",
 )
 
 TEXT_SPLITTER_CONFIG: dict = _rag_config.get(
