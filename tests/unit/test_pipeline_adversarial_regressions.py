@@ -1,3 +1,4 @@
+# ruff: noqa: F401
 """Regressions for weaknesses found by adversarial pipeline review."""
 
 import asyncio
@@ -9,8 +10,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from langchain_core.documents import Document
 
+import core.async_reranker as ar
 import core.graph._grade_verify as gv
+import core.graph._retrieval as ret
+import core.pipeline_builder as pb
+import core.retriever_factory as rf
 from cache.coord_cache import CoordCacheManager
+from cache.vector_cache import EngineCacheManager
 from core.build_state import (
     BuildEvent,
     BuildPhase,
@@ -20,6 +26,7 @@ from core.build_state import (
 from core.graph._generate import format_context
 from core.graph._grade_verify import grade_documents
 from core.graph._graph_core import _recover_citations
+from core.session import SessionManager
 
 
 def test_format_context_coerces_non_numeric_score() -> None:
@@ -124,3 +131,39 @@ def test_expired_coords_are_not_served(monkeypatch, tmp_path) -> None:
     assert manager.get_coords_sync("ttl", 1) is None
     assert asyncio.run(manager._get_coords_impl("ttl", 1)) is None
     assert manager.get_coords_sync("ttl", 2) is not None
+
+
+def test_late_engine_is_bound_to_its_build_hash(monkeypatch) -> None:
+    sid = "engine-misbind-test"
+    SessionManager.reset()
+    SessionManager.init_session(sid)
+    SessionManager.set("file_hash", "hash-A", session_id=sid)
+    engine_a = object()
+
+    async def _build_graph() -> object:
+        SessionManager.set("file_hash", "hash-B", session_id=sid)
+        return engine_a
+
+    class _Resources:
+        async def register_retrievers(self, *args, **kwargs) -> None:
+            return None
+
+    async def _noop(*args, **kwargs) -> None:
+        return None
+
+    monkeypatch.setattr(pb, "build_graph", _build_graph)
+    monkeypatch.setattr(pb, "get_resource_manager", lambda: _Resources())
+    monkeypatch.setattr(pb, "invalidate_graph_cache", lambda: None)
+    monkeypatch.setattr(pb, "_schedule_model_preload", _noop)
+    monkeypatch.setattr(pb.PipelineBuilder, "_invalidate_caches_on_index", _noop)
+
+    asyncio.run(
+        pb.PipelineBuilder(session_id=sid)._register_and_finalize(
+            "hash-A", object(), object(), fresh_build=False
+        )
+    )
+
+    assert SessionManager.get("rag_engine_file_hash", session_id=sid) == "hash-A"
+    assert EngineCacheManager.get_engine(sid) is None
+
+

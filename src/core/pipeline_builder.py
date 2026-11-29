@@ -589,7 +589,7 @@ class PipelineBuilder:
         # 만들 수 있어 사용 시점에 가져온다.
         from cache.vector_cache import EngineCacheManager
 
-        EngineCacheManager.set_engine(self.session_id, workflow)
+        EngineCacheManager.set_engine(self.session_id, workflow, file_hash)
 
         _report(BuildPhase.REGISTERING, 95, "Graph workflow ready")
 
