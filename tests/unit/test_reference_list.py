@@ -56,6 +56,16 @@ def test_long_excerpt_truncated_single_line() -> None:
     assert ":gray[p.3]" in label
 
 
+def test_numeric_page_values_render_as_integers() -> None:
+    """정수값 float/문자열 페이지도 p.N 라벨에 정수로 표시된다."""
+    for msg_id, page in (("float-page", 2.0), ("numeric-string-page", "2.0")):
+        st_mock = MagicMock()
+        with patch.object(refs, "st", st_mock):
+            assert render_reference_list(msg_id, [_doc(page, "page value")]) is True
+        (call,) = st_mock.button.call_args_list
+        assert ":gray[p.2]" in call.args[0], (msg_id, call.args[0])
+
+
 def test_duplicate_document_single_row() -> None:
     """동일 문서 중복 시 1행만 렌더한다."""
     doc = _doc(2, "중복 문서 본문입니다.")

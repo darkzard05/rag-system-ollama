@@ -13,6 +13,7 @@
 import contextlib
 import html
 import logging
+import math
 import re
 import time
 from collections import OrderedDict
@@ -142,12 +143,13 @@ def _coerce_page(value: object) -> int | None:
         return None
     if isinstance(value, int):
         return value if value >= 1 else None
-    if isinstance(value, str):
+    if isinstance(value, (float, str)):
         try:
-            page = int(value.strip())
+            number = float(value.strip()) if isinstance(value, str) else value
         except ValueError:
             return None
-        return page if page >= 1 else None
+        if math.isfinite(number) and number.is_integer() and number >= 1:
+            return int(number)
     return None
 
 
