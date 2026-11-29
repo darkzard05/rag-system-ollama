@@ -409,10 +409,11 @@ def _attach_prewarm_done_callback(
         except (AttributeError, TypeError, ValueError) as exc:
             logger.debug("[PREFETCH] 문서 서명 확인 생략: %s", exc)
 
-        # 인용 변경으로 같은 문서의 새 추출이 제출됐다면 이전 좌표는 폐기한다.
+        # 같은 턴에서 인용 변경으로 새 추출이 제출됐다면 이전 좌표는 폐기한다.
+        # 다른 세션은 같은 문서 서명을 공유해도 각자의 플랜을 갖으므로 턴별로 판정한다.
         with _registry_lock:
-            current_hash = _PREWARM_PLAN_HASH.get(docs_signature)
-        if current_hash is not None and current_hash != plan_hash:
+            active_plan = _ACTIVE_PLANS.get((sid, msg_id))
+        if active_plan is not None and active_plan.plan_hash != plan_hash:
             return
         _make_prewarm_done_callback(sid, docs_signature, file_hash)(done)
 
