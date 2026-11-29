@@ -467,6 +467,10 @@ async def grade_documents(
         content = result.content if hasattr(result, "content") else str(result)
 
         data = _parse_grade_response(content)
+        if not isinstance(data, dict):
+            raise ValueError(
+                f"grade response is not a JSON object: {type(data).__name__}"
+            )
         parsed = UnifiedGradeRewriteResponse(**data)
 
         if parsed.action == "generate" or parsed.is_relevant:
