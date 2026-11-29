@@ -433,7 +433,7 @@ def _ranked_doc_indices(
     return [idx for _, idx in scored]
 
 
-def _extract_search_sentences(content: str) -> list[str]:
+def _extract_search_sentences(content: str, min_len: int = 20) -> list[str]:
     """하이라이트 검색 쿼리 문장을 추출합니다 (5 regex 패스 유지, 최대 3문장).
 
     호출자는 이미 소문자화된 본문을 넘기며, fitz 핸들 바깥에서 호출해도
@@ -459,9 +459,9 @@ def _extract_search_sentences(content: str) -> list[str]:
     for s in raw_sentences:
         s = s.strip()
 
-        # [필터링 1] 최소 길이 상향 (8 -> 20)
-        # 너무 짧은 문장은 오탐지(False Positive)의 원인이 됨
-        if len(s) < 20:
+        # [필터링 1] 최소 길이 상향 (8 -> 20). 짧은 grounded span은 호출자가
+        # 명시적으로 낮춰 전달한다.
+        if len(s) < min_len:
             continue
 
         # [필터링 2] 숫자나 특수문자로만 구성된 쓰레기 데이터 제거
@@ -520,11 +520,12 @@ def extract_annotations_from_docs(
         # that same span when the prewarm snapshot carries it; falling back to
         # the whole chunk paints unrelated leading sentences.
         grounded = meta.get("grounded_span")
-        search_content = (
+        grounded_text = (
             grounded.strip().lower()
             if isinstance(grounded, str) and grounded.strip()
-            else content
+            else ""
         )
+        search_content = grounded_text or content
         file_path = meta.get("file_path") or meta.get("source")
 
         # coord_cache_error: 좌표 캐시 읽기 실패로 좌표를 전혀 얻을 수 없음.
@@ -599,6 +600,8 @@ def extract_annotations_from_docs(
                 "file_path": str(file_path),
                 "page_val": page_val,
                 "memo_key": memo_key,
+                "min_len": 1 if grounded_text else 20,
+                "min_query_len": 1 if grounded_text else 12,
             }
         )
 
@@ -617,13 +620,15 @@ def extract_annotations_from_docs(
                     content = str(item["content"])
                     full_content = str(item["full_content"])
                     memo_key = item["memo_key"]
+                    min_len = int(item["min_len"])
+                    min_query_len = int(item["min_query_len"])
                     try:
                         if page_val not in page_cache:
                             p = pdf[page_val - 1]
                             page_cache[page_val] = (p, p.get_textpage())
                         page, textpage = page_cache[page_val]
                         sentences = _extract_search_sentences(
-                            content
+                            content, min_len=min_len
                         ) or _extract_search_sentences(full_content)
 
                         doc_quads = []
@@ -639,7 +644,7 @@ def extract_annotations_from_docs(
                             )
 
                             part = search_query[:40].strip()
-                            if len(part) < 12:
+                            if len(part) < min_query_len:
                                 continue
                             quads = page.search_for(part, textpage=textpage)
                             if quads:
