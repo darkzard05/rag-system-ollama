@@ -14,6 +14,7 @@ from typing import Any
 _SUICIDE_BYTES = 64 * 1024
 
 _SEEK_KEY = "SEEK_KEY"
+_SEEK_COLON = "SEEK_COLON"
 _SEEK_ARRAY = "SEEK_ARRAY"
 _IN_ARRAY = "IN_ARRAY"
 _IN_OBJECT = "IN_OBJECT"
@@ -41,6 +42,7 @@ class PartialCitationScanner:
         self._seek_in_string = False
         self._seek_escape = False
         self._seek_token_start: int | None = None
+        self._seek_depth = 0
         self.dead = False
 
     @property
@@ -75,15 +77,29 @@ class PartialCitationScanner:
                         if (
                             token_start is not None
                             and accumulated[token_start : self._cursor] == "citations"
+                            and self._seek_depth == 1
                         ):
                             self._cursor += 1
-                            self._state = _SEEK_ARRAY
+                            self._state = _SEEK_COLON
                             continue
                 elif ch == '"':
                     self._seek_in_string = True
                     self._seek_token_start = self._cursor + 1
+                elif ch == "{":
+                    self._seek_depth += 1
+                elif ch == "}":
+                    self._seek_depth -= 1
                 self._cursor += 1
                 continue
+            elif self._state == _SEEK_COLON:
+                if ch in " \t\r\n":
+                    self._cursor += 1
+                elif ch == ":":
+                    self._cursor += 1
+                    self._state = _SEEK_ARRAY
+                else:
+                    # A value equal to "citations" is not the array key.
+                    self._state = _SEEK_KEY
             elif self._state == _SEEK_ARRAY:
                 if ch == "[":
                     self._array_start = self._cursor

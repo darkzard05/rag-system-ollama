@@ -101,3 +101,14 @@ def test_marker_split_across_chunks_recovers() -> None:
             harvested += len(scanner.feed(acc))
         assert harvested == 1, f"step={step}"
         assert scanner.emitted == 1, f"step={step}"
+
+
+def test_nested_citations_key_does_not_hide_top_level_array() -> None:
+    scanner = PartialCitationScanner()
+    blob = (
+        '{"meta": {"citations": [{"doc_id": 0, "text_span": "fake"}]}, '
+        f'"final_answer": "See [doc:real]", "citations": [{_CITE}]}}'
+    )
+    out = scanner.feed(blob)
+    assert [(index, obj["doc_id"]) for index, obj in out] == [(0, 1)]
+    assert scanner.emitted == 1
