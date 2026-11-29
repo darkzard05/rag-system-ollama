@@ -35,6 +35,12 @@ class PartialCitationScanner:
         self._depth = 0
         self._string_return = _IN_OBJECT
         self._unicode_remaining = 0
+        # ``_SEEK_KEY`` walks the stream as JSON, not as raw text. A
+        # ``"citations"`` token inside an unescaped answer string is a value,
+        # not the array key, and must never start an array harvest.
+        self._seek_in_string = False
+        self._seek_escape = False
+        self._seek_token_start: int | None = None
         self.dead = False
 
     @property
@@ -57,15 +63,27 @@ class PartialCitationScanner:
         while self._cursor < n:
             ch = accumulated[self._cursor]
             if self._state == _SEEK_KEY:
-                idx = accumulated.find('"citations"', self._cursor)
-                if idx < 0:
-                    # Marker may straddle the buffer tail (partial marker at
-                    # the end): rewind so the next feed re-examines the tail
-                    # instead of skipping past the marker start forever.
-                    self._cursor = max(0, n - len('"citations"') + 1)
-                    break
-                self._cursor = idx + len('"citations"')
-                self._state = _SEEK_ARRAY
+                if self._seek_in_string:
+                    if self._seek_escape:
+                        self._seek_escape = False
+                    elif ch == "\\":
+                        self._seek_escape = True
+                    elif ch == '"':
+                        self._seek_in_string = False
+                        token_start = self._seek_token_start
+                        self._seek_token_start = None
+                        if (
+                            token_start is not None
+                            and accumulated[token_start : self._cursor] == "citations"
+                        ):
+                            self._cursor += 1
+                            self._state = _SEEK_ARRAY
+                            continue
+                elif ch == '"':
+                    self._seek_in_string = True
+                    self._seek_token_start = self._cursor + 1
+                self._cursor += 1
+                continue
             elif self._state == _SEEK_ARRAY:
                 if ch == "[":
                     self._array_start = self._cursor
