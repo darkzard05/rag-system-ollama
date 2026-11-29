@@ -71,7 +71,13 @@ def doc_stable_id(
     doc_id = meta.get("doc_id")
     if doc_id is not None:
         return str(doc_id)
-    return fast_hash(str(content))
+    # Identical wording on two pages is two different chunks. Hashing only the
+    # text merges them into one retrieved document, so include the location
+    # fields that chunking already carries.
+    location = "|".join(
+        str(meta[key]) for key in ("source", "page") if meta.get(key) is not None
+    )
+    return fast_hash(f"{location}|{content}" if location else str(content))
 
 
 _DOC_TOKEN_PREFIX = re.compile(r"^doc\s*:\s*", re.IGNORECASE)

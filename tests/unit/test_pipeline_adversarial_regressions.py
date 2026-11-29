@@ -167,3 +167,46 @@ def test_late_engine_is_bound_to_its_build_hash(monkeypatch) -> None:
     assert EngineCacheManager.get_engine(sid) is None
 
 
+def test_identical_text_on_different_pages_stays_retrievable(monkeypatch) -> None:
+    sid = "duplicate-text-test"
+    SessionManager.reset()
+    SessionManager.init_session(sid)
+    text = "The calibration constant is 42 volts under all specified conditions."
+    p1 = Document(page_content=text, metadata={"page": 1, "score": 0.72})
+    p2 = Document(page_content=text, metadata={"page": 2, "score": 0.91})
+
+    async def _bm25(*args, **kwargs):
+        return [p1]
+
+    async def _faiss(*args, **kwargs):
+        return [p2]
+
+    class _Reranker:
+        async def rerank(self, docs, **kwargs):
+            return docs, [0.5] * len(docs)
+
+    async def _get_reranker():
+        return _Reranker()
+
+    monkeypatch.setattr(rf, "search_bm25_with_scores", _bm25)
+    monkeypatch.setattr(rf, "search_faiss_with_scores", _faiss)
+    monkeypatch.setattr(ar, "get_async_reranker", _get_reranker)
+
+    out = asyncio.run(
+        ret.retrieve_and_rerank(
+            {"input": "calibration constant"},
+            {
+                "configurable": {
+                    "session_id": sid,
+                    "bm25_retriever": object(),
+                    "faiss_retriever": object(),
+                }
+            },
+            writer=None,
+        )
+    )
+
+    pages = [d.metadata.get("page") for d in out["relevant_docs"]]
+    assert 1 in pages and 2 in pages
+
+
