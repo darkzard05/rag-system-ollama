@@ -355,7 +355,7 @@ def _resolve_text_span(anchor: str, content: str) -> str:
     leading text (the existing empty-anchor fallback). All paths are local and
     add no LLM calls or output tokens.
     """
-    if not anchor:
+    if not anchor or not anchor.strip():
         return content[:100]
     if anchor in content:
         return anchor

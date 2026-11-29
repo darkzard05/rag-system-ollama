@@ -386,7 +386,7 @@ def ordered_reference_view(
         )
 
         span = cit.get("text_span")
-        has_grounded_span = isinstance(span, str) and bool(span)
+        has_grounded_span = isinstance(span, str) and bool(span.strip())
         norm = _normalize_text_for_dedup(span) if span else doc_text_map.get(sid, "")
         span_raw = span if has_grounded_span else doc_raw_map.get(sid, "")
         if span_raw and (
