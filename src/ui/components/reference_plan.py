@@ -79,9 +79,9 @@ _PREWARM_FUTURES: dict[str, Future[list[dict[str, Any]]]] = {}
 _PREWARM_FILE_HASH: dict[str, str | None] = {}
 _registry_lock = threading.Lock()
 
-#: 세션별 done 콜백 등록 여부. future는 ``docs_signature`` 별로 공유되므로
-#: 시그니처만으로 중복을 판단하면 두 번째 세션이 하이드레이션을 놓친다.
-_PREWARM_CALLBACK_ATTACHED: set[tuple[str, str]] = set()
+#: done 콜백 등록 여부. future는 문서 서명별로 공유되지만 각 턴과 각 플랜은
+#: 자신만의 콜백을 필요로 한다. (docs_signature, plan_hash, sid, msg_id)
+_PREWARM_CALLBACK_ATTACHED: set[tuple[str, str, str, str]] = set()
 
 
 def _normalize_text(text: object) -> str:
@@ -342,7 +342,9 @@ def note_stream_references(
         else:
             file_hash = _PREWARM_FILE_HASH.get(plan.docs_signature)
 
-    _attach_prewarm_done_callback(future, sid, msg_id, plan.docs_signature, file_hash)
+    _attach_prewarm_done_callback(
+        future, sid, msg_id, plan.docs_signature, plan.plan_hash, file_hash
+    )
     return plan
 
 
@@ -351,18 +353,26 @@ def _attach_prewarm_done_callback(
     sid: str,
     msg_id: str,
     docs_signature: str,
+    plan_hash: str,
     file_hash: str | None,
 ) -> None:
-    """공유 future에 세션별 done 콜백을 한 번만 부착한다.
+    """공유 future에 턴별 done 콜백을 한 번만 부착한다.
 
     생성 시점과 adopt 시점, 그리고 이미 완료된 future를 재사용하는 경로가
-    모두 여기를 지나므로 각 세션은 정확히 한 번 하이드레이션된다.
+    모두 여기를 지나므로 각 턴은 정확히 한 번 하이드레이션된다.
     """
-    key = (docs_signature, sid)
+    key = (docs_signature, plan_hash, sid, msg_id)
     with _registry_lock:
         if key in _PREWARM_CALLBACK_ATTACHED:
             return
         _PREWARM_CALLBACK_ATTACHED.add(key)
+
+    from core.session import SessionManager
+
+    try:
+        pre_persistence = not (SessionManager.get("messages", [], sid) or [])
+    except (AttributeError, TypeError, ValueError):
+        pre_persistence = False
 
     def _on_done(done: Future[list[dict[str, Any]]]) -> None:
         from core.session import SessionManager
@@ -370,8 +380,8 @@ def _attach_prewarm_done_callback(
         # 같은 턴의 문서가 영속화된 뒤 서명이 달라졌다면 다른 문서 집합의
         # 좌표다. 스트리밍 중 documents=[]는 아직 영속화 전이므로 허용한다.
         # 타임라인이 살아 있는데 이 턴만 사라졌으면 New Chat/리셋으로 폐기된
-        # future다. 아직 메시지가 하나도 없으면 영속화 전 스트리밍이므로
-        # 하이드레이션을 허용한다.
+        # future다. 빈 타임라인도 리셋의 결과일 수 있으므로, 구독 시점부터
+        # 비어 있던 영속화 전 스트리밍에서만 하이드레이션을 허용한다.
         try:
             messages = SessionManager.get("messages", [], sid) or []
             if messages:
@@ -385,6 +395,8 @@ def _attach_prewarm_done_callback(
                         break
                 if not turn_found:
                     return
+            elif not pre_persistence:
+                return
         except (AttributeError, TypeError, ValueError) as exc:
             logger.debug("[PREFETCH] 문서 서명 확인 생략: %s", exc)
         _make_prewarm_done_callback(sid, docs_signature, file_hash)(done)
@@ -532,6 +544,7 @@ def adopt_prewarmed_annotations(
             sid,
             msg_id,
             docs_signature,
+            active.plan_hash,
             _PREWARM_FILE_HASH.get(docs_signature),
         )
         logger.info(

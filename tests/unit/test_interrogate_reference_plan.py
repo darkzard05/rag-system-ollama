@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from concurrent.futures import Future
 from typing import Any
 
@@ -53,7 +55,7 @@ def test_stale_callback_does_not_overwrite_new_turn() -> None:
     SessionManager.set("pdf_file_path", "C:/docs/report.pdf", _SID)
     SessionManager.set("messages", [{"msg_id": "m1", "documents": old_docs}], _SID)
     future = Future[list[dict[str, Any]]]()
-    rp._attach_prewarm_done_callback(future, _SID, "m1", sig, "hash-aaa")
+    rp._attach_prewarm_done_callback(future, _SID, "m1", sig, "plan-aaa", "hash-aaa")
 
     # The user starts a new chat and a new turn lands its own coordinates.
     SessionManager.reset_conversation(_SID)
@@ -71,6 +73,72 @@ def test_stale_callback_does_not_overwrite_new_turn() -> None:
 
     stored = SessionManager.get("pdf_annotations", None, _SID)
     assert stored["annotations"][0].get("origin") != "TURN1"
+
+
+def test_new_turn_on_a_shared_future_hydrates_its_own_annotations() -> None:
+    """A discarded turn must not block the next turn on the same documents."""
+    docs = [_doc("a", "alpha chunk")]
+    cits = [{"doc_id": "a", "text_span": "alpha"}]
+    sig = _docs_signature(docs)
+    expected = [{"page": 1, "x": 1.0, "y": 1.0, "width": 2.0, "height": 2.0}]
+    gate = threading.Event()
+
+    def slow(_snapshot: list[Any]) -> list[dict[str, Any]]:
+        gate.wait(timeout=5)
+        return list(expected)
+
+    SessionManager.set("pdf_file_path", "C:/docs/report.pdf", _SID)
+    SessionManager.set("file_hash", "hash-shared", _SID)
+    SessionManager.set("messages", [{"msg_id": "m1", "documents": docs}], _SID)
+    rp.note_stream_references(_SID, "m1", docs, cits, extractor=slow)
+    future = rp._PREWARM_FUTURES[sig]
+
+    SessionManager.reset_conversation(_SID)
+    SessionManager.set("messages", [{"msg_id": "m2", "documents": docs}], _SID)
+    rp.note_stream_references(_SID, "m2", docs, cits, extractor=slow)
+    assert rp.adopt_prewarmed_annotations(_SID, "m2", docs, cits) is None
+
+    gate.set()
+    future.result(timeout=5)
+    deadline = time.monotonic() + 5.0
+    stored = SessionManager.get("pdf_annotations", None, _SID)
+    while time.monotonic() < deadline and not (
+        isinstance(stored, dict) and stored.get("annotations")
+    ):
+        time.sleep(0.01)
+        stored = SessionManager.get("pdf_annotations", None, _SID)
+    assert isinstance(stored, dict)
+    assert stored["annotations"] == expected
+
+
+def test_stale_future_does_not_hydrate_an_emptied_timeline() -> None:
+    """New Chat clears the timeline, which is not pre-persistence streaming."""
+    docs = [_doc("old", "old chunk")]
+    sig = _docs_signature(docs)
+    gate = threading.Event()
+
+    def slow(_snapshot: list[Any]) -> list[dict[str, Any]]:
+        gate.wait(timeout=5)
+        return [{"origin": "TURN1"}]
+
+    SessionManager.set("pdf_file_path", "C:/docs/report.pdf", _SID)
+    SessionManager.set("file_hash", "hash-aaa", _SID)
+    SessionManager.set("messages", [{"msg_id": "m1", "documents": docs}], _SID)
+    rp.note_stream_references(_SID, "m1", docs, [], extractor=slow)
+    future = rp._PREWARM_FUTURES[sig]
+
+    SessionManager.reset_conversation(_SID)
+    SessionManager.set(
+        "pdf_annotations",
+        {"file_hash": "hash-aaa", "annotations": [{"origin": "TURN2"}]},
+        _SID,
+    )
+    gate.set()
+    future.result(timeout=5)
+    time.sleep(0.05)
+
+    stored = SessionManager.get("pdf_annotations", None, _SID)
+    assert stored["annotations"] == [{"origin": "TURN2"}]
 
 
 def test_callback_accepts_legacy_list_payload() -> None:
