@@ -65,6 +65,24 @@ def _setup(sid: str, msg_id: str, *, documents: list[Any] | None = None) -> None
     )
 
 
+def _persist_documents(sid: str, msg_id: str) -> None:
+    """Streaming placeholder를 확정된 documents로 교체한다 (주석은 유지)."""
+    SessionManager.set(
+        "messages",
+        [
+            {
+                "role": "assistant",
+                "msg_type": "general",
+                "msg_id": msg_id,
+                "documents": _docs(),
+                "citations": _cits(),
+                "error": None,
+            }
+        ],
+        sid,
+    )
+
+
 def _clear_registry() -> None:
     with rp._registry_lock:
         rp._ACTIVE_PLANS.clear()
@@ -104,9 +122,10 @@ def test_second_session_reusing_a_pending_future_is_hydrated() -> None:
 
         gate.set()
         stored = _wait_for(sid_b)
-        assert stored is not None and stored["annotations"] == _EXPECTED, (
-            "session B adopted the shared future but never got annotations"
+        assert stored is not None, (
+            "session B adopted the shared future but was never hydrated"
         )
+        assert stored["annotations"] == _EXPECTED
     finally:
         gate.set()
         _clear_registry()
@@ -127,14 +146,15 @@ def test_future_completing_before_persistence_still_hydrates() -> None:
         rp._PREWARM_FUTURES[plan.docs_signature].result(timeout=5)
         # Final persistence writes documents onto the same message and the
         # active plan is gone, so adoption misses.
-        _setup(sid, msg)
+        _persist_documents(sid, msg)
         rp.discard_reference_plan(sid, msg)
         _finalize_pdf_side_effects(sid, msg)
 
         stored = _wait_for(sid)
-        assert stored is not None and stored["annotations"] == _EXPECTED, (
-            "future finished during streaming but annotations were never written"
+        assert stored is not None, (
+            "future finished during streaming but no annotations were written"
         )
+        assert stored["annotations"] == _EXPECTED
     finally:
         _clear_registry()
         SessionManager.reset_all_state(sid)

@@ -78,7 +78,7 @@ def test_reused_prewarm_future_hydrates_pdf_annotations() -> None:
     discard_reference_plan(_SID, _MSG)
     _PREWARM_FUTURES.pop(sig, None)
     _PREWARM_FILE_HASH.pop(sig, None)
-    _PREWARM_CALLBACK_ATTACHED.discard(sig)
+    _PREWARM_CALLBACK_ATTACHED.clear()
 
     try:
         # The sources event submits the one and only extraction future.
@@ -103,12 +103,13 @@ def test_reused_prewarm_future_hydrates_pdf_annotations() -> None:
             if stored and stored.get("annotations"):
                 break
             time.sleep(0.01)
-        assert stored is not None and stored["annotations"] == _EXPECTED, (
+        assert stored is not None, (
             "prewarm completed but no done callback wrote pdf_annotations"
         )
+        assert stored["annotations"] == _EXPECTED
     finally:
         discard_reference_plan(_SID, _MSG)
         _PREWARM_FUTURES.pop(sig, None)
         _PREWARM_FILE_HASH.pop(sig, None)
-        _PREWARM_CALLBACK_ATTACHED.discard(sig)
+        _PREWARM_CALLBACK_ATTACHED.clear()
         SessionManager.reset_all_state(_SID)

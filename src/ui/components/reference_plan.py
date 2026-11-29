@@ -79,8 +79,9 @@ _PREWARM_FUTURES: dict[str, Future[list[dict[str, Any]]]] = {}
 _PREWARM_FILE_HASH: dict[str, str | None] = {}
 _registry_lock = threading.Lock()
 
-#: done 콜백 중복 등록 방지 (호출자는 ``_registry_lock`` 보유).
-_PREWARM_CALLBACK_ATTACHED: set[str] = set()
+#: 세션별 done 콜백 등록 여부. future는 ``docs_signature`` 별로 공유되므로
+#: 시그니처만으로 중복을 판단하면 두 번째 세션이 하이드레이션을 놓친다.
+_PREWARM_CALLBACK_ATTACHED: set[tuple[str, str]] = set()
 
 
 def _normalize_text(text: object) -> str:
@@ -244,6 +245,13 @@ def _evict_if_needed_locked() -> None:
         evicted_signature = next(iter(_PREWARM_FUTURES))
         del _PREWARM_FUTURES[evicted_signature]
         _PREWARM_FILE_HASH.pop(evicted_signature, None)
+        _discard_subscriptions_locked(evicted_signature)
+
+
+def _discard_subscriptions_locked(docs_signature: str) -> None:
+    """해당 서명의 세션 구독을 모두 제거한다 (호출자는 락 보유)."""
+    stale = {key for key in _PREWARM_CALLBACK_ATTACHED if key[0] == docs_signature}
+    _PREWARM_CALLBACK_ATTACHED.difference_update(stale)
 
 
 def note_stream_references(
@@ -284,50 +292,70 @@ def note_stream_references(
         return None
     with _registry_lock:
         _ACTIVE_PLANS[(sid, msg_id)] = plan
-        if plan.docs_signature in _PREWARM_FUTURES:
-            return plan
-        snapshot = _snapshot_documents(documents)
-        if extractor is None:
-            from common.utils import extract_annotations_from_docs
+        future = _PREWARM_FUTURES.get(plan.docs_signature)
+        if future is None:
+            snapshot = _snapshot_documents(documents)
+            if extractor is None:
+                from common.utils import extract_annotations_from_docs
 
-            extractor = extract_annotations_from_docs
+                extractor = extract_annotations_from_docs
 
-        async def _prewarm() -> list[dict[str, Any]]:
-            return await asyncio.to_thread(extractor, snapshot)
+            async def _prewarm() -> list[dict[str, Any]]:
+                return await asyncio.to_thread(extractor, snapshot)
 
-        try:
-            future = AsyncWorker().submit(_prewarm())
-        except RuntimeError as exc:
-            logger.warning("[PREFETCH] prewarm 제출 실패: %s", exc)
-            return plan
-        file_hash = SessionManager.get("file_hash", None, sid)
-        _PREWARM_FUTURES[plan.docs_signature] = future
-        _PREWARM_FILE_HASH[plan.docs_signature] = file_hash
-        _evict_if_needed_locked()
-        # 생성 시점에 중복 등록을 막는다. adopt의 안전망은 이 플래그를 본다.
-        _PREWARM_CALLBACK_ATTACHED.add(plan.docs_signature)
-    hydration = _make_prewarm_done_callback(sid, plan.docs_signature, file_hash)
+            try:
+                future = AsyncWorker().submit(_prewarm())
+            except RuntimeError as exc:
+                logger.warning("[PREFETCH] prewarm 제출 실패: %s", exc)
+                return plan
+            file_hash = SessionManager.get("file_hash", None, sid)
+            _PREWARM_FUTURES[plan.docs_signature] = future
+            _PREWARM_FILE_HASH[plan.docs_signature] = file_hash
+            _evict_if_needed_locked()
+        else:
+            file_hash = _PREWARM_FILE_HASH.get(plan.docs_signature)
 
-    def _on_done(fut: Future[list[dict[str, Any]]]) -> None:
+    _attach_prewarm_done_callback(future, sid, msg_id, plan.docs_signature, file_hash)
+    return plan
+
+
+def _attach_prewarm_done_callback(
+    fut: Future[list[dict[str, Any]]],
+    sid: str,
+    msg_id: str,
+    docs_signature: str,
+    file_hash: str | None,
+) -> None:
+    """공유 future에 세션별 done 콜백을 한 번만 부착한다.
+
+    생성 시점과 adopt 시점, 그리고 이미 완료된 future를 재사용하는 경로가
+    모두 여기를 지나므로 각 세션은 정확히 한 번 하이드레이션된다.
+    """
+    key = (docs_signature, sid)
+    with _registry_lock:
+        if key in _PREWARM_CALLBACK_ATTACHED:
+            return
+        _PREWARM_CALLBACK_ATTACHED.add(key)
+
+    def _on_done(done: Future[list[dict[str, Any]]]) -> None:
+        from core.session import SessionManager
+
         # 같은 턴의 문서가 영속화된 뒤 서명이 달라졌다면 다른 문서 집합의
-        # 좌표다. 스트리밍 중(아직 영속화 전)에는 투기적 하이드레이션을 유지한다.
+        # 좌표다. 스트리밍 중 documents=[]는 아직 영속화 전이므로 허용한다.
         try:
             for msg in SessionManager.get("messages", [], sid) or []:
                 if isinstance(msg, dict) and msg.get("msg_id") == msg_id:
-                    if (
-                        _docs_signature(msg.get("documents") or [])
-                        != plan.docs_signature
-                    ):
+                    persisted = msg.get("documents") or []
+                    if persisted and _docs_signature(persisted) != docs_signature:
                         return
                     break
         except (AttributeError, TypeError, ValueError) as exc:
             logger.debug("[PREFETCH] 문서 서명 확인 생략: %s", exc)
-        hydration(fut)
+        _make_prewarm_done_callback(sid, docs_signature, file_hash)(done)
 
     # add_done_callback은 future가 이미 완료됐으면 콜백을 즉시 호출한다.
     # 콜백은 _registry_lock을 다시 잡으므로 반드시 락 밖에서 부착한다.
-    future.add_done_callback(_on_done)
-    return plan
+    fut.add_done_callback(_on_done)
 
 
 def _drop_prewarm_future_locked(
@@ -337,7 +365,7 @@ def _drop_prewarm_future_locked(
     if _PREWARM_FUTURES.get(docs_signature) is fut:
         _PREWARM_FUTURES.pop(docs_signature, None)
         _PREWARM_FILE_HASH.pop(docs_signature, None)
-    _PREWARM_CALLBACK_ATTACHED.discard(docs_signature)
+        _discard_subscriptions_locked(docs_signature)
 
 
 def _make_prewarm_done_callback(
@@ -460,16 +488,13 @@ def adopt_prewarmed_annotations(
     try:
         annotations = future.result(timeout=0)
     except (FutureTimeoutError, TimeoutError):
-        with _registry_lock:
-            if docs_signature not in _PREWARM_CALLBACK_ATTACHED:
-                _PREWARM_CALLBACK_ATTACHED.add(docs_signature)
-                future.add_done_callback(
-                    _make_prewarm_done_callback(
-                        sid,
-                        docs_signature,
-                        _PREWARM_FILE_HASH.get(docs_signature),
-                    )
-                )
+        _attach_prewarm_done_callback(
+            future,
+            sid,
+            msg_id,
+            docs_signature,
+            _PREWARM_FILE_HASH.get(docs_signature),
+        )
         logger.info(
             "[PERF] join-block msg_id=%s took %.3fs prewarmed=pending",
             msg_id,
