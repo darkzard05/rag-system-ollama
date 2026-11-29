@@ -516,6 +516,15 @@ def extract_annotations_from_docs(
             if hasattr(doc, "page_content")
             else doc.get("page_content", "")
         ).lower()
+        # The reference row shows citation.text_span as its excerpt. Highlight
+        # that same span when the prewarm snapshot carries it; falling back to
+        # the whole chunk paints unrelated leading sentences.
+        grounded = meta.get("grounded_span")
+        search_content = (
+            grounded.strip().lower()
+            if isinstance(grounded, str) and grounded.strip()
+            else content
+        )
         file_path = meta.get("file_path") or meta.get("source")
 
         # coord_cache_error: 좌표 캐시 읽기 실패로 좌표를 전혀 얻을 수 없음.
@@ -531,7 +540,7 @@ def extract_annotations_from_docs(
             for page_val, coords in sorted(page_coords.items()):
                 if coords:
                     annotations.extend(
-                        _build_line_boxes(coords, int(page_val), content)
+                        _build_line_boxes(coords, int(page_val), search_content)
                     )
             continue
 
@@ -542,7 +551,7 @@ def extract_annotations_from_docs(
             page_val = 1
         all_coords = meta.get("word_coords", [])
         if all_coords:
-            annotations.extend(_build_line_boxes(all_coords, page_val, content))
+            annotations.extend(_build_line_boxes(all_coords, page_val, search_content))
             continue
 
         # [고도화] On-demand 좌표 추출 (Strategy C)
@@ -554,7 +563,7 @@ def extract_annotations_from_docs(
             )
             continue
         memo_key: tuple[str, int, str] | None = _memo_key_for_doc(
-            meta, page_val, content
+            meta, page_val, search_content
         )
         if memo_key is not None:
             memo_hit = _memo_lookup(memo_key)
@@ -574,7 +583,9 @@ def extract_annotations_from_docs(
                 if _attempt < 2:
                     time.sleep(0.02)
             if cached_coords is not None:
-                cache_annots = _build_line_boxes(cached_coords, page_val, content)
+                cache_annots = _build_line_boxes(
+                    cached_coords, page_val, search_content
+                )
                 if cache_annots:
                     annotations.extend(cache_annots)
                     if memo_key is not None:
@@ -583,7 +594,8 @@ def extract_annotations_from_docs(
 
         pending.append(
             {
-                "content": content,
+                "content": search_content,
+                "full_content": content,
                 "file_path": str(file_path),
                 "page_val": page_val,
                 "memo_key": memo_key,
@@ -603,13 +615,16 @@ def extract_annotations_from_docs(
                 for item in items:
                     page_val = int(item["page_val"])
                     content = str(item["content"])
+                    full_content = str(item["full_content"])
                     memo_key = item["memo_key"]
                     try:
                         if page_val not in page_cache:
                             p = pdf[page_val - 1]
                             page_cache[page_val] = (p, p.get_textpage())
                         page, textpage = page_cache[page_val]
-                        sentences = _extract_search_sentences(content)
+                        sentences = _extract_search_sentences(
+                            content
+                        ) or _extract_search_sentences(full_content)
 
                         doc_quads = []
                         # [최적화] TextPage를 사용하여 고속 검색 (상한: 3문장 x 선두 1프로브)

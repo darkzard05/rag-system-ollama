@@ -360,6 +360,10 @@ def ordered_reference_view(
         target_p = cit.get("page") or doc_page_map.get(sid, 1)
         with contextlib.suppress(ValueError, TypeError):
             target_p = int(target_p)
+        if not isinstance(target_p, int):
+            # A malformed page cannot be sorted against integer pages. Keep
+            # the rest of the references instead of crashing the view.
+            continue
         targets.append((target_p, cit))
     targets.sort(key=lambda item: item[0])
     for target_p, cit in targets:

@@ -234,17 +234,33 @@ def _build_reference_plan(
     )
 
 
-def _snapshot_documents(documents: list[Any]) -> list[dict[str, Any]]:
+def _snapshot_documents(
+    documents: list[Any], citations: list[dict[str, Any]] | None = None
+) -> list[dict[str, Any]]:
     """prewarm용 불변 스냅샷: 세션 객체와 공유하지 않는 순수 dict 복사.
 
     ``extract_annotations_from_docs`` 는 dict 양식(``page_content`` /
     ``metadata``)을 지원하므로, 원본 Document 객체를 백그라운드 스레드와
-    공유하지 않고 값만 복사해 락-프리로 전달한다.
+    공유하지 않고 값만 복사해 락-프리로 전달한다. 인용의 ``text_span`` 을
+    ``grounded_span`` 으로 함께 실어 보내 발췌와 하이라이트가 같은 문장을
+    가리키게 한다.
     """
+    spans: dict[str, str] = {}
+    for cit in citations or []:
+        if not isinstance(cit, dict):
+            continue
+        doc_id = cit.get("doc_id")
+        span = cit.get("text_span")
+        if doc_id is not None and isinstance(span, str) and span.strip():
+            spans.setdefault(str(doc_id), span.strip())
+
     snapshot: list[dict[str, Any]] = []
     for doc in documents or []:
-        meta = get_doc_metadata(doc)
-        snapshot.append({"page_content": _doc_content(doc), "metadata": dict(meta)})
+        meta = dict(get_doc_metadata(doc))
+        grounded = spans.get(doc_stable_id(doc))
+        if grounded:
+            meta["grounded_span"] = grounded
+        snapshot.append({"page_content": _doc_content(doc), "metadata": meta})
     return snapshot
 
 
@@ -305,7 +321,7 @@ def note_stream_references(
         _ACTIVE_PLANS[(sid, msg_id)] = plan
         future = _PREWARM_FUTURES.get(plan.docs_signature)
         if future is None:
-            snapshot = _snapshot_documents(documents)
+            snapshot = _snapshot_documents(documents, citations)
             if extractor is None:
                 from common.utils import extract_annotations_from_docs
 
