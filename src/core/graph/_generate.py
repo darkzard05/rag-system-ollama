@@ -253,7 +253,12 @@ def _normalize_citations(citations: list[Any], docs: list[Document]) -> list[Any
             else cit.get("doc_id"),
         )
         if (isinstance(raw, int) and not isinstance(raw, bool))
-        or (isinstance(raw, str) and raw.isdigit() and raw not in valid_ids)
+        or (
+            isinstance(raw, str)
+            and raw.isascii()
+            and raw.isdigit()
+            and raw not in valid_ids
+        )
     ]
     # A lone positive id is ambiguous (legacy 0-based callers emit [1] for
     # the second doc), so keep the old full-range rule and only extend it to
@@ -286,7 +291,7 @@ def _normalize_citations(citations: list[Any], docs: list[Document]) -> list[Any
             if 0 <= index < doc_count:
                 mapped = doc_ids[index]
         elif isinstance(raw_id, str):
-            if raw_id.isdigit() and raw_id not in valid_ids:
+            if raw_id.isascii() and raw_id.isdigit() and raw_id not in valid_ids:
                 index = int(raw_id) - 1 if one_based else int(raw_id)
                 if 0 <= index < doc_count:
                     mapped = doc_ids[index]
