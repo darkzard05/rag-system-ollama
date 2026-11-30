@@ -231,8 +231,15 @@ _RE_EXTRACT_PAGES = re.compile(r"(\d+)")
 _RE_WORD_CLEAN = re.compile(r"[^\w\d]+")
 
 
-def _build_line_boxes(coords: list, page_val: int, content: str) -> list[dict]:
-    """단일 페이지 좌표에서 줄 단위 하이라이트 박스 annotation 목록 생성."""
+def _build_line_boxes(
+    coords: list, page_val: int, content: str, *, require_span: bool = False
+) -> list[dict]:
+    """단일 페이지 좌표에서 줄 단위 하이라이트 박스 annotation 목록 생성.
+
+    ``require_span`` 은 다중 페이지 청크에 사용한다. 스팬이 없는 페이지에
+    단어 하나의 우연한 일치로 박스가 생기는 것을 막기 위해, 매칭 윈도우가
+    최소 절반 이상 일치하지 않으면 폴백 없이 빈 목록을 반환한다.
+    """
     # The coord cache is a JSON boundary. Drop truncated entries so one bad
     # tuple cannot abort the whole highlight extraction.
     normalized: list[tuple[float, float, float, float, str]] = []
@@ -258,7 +265,14 @@ def _build_line_boxes(coords: list, page_val: int, content: str) -> list[dict]:
     # 1. 청크 텍스트와 PDF 텍스트를 순수 단어 토큰으로 정규화
     # Fail-closed 대소문자: 양쪽 모두 lower() 후 비교한다. 기존에는 content만
     # 원문 케이스, pdf만 lower()라 영어 대문자 시작 문장이 절대 매칭되지 않았다.
-    content_tokens = [t.lower() for t in re.findall(r"[\w\d]+", content)]
+    # PDF 단어는 공백 기준 토큰이므로 청크도 같은 방식으로 정규화한다.
+    # 문장부호 기준 분리(image-text -> image/text)는 PDF 토큰과 수가 어긋나
+    # 진짜 시작점의 점수를 깎고 엉뚱한 줄을 최적 위치로 고르게 만든다.
+    content_tokens = [
+        token
+        for word in content.split()
+        if (token := _RE_WORD_CLEAN.sub("", word.lower()))
+    ]
     if not content_tokens:
         return []
 
@@ -285,9 +299,14 @@ def _build_line_boxes(coords: list, page_val: int, content: str) -> list[dict]:
             break
 
     # 3. 매칭된 지점부터 청크 길이만큼의 좌표만 추출
-    if best_start != -1:
+    # 단어 하나의 우연한 일치는 스팬 시작점이 아니다. 절반 미만 일치는
+    # 매칭 실패로 취급해 다중 페이지 경로에서 엉뚱한 페이지를 칠하지 않는다.
+    match_floor = max(1, (window_size + 1) // 2)
+    if best_start != -1 and max_match >= match_floor:
         # 청크 텍스트 내의 실제 단어 개수만큼 좌표를 가져옴
         filtered_coords = coords[best_start : best_start + len(content_tokens)]
+    elif require_span:
+        return []
     else:
         # 매칭 실패 시에만 기존의 루즈한 필터링으로 폴백 (최소 가시성)
         # [최적화] 상단에서 계산한 pdf_tokens 재사용(정규식 재실행 0회) +
@@ -569,7 +588,9 @@ def extract_annotations_from_docs(
             for page_val, coords in sorted(page_coords.items()):
                 if coords:
                     annotations.extend(
-                        _build_line_boxes(coords, int(page_val), search_content)
+                        _build_line_boxes(
+                            coords, int(page_val), search_content, require_span=True
+                        )
                     )
             continue
 
