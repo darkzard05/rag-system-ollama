@@ -11,7 +11,7 @@ import copy
 import logging
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NamedTuple
 
 from langchain_core.embeddings import Embeddings
 
@@ -37,6 +37,17 @@ from core.session import SessionManager
 from services.optimization.caching_optimizer import get_cache_manager
 
 logger = logging.getLogger(__name__)
+
+# Last successfully committed file identity for a session. A speculative hash
+# published at build entry is never written here, so a failed overlapping build
+# rolls back to the real baseline instead of another build's in-flight hash.
+_COMMITTED_FILE_KEY = "pipeline_committed_file"
+
+
+class _CommittedFile(NamedTuple):
+    file_hash: str | None
+    pdf_file_path: str | None
+    file_name: str | None
 
 
 def _warmup_faiss_import() -> None:
@@ -254,21 +265,28 @@ class PipelineBuilder:
             (메시지, 캐시 사용 여부) 튜플.
         """
         resolved_hash = file_hash or compute_file_hash(file_path)
-        prev_file_hash = SessionManager.get("file_hash", session_id=self.session_id)
+        baseline = SessionManager.get(_COMMITTED_FILE_KEY, session_id=self.session_id)
+        if baseline is None:
+            baseline = _CommittedFile(
+                file_hash=SessionManager.get("file_hash", session_id=self.session_id),
+                pdf_file_path=SessionManager.get(
+                    "pdf_file_path", session_id=self.session_id
+                ),
+                file_name=SessionManager.get(
+                    "last_uploaded_file_name", session_id=self.session_id
+                ),
+            )
+            SessionManager.set(
+                _COMMITTED_FILE_KEY, baseline, session_id=self.session_id
+            )
         # [R1b-03] 팬텀 상태 방지: PDF 로드/청킹/벡터 빌드 등 실패 가능 작업
         # 이전의 file_hash 조기 커밋을 롤백으로 감쌉니다. 빌드 실패·취소 시
-        # 이전 값으로 복원해 "새 해시 + 이전 엔진" 비정상 조합이 세션에 남아
-        # 옛 문서 기준으로 동작하는 팬텀 상태가 생기지 않게 합니다.
-        # [T18-회귀수정] pdf_file_path/파일명도 같은 커밋 단위로 기록·롤백합니다.
+        # 마지막으로 성공한 빌드의 값으로 복원해 "새 해시 + 이전 엔진" 비정상
+        # 조합이 세션에 남아 옛 문서 기준으로 동작하는 팬텀 상태가 생기지 않게
+        # 합니다. [T18-회귀수정] pdf_file_path/파일명도 같은 커밋 단위로 기록·복원합니다.
         # UI/API 업로드 경로는 이미 세션에 설정되지만, build_pipeline을 직접
         # 호출하는 경로(스크립트/테스트)는 비어 있어 쿼리 시점 퇴출 자기 치유
         # 재구축(get_or_build → build_fn)이 file_path=None으로 실패했습니다.
-        prev_pdf_file_path = SessionManager.get(
-            "pdf_file_path", session_id=self.session_id
-        )
-        prev_file_name = SessionManager.get(
-            "last_uploaded_file_name", session_id=self.session_id
-        )
         SessionManager.set("file_hash", resolved_hash, session_id=self.session_id)
         SessionManager.set("pdf_file_path", file_path, session_id=self.session_id)
         SessionManager.set(
@@ -296,20 +314,15 @@ class PipelineBuilder:
             )
             if current_hash == resolved_hash and current_path == file_path:
                 SessionManager.set(
-                    "file_hash", prev_file_hash, session_id=self.session_id
-                )
-                SessionManager.set(
-                    "pdf_file_path", prev_pdf_file_path, session_id=self.session_id
-                )
-                SessionManager.set(
-                    "last_uploaded_file_name",
-                    prev_file_name,
+                    file_hash=baseline.file_hash,
+                    pdf_file_path=baseline.pdf_file_path,
+                    last_uploaded_file_name=baseline.file_name,
                     session_id=self.session_id,
                 )
                 SessionManager.set("is_building_rag", False, session_id=self.session_id)
                 logger.warning(
                     "[RAG] [INDEX] 파이프라인 구축 실패 — file_hash 롤백: "
-                    f"{resolved_hash!r} -> {prev_file_hash!r}"
+                    f"{resolved_hash!r} -> {baseline.file_hash!r}"
                 )
             else:
                 logger.warning(
@@ -318,13 +331,19 @@ class PipelineBuilder:
                 )
             raise
 
+        SessionManager.set(
+            _COMMITTED_FILE_KEY,
+            _CommittedFile(resolved_hash, file_path, file_name),
+            session_id=self.session_id,
+        )
+        old_file_hash = baseline.file_hash
         if (
-            prev_file_hash
-            and prev_file_hash != file_hash
-            and prev_file_hash not in SessionManager.get_active_file_hashes()
+            old_file_hash
+            and old_file_hash != resolved_hash
+            and old_file_hash not in SessionManager.get_active_file_hashes()
         ):
             try:
-                await get_resource_manager().unregister_retrievers(prev_file_hash)
+                await get_resource_manager().unregister_retrievers(old_file_hash)
             except Exception as e:
                 logger.warning(f"[RAG] [INDEX] 이전 리트리버 정리 실패 — 우회: {e}")
             try:
@@ -332,7 +351,7 @@ class PipelineBuilder:
                 # 신규 좌표는 load_pdf_docs 단계에서 이미 저장됨).
                 from cache.coord_cache import coord_cache
 
-                await coord_cache.clear_cache(prev_file_hash)
+                await coord_cache.clear_cache(old_file_hash)
             except Exception as e:
                 logger.warning(f"[RAG] [CACHE] 이전 좌표 캐시 정리 실패 — 우회: {e}")
         return result
