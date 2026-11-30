@@ -84,6 +84,14 @@ def _install_fake_flashrank(monkeypatch) -> None:
 
 def _patch_model_manager(monkeypatch, llm_fake, reranker=None) -> None:
     """step 1(임베딩)/step 2(FlashRank)/step 3(LLM)을 모두 스텁합니다."""
+    # The coordinator's use_* context managers build real models. Stub them so
+    # a clean checkout cannot download FlashRank weights during unit tests.
+    fake_coordinator = MagicMock()
+    for name in ("use_embedder", "use_flashranker", "use_llm"):
+        cm = getattr(fake_coordinator, name).return_value
+        cm.__aenter__ = AsyncMock()
+        cm.__aexit__ = AsyncMock(return_value=False)
+    monkeypatch.setattr(pb, "get_resource_manager", lambda: fake_coordinator)
     monkeypatch.setattr(
         ModelManager,
         "get_embedder",

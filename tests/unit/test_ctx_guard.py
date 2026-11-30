@@ -215,9 +215,29 @@ async def test_generate_preserves_descending_rerank_order_after_trim():
 @pytest.mark.asyncio
 async def test_preload_model_swallows_get_llm_exception(caplog):
     """프리로드 중 get_llm 예외가 태스크 밖으로 누출되지 않고 로그만 남기는지 검증합니다."""
-    with patch(
-        "core.model_loader.ModelManager.get_llm",
-        new=AsyncMock(side_effect=RuntimeError("ollama down")),
+    # Only the get_llm failure is under test. The resource coordinator's use_*
+    # context managers build real models, so stub them as well as the
+    # ModelManager getters. Otherwise a clean checkout downloads a 98.7 MB
+    # FlashRank model while this test waits for the LLM error to be swallowed.
+    fake_coordinator = MagicMock()
+    for name in ("use_embedder", "use_flashranker", "use_llm"):
+        cm = getattr(fake_coordinator, name).return_value
+        cm.__aenter__ = AsyncMock()
+        cm.__aexit__ = AsyncMock(return_value=False)
+    with (
+        patch.object(pb, "get_resource_manager", return_value=fake_coordinator),
+        patch(
+            "core.model_loader.ModelManager.get_embedder",
+            new=AsyncMock(return_value=MagicMock()),
+        ),
+        patch(
+            "core.model_loader.ModelManager.get_flashranker",
+            new=AsyncMock(return_value=MagicMock()),
+        ),
+        patch(
+            "core.model_loader.ModelManager.get_llm",
+            new=AsyncMock(side_effect=RuntimeError("ollama down")),
+        ),
     ):
         await pb._preload_model()
 
