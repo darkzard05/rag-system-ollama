@@ -408,7 +408,7 @@ def _postprocess_metadata(split_docs: list[Document]) -> None:
             # A TOC entry can name "References" without starting the real
             # bibliography. A later non-reference section heading ends the
             # reference region so its body chunks stay retrievable.
-            heading = re.match(r"^\s*#{1,6}\s+(.+?)\s*$", doc.page_content)
+            heading = re.match(r"^\s*#{1,6}\s+([^\n]+)", doc.page_content)
             heading_text = heading.group(1).lower() if heading else ""
             new_section = bool(heading_text) and not any(
                 kw in heading_text[:50] for kw in ref_keywords
