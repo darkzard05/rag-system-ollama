@@ -879,7 +879,7 @@ def _content_generator(
                     _note_reference_prewarm(sid, msg_id, documents, citations)
                 else:
                     logger.debug("[PREWARM] skip middle increment msg_id=%s", msg_id)
-            if getattr(chunk, "citations", None):
+            if getattr(chunk, "citations", None) is not None:
                 citations = chunk.citations or []
                 incr_citations = list(citations)
                 _t_citations = _clock()
