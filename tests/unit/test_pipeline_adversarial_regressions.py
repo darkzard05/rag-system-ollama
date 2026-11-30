@@ -218,44 +218,41 @@ def test_identical_text_on_different_pages_stays_retrievable(monkeypatch) -> Non
 
 
 def test_api_build_retargets_the_build_panel(monkeypatch) -> None:
+    """The build panel is retargeted by the UI worker, not by core build()."""
+    import src.main as main_module
+
+    import core.model_loader as model_loader
+    import core.rag_core as rag_core
+
     sid = "api-build-overlap"
     SessionManager.reset()
     SessionManager.init_session(sid)
+    # In-flight panel for the previous document.
     SessionManager.init_build_state("A.pdf", "hash-A", session_id=sid)
+    # The new upload has published its hash to the session SSoT. With no pinned
+    # expected hash the worker reads it and retargets the panel.
+    SessionManager.set("file_hash", "hash-B", session_id=sid)
 
-    class _Embedder:
-        model = "fake-embedder"
+    async def _build_pipeline(**kwargs):
+        return "B.pdf indexed", False
 
-    class _Resource:
-        pass
+    fake_rag = MagicMock()
+    fake_rag.build_pipeline = AsyncMock(side_effect=_build_pipeline)
 
-    async def _load_pdf(*args, **kwargs):
-        return [Document(page_content="body B", metadata={"page": 1})]
-
-    async def _split(docs, **kwargs):
-        return docs, None
-
-    async def _register(self, *args, **kwargs):
-        return None
-
-    monkeypatch.setattr(pb, "ENABLE_VECTOR_CACHE", False)
-    monkeypatch.setattr(pb, "compute_file_hash", lambda *a, **k: "hash-B")
-    monkeypatch.setattr(pb, "load_pdf_docs", _load_pdf)
-    monkeypatch.setattr(pb, "split_documents", _split)
-    monkeypatch.setattr(pb, "create_vector_store", lambda *a, **k: _Resource())
-    monkeypatch.setattr(pb, "create_bm25_retriever", lambda *a, **k: _Resource())
-    monkeypatch.setattr(pb, "_warmup_faiss_import", lambda: None)
-    monkeypatch.setattr(pb, "is_test_env", lambda: True)
-    monkeypatch.setattr(pb.PipelineBuilder, "_register_and_finalize", _register)
-
-    asyncio.run(
-        pb.PipelineBuilder(session_id=sid).build(
-            file_path="B.pdf",
-            file_name="B.pdf",
-            embedder=_Embedder(),
-            file_hash="hash-B",
-        )
+    monkeypatch.setattr(
+        main_module,
+        "_flush_pending_upload",
+        lambda *a, **k: main_module.FlushOutcome.PERSISTED,
     )
+
+    monkeypatch.setattr(
+        model_loader.ModelManager,
+        "get_embedder",
+        AsyncMock(return_value=object()),
+    )
+    monkeypatch.setattr(rag_core, "RAGSystem", lambda **kwargs: fake_rag)
+
+    asyncio.run(main_module._bg_rebuild_task(sid, "B.pdf", "B.pdf", "fake-embedder"))
 
     current = SessionManager.get_build_state(sid)
     assert current is not None
