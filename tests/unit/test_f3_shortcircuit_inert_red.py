@@ -96,7 +96,7 @@ def test_f3_per_engine_thresholds_match_config() -> None:
     )
 
     # Per-engine branching logic must exist (guard against silent death on wrong scale)
-    assert 'get_active_rerank_engine() == "semantic"' in code_text, (
+    assert '== "semantic"' in code_text, (
         "per-engine branching logic missing — semantic branch would die on FlashRank scale"
     )
 

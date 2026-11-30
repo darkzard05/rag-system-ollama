@@ -43,8 +43,14 @@ async def _grade_with_content(content: str) -> dict[str, object]:
     state = {
         "input": "q",
         "relevant_docs": [
-            Document(page_content="a", metadata={"rerank_score": 0.5}),
-            Document(page_content="b", metadata={"rerank_score": 0.4}),
+            Document(
+                page_content="a",
+                metadata={"rerank_score": 0.5, "rerank_engine": "flashrank"},
+            ),
+            Document(
+                page_content="b",
+                metadata={"rerank_score": 0.4, "rerank_engine": "flashrank"},
+            ),
         ],
         "retry_count": 0,
         "is_cached": False,
@@ -312,3 +318,59 @@ def test_aquery_returns_graph_citations(monkeypatch) -> None:
     result = asyncio.run(rc.RAGSystem(session_id=sid).aquery("q"))
 
     assert result["citations"] == citations
+
+
+def test_grade_uses_document_engine_not_last_created_reranker(monkeypatch) -> None:
+    sid = "grade-engine-leak-test"
+    SessionManager.reset()
+    SessionManager.init_session(sid)
+    monkeypatch.setattr(ar, "_rerank_engine_active", "semantic")
+
+    state = {
+        "input": "q",
+        "relevant_docs": [
+            Document(
+                page_content="a",
+                metadata={"rerank_score": 0.5, "rerank_engine": "flashrank"},
+            ),
+            Document(
+                page_content="b",
+                metadata={"rerank_score": 0.4, "rerank_engine": "flashrank"},
+            ),
+        ],
+        "retry_count": 0,
+        "is_cached": False,
+        "intent": "rag",
+    }
+    llm = MagicMock()
+    json_llm = AsyncMock()
+    json_llm.ainvoke.return_value = SimpleNamespace(
+        content=(
+            '{"action": "rewrite", "is_relevant": false, "reason": "weak", '
+            '"optimized_query": "better query"}'
+        )
+    )
+    llm.bind.return_value = json_llm
+
+    async def _aenter(*args: object, **kwargs: object) -> None:
+        return None
+
+    async def _aexit(*args: object, **kwargs: object) -> bool:
+        return False
+
+    with (
+        patch.object(gv, "get_resource_manager") as rm,
+        patch(
+            "core.resource_manager.get_resource_manager", return_value=rm.return_value
+        ),
+        patch.object(gv.ModelManager, "inference_session") as sess,
+    ):
+        sess.return_value.__aenter__ = _aenter
+        sess.return_value.__aexit__ = _aexit
+        rm.return_value.use_llm.return_value.__aenter__ = _aenter
+        rm.return_value.use_llm.return_value.__aexit__ = _aexit
+        result = asyncio.run(
+            grade_documents(state, {"configurable": {"llm": llm}}, writer=None)
+        )
+
+    assert result["route"] == "transform"

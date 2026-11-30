@@ -315,7 +315,7 @@ async def grade_documents(
     scores_list = [_safe_rerank_score(d) for d in docs]
     max_rerank_score = max(scores_list, default=0.0)
     # [R3b-02] rerank_score 스케일은 엔진에 따라 다르다 — FlashRank 시그모이드(실측 0.06~0.91)와
-    # bi-encoder 코사인(실측 0.32~0.57). 활성 엔진에 따라 임계값을 분기한다.
+    # bi-encoder 코사인(실측 0.32~0.57). 점수를 만든 리랭커의 엔진으로 임계값을 분기한다.
     from core.async_reranker import get_active_rerank_engine
 
     # [최적화] FlashRank 실측 유의미 점수(0.40~0.90)를 반영하여 임계값을 현실화.
@@ -324,7 +324,16 @@ async def grade_documents(
     # FlashRank (sigmoid): min_score_to_skip=0.70 (fires 6/8 on FlashRank corpus)
     # Semantic (cosine): min_score_to_skip_semantic=0.45 (achievable range, cosine cap ~0.57)
     # Code fallbacks now match config.yml defaults exactly.
-    if get_active_rerank_engine() == "semantic":
+    # retrieval이 문서마다 기록한 엔진을 우선 사용한다. 전역 "마지막 생성된
+    # 리랭커"를 읽으면 다른 세션의 리랭커가 이 턴의 임계값을 바꿀 수 있다.
+    # 엔진을 기록하지 않는 호출자에만 전역 값을 폴백으로 둔다.
+    engines = {
+        str(doc.metadata.get("rerank_engine"))
+        for doc in docs
+        if getattr(doc, "metadata", None) and doc.metadata.get("rerank_engine")
+    }
+    active_engine = engines.pop() if len(engines) == 1 else get_active_rerank_engine()
+    if active_engine == "semantic":
         min_score_to_skip = GRADING_CONFIG.get("min_score_to_skip_semantic", 0.45)
     else:
         min_score_to_skip = GRADING_CONFIG.get("min_score_to_skip", 0.70)
