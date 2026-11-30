@@ -12,6 +12,7 @@ import importlib.util
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 from types import ModuleType
 
@@ -206,3 +207,45 @@ def test_ci_path_filters_include_gating_files() -> None:
 def test_every_group_resolves_to_steps(step_group: str) -> None:
     steps = ci_parity._build_steps()
     assert [s for s in steps if s.group == step_group]
+
+
+def test_ci_python_version_matches_workflow() -> None:
+    workflow = _load_yaml(ROOT / ".github" / "workflows" / "ci.yml")
+    versions: set[str] = set()
+    for job in workflow["jobs"].values():
+        for step in job.get("steps", []):
+            if "setup-python" not in str(step.get("uses", "")):
+                continue
+            value = step.get("with", {}).get("python-version")
+            if isinstance(value, str):
+                versions.add(value)
+    assert versions == {"3.11"}
+    assert ".".join(str(n) for n in ci_parity.CI_PYTHON_VERSION) in versions
+
+
+def test_wall_clock_budget_kills_a_hung_step() -> None:
+    step = ci_parity.Step(
+        name="hung",
+        group="tests",
+        argv=(sys.executable, "-c", "import time; time.sleep(30)"),
+        timeout=30,
+    )
+    started = time.monotonic()
+    ok = ci_parity._run_group([step], parallel=False, deadline=started + 0.5)
+    elapsed = time.monotonic() - started
+
+    assert not ok
+    assert elapsed < 5, f"budget was not enforced: {elapsed:.1f}s"
+
+
+def test_wall_clock_budget_skips_an_expired_group() -> None:
+    step = ci_parity.Step(
+        name="skipped",
+        group="tests",
+        argv=(sys.executable, "-c", "raise SystemExit(0)"),
+        timeout=30,
+    )
+
+    assert not ci_parity._run_group(
+        [step], parallel=False, deadline=time.monotonic() - 1
+    )

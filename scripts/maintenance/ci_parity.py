@@ -9,10 +9,12 @@ The pre-push hook (.pre-commit-config.yaml) calls this script with
 call it with ``--only <group>`` (one group per job). Commands, arguments,
 environment and scope come from this file so the two entry points do not drift.
 
-The runner enforces hard timeouts per step and for the whole run, so a hanging
-test or tool cannot wedge a push or a CI job. Timeouts kill the whole process
-tree, which matters on Windows where child pytest workers survive a naive
-``kill``.
+The runner enforces a hard timeout per step and one shared wall-clock budget for
+the whole run, so a hanging test or tool cannot wedge a push or a CI job. The
+budget caps each remaining step at what is left instead of checking only at the
+end. Timeouts kill the whole process tree, which matters on Windows where child
+pytest workers survive a naive ``kill``. In the pre-push stage the network-bound
+pip-audit step overlaps the test group; CI still runs it in its own job.
 
 Groups
 ------
@@ -67,6 +69,11 @@ CI_ENV: dict[str, str] = {
     "DOTENV_DISABLE": "1",
 }
 
+# Keep in sync with the setup-python steps in .github/workflows/ci.yml. A
+# different local interpreter can pass while the CI job fails (or the other way
+# around), so the version is checked before any gate runs.
+CI_PYTHON_VERSION: tuple[int, int] = (3, 11)
+
 CI_TOOLS_FILE = ROOT_DIR / "requirements" / "ci-tools.txt"
 
 # Name -> (console script, module fallback). The version check uses _tool() so
@@ -76,6 +83,7 @@ VERSION_TOOLS: dict[str, tuple[str, str]] = {
     "mypy": ("mypy", "mypy"),
     "bandit": ("bandit", "bandit"),
     "pip-audit": ("pip-audit", "pip_audit"),
+    "pytest": ("pytest", "pytest"),
 }
 
 OS_ENV_ALLOWLIST = (
@@ -270,6 +278,19 @@ def _preflight_tool_versions() -> bool:
     return False
 
 
+def _preflight_python() -> bool:
+    actual = sys.version_info[:2]
+    expected = CI_PYTHON_VERSION
+    if actual != expected:
+        print(
+            f"[ci-parity] FAILED: Python {actual[0]}.{actual[1]}, expected "
+            f"{expected[0]}.{expected[1]} (ci.yml setup-python).",
+            flush=True,
+        )
+        return False
+    return True
+
+
 def _build_steps() -> list[Step]:
     py = sys.executable
     ruff = _tool("ruff", "ruff")
@@ -455,12 +476,25 @@ def _kill_tree(proc: subprocess.Popen[bytes]) -> None:
         proc.kill()
 
 
-def _run_step(step: Step) -> StepResult:
+def _run_step(step: Step, deadline: float | None = None) -> StepResult:
     env = _gate_env()
     for key in step.unset_env:
         env.pop(key, None)
     started = time.perf_counter()
     print(f"[ci-parity] >>> {step.name}: {' '.join(step.argv)}", flush=True)
+
+    budget = step.timeout
+    if deadline is not None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return StepResult(
+                step,
+                -1,
+                0.0,
+                "[ci-parity] wall-clock budget exhausted before step started",
+                True,
+            )
+        budget = min(budget, remaining)
 
     if step.stream:
         proc = subprocess.Popen(
@@ -472,7 +506,7 @@ def _run_step(step: Step) -> StepResult:
         )
         timed_out = False
         try:
-            proc.wait(timeout=step.timeout)
+            proc.wait(timeout=budget)
         except subprocess.TimeoutExpired:
             timed_out = True
             _kill_tree(proc)
@@ -498,7 +532,7 @@ def _run_step(step: Step) -> StepResult:
     )
     timed_out = False
     try:
-        raw, _ = proc.communicate(timeout=step.timeout)
+        raw, _ = proc.communicate(timeout=budget)
     except subprocess.TimeoutExpired:
         timed_out = True
         _kill_tree(proc)
@@ -534,19 +568,32 @@ def _report(result: StepResult) -> None:
         print(f"----- end {result.step.name} -----", flush=True)
 
 
-def _run_group(steps: list[Step], parallel: bool) -> bool:
+def _run_group(
+    steps: list[Step], parallel: bool, deadline: float | None = None
+) -> bool:
     if not steps:
         return True
     results: list[StepResult] = []
-    if parallel:
+    if deadline is not None and time.monotonic() >= deadline:
+        results = [
+            StepResult(
+                step,
+                -1,
+                0.0,
+                "[ci-parity] wall-clock budget exhausted before group started",
+                True,
+            )
+            for step in steps
+        ]
+    elif parallel:
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(steps)) as pool:
-            futures = {pool.submit(_run_step, step): step for step in steps}
+            futures = {pool.submit(_run_step, step, deadline): step for step in steps}
             for future in concurrent.futures.as_completed(futures):
                 results.append(future.result())
         order = {step.name: i for i, step in enumerate(steps)}
         results.sort(key=lambda r: order[r.step.name])
     else:
-        results = [_run_step(step) for step in steps]
+        results = [_run_step(step, deadline) for step in steps]
     for result in results:
         _report(result)
     return all(result.ok for result in results)
@@ -591,15 +638,16 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
     gating = args.stage == "pre-push" or args.only in {"static", "security", "tests"}
-    if gating and not _preflight_tool_versions():
+    if gating and (not _preflight_python() or not _preflight_tool_versions()):
         return 1
 
+    deadline = time.monotonic() + TOTAL_TIMEOUT_SECONDS
     if args.only:
         selected = _select_steps(steps, [args.only])
         if args.only in {"extended", "real"}:
             return 0 if _run_group(selected, parallel=False) else 1
         parallel = args.only in {"static", "security"}
-        return 0 if _run_group(selected, parallel=parallel) else 1
+        return 0 if _run_group(selected, parallel=parallel, deadline=deadline) else 1
 
     # Pre-push stage: skip when the pushed commits cannot affect CI.
     if not args.force_all:
@@ -613,26 +661,39 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
     started = time.perf_counter()
-    static_security = _select_steps(steps, ["static", "security"])
-    if not _run_group(static_security, parallel=True):
-        print("[ci-parity] Static/security gates FAILED.", flush=True)
-        return 1
 
+    # pip-audit is network-bound and the slowest static/security step (~79s here).
+    # It does not depend on the tests, so run it alongside them instead of
+    # making every push wait for it first. The command and gate are unchanged.
+    static_security = _select_steps(steps, ["static", "security"])
+    audit = [step for step in static_security if step.name == "pip-audit"]
+    fast_gates = [step for step in static_security if step.name != "pip-audit"]
     tests = _select_steps(steps, ["tests"])
-    if not _run_group(tests, parallel=False):
-        print("[ci-parity] Test gates FAILED.", flush=True)
-        return 1
+
+    def run_rest() -> bool:
+        if not _run_group(fast_gates, parallel=True, deadline=deadline):
+            print("[ci-parity] Static/security gates FAILED.", flush=True)
+            return False
+        if not _run_group(tests, parallel=False, deadline=deadline):
+            print("[ci-parity] Test gates FAILED.", flush=True)
+            return False
+        return True
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        audit_future = pool.submit(_run_group, audit, True, deadline)
+        rest_future = pool.submit(run_rest)
+        rest_passed = rest_future.result()
+        audit_passed = audit_future.result()
 
     elapsed = time.perf_counter() - started
-    if elapsed > TOTAL_TIMEOUT_SECONDS:
-        print(
-            f"[ci-parity] FAILED: total runtime {elapsed:.1f}s exceeded "
-            f"{TOTAL_TIMEOUT_SECONDS}s budget.",
-            flush=True,
-        )
+    if not (rest_passed and audit_passed):
         return 1
 
-    print(f"[ci-parity] All gating checks PASSED in {elapsed:.1f}s.", flush=True)
+    print(
+        f"[ci-parity] All gating checks PASSED in {elapsed:.1f}s "
+        f"(budget {TOTAL_TIMEOUT_SECONDS}s).",
+        flush=True,
+    )
     return 0
 
 
