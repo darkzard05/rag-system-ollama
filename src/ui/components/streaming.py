@@ -27,6 +27,7 @@ from core.session import SessionManager
 from ui.components.common import format_chat_display_text
 from ui.components.reference_plan import (
     adopt_prewarmed_annotations,
+    captured_prewarm_file_hash,
     note_stream_references,
 )
 
@@ -215,6 +216,9 @@ def _finalize_pdf_side_effects(sid: str, msg_id: str) -> None:
         # 서명이 바뀌어도 문서는 동일하므로 적중한다 (문서기준 매칭).
         # fitz 호출은 세션 락 밖. miss/pending이면 동기 폴백 없이 백그라운드에
         # 맡기고 즉시 리턴한다 (렌더 스레드 논블로킹).
+        # adopt가 성공하면 레지스트리의 제출 시점 해시도 제거된다. 스트리밍 중
+        # 새 PDF가 업로드됐어도 이전 좌표를 새 해시로 스탬프하지 않도록 먼저 읽는다.
+        submitted_hash = captured_prewarm_file_hash(documents)
         annotations: list[dict[str, Any]] | None = adopt_prewarmed_annotations(
             sid, msg_id, documents, citations
         )
@@ -261,7 +265,9 @@ def _finalize_pdf_side_effects(sid: str, msg_id: str) -> None:
     SessionManager.set(
         "pdf_annotations",
         {
-            "file_hash": SessionManager.get("file_hash", None, sid),
+            "file_hash": submitted_hash
+            if submitted_hash is not None
+            else SessionManager.get("file_hash", None, sid),
             "annotations": annotations,
         },
         sid,

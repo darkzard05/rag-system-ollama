@@ -513,6 +513,16 @@ def _make_prewarm_done_callback(
     return _on_done
 
 
+def captured_prewarm_file_hash(documents: list[Any]) -> str | None:
+    """반환할 prewarm의 제출 시점 file_hash (adopt 전에 호출해야 함).
+
+    ``adopt_prewarmed_annotations`` 는 성공 시 future와 함께 해시도
+    레지스트리에서 제거하므로, finalize는 adopt 이전에 값을 읽어야 한다.
+    """
+    with _registry_lock:
+        return _PREWARM_FILE_HASH.get(_docs_signature(documents))
+
+
 def adopt_prewarmed_annotations(
     sid: str,
     msg_id: str,
