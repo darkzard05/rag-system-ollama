@@ -532,6 +532,19 @@ def _find_json_object_end(blob: str, start: int) -> int:
     return -1
 
 
+def _is_object_key(blob: str, key_start: int) -> bool:
+    """``key_start`` 의 따옴표가 객체 항목 키인지 확인한다.
+
+    final_answer 에 echo된 ``"doc_id"`` 는 앞에 ``{`` 또는 ``,`` 가 오지
+    않는다. 그 키를 인용 객체의 시작으로 오인하면 echo 값과 실제 인용의
+    anchor 가 교차 매칭된다.
+    """
+    cursor = key_start - 1
+    while cursor >= 0 and blob[cursor].isspace():
+        cursor -= 1
+    return cursor >= 0 and blob[cursor] in "{,"
+
+
 def _recover_citations(blob: str) -> list[dict[str, Any]]:
     """깨진 JSON 에서 citations[] 를 객체 단위로 추출한다.
 
@@ -541,8 +554,13 @@ def _recover_citations(blob: str) -> list[dict[str, Any]]:
     복구 대상에서 제외한다.
     """
     citations: list[dict[str, Any]] = []
-    obj_start = blob.find('"doc_id"')
+    citations_key = re.search(r'"citations"\s*:\s*\[', blob)
+    search_from = citations_key.end() if citations_key else 0
+    obj_start = blob.find('"doc_id"', search_from)
     while obj_start != -1:
+        if not _is_object_key(blob, obj_start):
+            obj_start = blob.find('"doc_id"', obj_start + len('"doc_id"'))
+            continue
         obj_end = _find_json_object_end(blob, obj_start)
         if obj_end == -1:
             # This key can echo inside final_answer without a closing object.
