@@ -373,6 +373,7 @@ def _init_semantic_chunker(embedder: Embeddings) -> EmbeddingBasedSemanticChunke
 def _postprocess_metadata(split_docs: list[Document]) -> None:
     """청크별 메타데이터 정리 및 내용 유형(콘텐츠/참고문헌 등) 식별"""
     ref_start_idx = None
+    prev_section_lower = ""
     noise_keywords = ["index", "references", "bibliography", "doi:", "isbn"]
     # [Phase2] 단일 `#` 헤더 포함 ("# REFERENCES" 미검출 수정 — 베이스라인 ref 0건).
     ref_keywords = [
@@ -394,14 +395,33 @@ def _postprocess_metadata(split_docs: list[Document]) -> None:
             or doc.metadata.get("current_section", "")
         ).lower()
 
-        if ref_start_idx is None and (
+        is_ref_marker = (
             any(kw in content_lower[:50] for kw in ref_keywords)
             # Tier1 P0-3a: 부분문자열 매칭("refer" in section)은 "Preferred Methods",
             # "Referred" 등을 오탐한다. 단어 경계 기준으로 축소.
             or re.search(r"\brefer(ence)?s?\b", section_lower) is not None
             or "bibliography" in section_lower
-        ):
+        )
+        if ref_start_idx is None and is_ref_marker:
             ref_start_idx = i
+        elif ref_start_idx is not None and i > ref_start_idx:
+            # A TOC entry can name "References" without starting the real
+            # bibliography. A later non-reference section heading ends the
+            # reference region so its body chunks stay retrievable.
+            heading = re.match(r"^\s*#{1,6}\s+(.+?)\s*$", doc.page_content)
+            heading_text = heading.group(1).lower() if heading else ""
+            new_section = bool(heading_text) and not any(
+                kw in heading_text[:50] for kw in ref_keywords
+            )
+            section_changed = (
+                bool(section_lower)
+                and section_lower != prev_section_lower
+                and re.search(r"\brefer(ence)?s?\b", section_lower) is None
+                and "bibliography" not in section_lower
+            )
+            if new_section or section_changed:
+                ref_start_idx = None
+        prev_section_lower = section_lower
 
         doc.metadata = doc.metadata.copy()
         doc.metadata["chunk_index"] = i

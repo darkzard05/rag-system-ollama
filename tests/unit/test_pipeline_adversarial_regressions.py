@@ -22,6 +22,7 @@ from core.build_state import (
     apply_event,
     initial_build_state,
 )
+from core.chunking import _postprocess_metadata
 from core.graph._generate import format_context
 from core.graph._grade_verify import grade_documents
 from core.graph._graph_core import _recover_citations
@@ -212,7 +213,132 @@ def test_identical_text_on_different_pages_stays_retrievable(monkeypatch) -> Non
     )
 
     pages = [d.metadata.get("page") for d in out["relevant_docs"]]
-    assert 1 in pages and 2 in pages
+    assert 1 in pages
+    assert 2 in pages
+
+
+def test_api_build_retargets_the_build_panel(monkeypatch) -> None:
+    sid = "api-build-overlap"
+    SessionManager.reset()
+    SessionManager.init_session(sid)
+    SessionManager.init_build_state("A.pdf", "hash-A", session_id=sid)
+
+    class _Embedder:
+        model = "fake-embedder"
+
+    class _Resource:
+        pass
+
+    async def _load_pdf(*args, **kwargs):
+        return [Document(page_content="body B", metadata={"page": 1})]
+
+    async def _split(docs, **kwargs):
+        return docs, None
+
+    async def _register(self, *args, **kwargs):
+        return None
+
+    monkeypatch.setattr(pb, "ENABLE_VECTOR_CACHE", False)
+    monkeypatch.setattr(pb, "compute_file_hash", lambda *a, **k: "hash-B")
+    monkeypatch.setattr(pb, "load_pdf_docs", _load_pdf)
+    monkeypatch.setattr(pb, "split_documents", _split)
+    monkeypatch.setattr(pb, "create_vector_store", lambda *a, **k: _Resource())
+    monkeypatch.setattr(pb, "create_bm25_retriever", lambda *a, **k: _Resource())
+    monkeypatch.setattr(pb, "_warmup_faiss_import", lambda: None)
+    monkeypatch.setattr(pb, "is_test_env", lambda: True)
+    monkeypatch.setattr(pb.PipelineBuilder, "_register_and_finalize", _register)
+
+    asyncio.run(
+        pb.PipelineBuilder(session_id=sid).build(
+            file_path="B.pdf",
+            file_name="B.pdf",
+            embedder=_Embedder(),
+            file_hash="hash-B",
+        )
+    )
+
+    current = SessionManager.get_build_state(sid)
+    assert current is not None
+    assert current.file_hash == "hash-B"
+    assert current.file_name == "B.pdf"
+
+
+def test_overlapping_failed_builds_restore_baseline(monkeypatch) -> None:
+    sid = "overlap-rollback"
+    SessionManager.reset()
+    SessionManager.init_session(sid)
+    SessionManager.set(
+        file_hash="hash-X",
+        pdf_file_path="X.pdf",
+        last_uploaded_file_name="X.pdf",
+        pdf_processed=True,
+        session_id=sid,
+    )
+    a_started = asyncio.Event()
+    b_committed = asyncio.Event()
+    a_failed = asyncio.Event()
+
+    async def _load_pdf(file_path, file_name, **kwargs):
+        if file_name == "A.pdf":
+            a_started.set()
+            await b_committed.wait()
+            raise RuntimeError("A failed")
+        await a_started.wait()
+        b_committed.set()
+        await a_failed.wait()
+        raise RuntimeError("B failed")
+
+    monkeypatch.setattr(pb, "load_pdf_docs", _load_pdf)
+
+    async def _run_one(name: str) -> None:
+        try:
+            await pb.PipelineBuilder(session_id=sid).build(
+                file_path=f"{name}.pdf",
+                file_name=f"{name}.pdf",
+                embedder=object(),
+                file_hash=f"hash-{name}",
+            )
+        except RuntimeError:
+            if name == "A":
+                a_failed.set()
+
+    async def _run() -> None:
+        await asyncio.gather(_run_one("A"), _run_one("B"))
+
+    asyncio.run(_run())
+
+    assert SessionManager.get("file_hash", session_id=sid) == "hash-X"
+    assert SessionManager.get("pdf_file_path", session_id=sid) == "X.pdf"
+
+
+def test_toc_reference_heading_does_not_poison_later_body() -> None:
+    docs = [
+        Document(
+            page_content=f"## Introduction part {i}\nThe answer lives here. " * 3,
+            metadata={"page": i + 1},
+        )
+        for i in range(6)
+    ]
+    docs.append(
+        Document(
+            page_content=(
+                "# References ... 14\nTable of contents entry only, no bibliography."
+            ),
+            metadata={"page": 7},
+        )
+    )
+    docs.extend(
+        Document(
+            page_content=f"## Results part {i}\nModel reaches 671B parameters. " * 3,
+            metadata={"page": 8 + i},
+        )
+        for i in range(5)
+    )
+
+    _postprocess_metadata(docs)
+
+    assert docs[6].metadata["is_reference"] is True
+    assert [d.metadata["is_reference"] for d in docs[7:]] == [False] * 5
 
 
 def test_api_query_protects_its_session(monkeypatch) -> None:
