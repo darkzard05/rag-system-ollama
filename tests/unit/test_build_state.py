@@ -93,3 +93,27 @@ def test_session_build_state_single_source_no_legacy_dual_write() -> None:
     assert SessionManager.get_build_state(session_id=sid) is not None
     assert SessionManager.get_build_state(session_id=sid).phase == BuildPhase.DONE
     SessionManager.reset_all_state(sid)
+
+
+def test_finalize_build_state_ignores_stale_terminal_snapshot() -> None:
+    """RT-R2-001: a stale finalize must not clobber an already terminal build."""
+    sid = "test-build-state-stale-finalize"
+    SessionManager.reset_all_state(sid)
+    SessionManager.init_build_state("doc.pdf", "hash2", session_id=sid)
+    stale = SessionManager.get_build_state(session_id=sid)
+    assert stale is not None
+
+    SessionManager.finalize_build_state(
+        complete_build(
+            SessionManager.get_build_state(session_id=sid), cache_used=False
+        ),
+        session_id=sid,
+    )
+    # A late cancellation built from the pre-completion snapshot must be ignored.
+    SessionManager.finalize_build_state(cancel_build(stale), session_id=sid)
+
+    stored = SessionManager.get_build_state(session_id=sid)
+    assert stored is not None
+    assert stored.phase == BuildPhase.DONE
+    assert SessionManager.get("rebuild_cancelled", False, session_id=sid) is False
+    SessionManager.reset_all_state(sid)

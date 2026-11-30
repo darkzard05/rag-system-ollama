@@ -68,6 +68,7 @@ from core.build_state import (
     BuildState,
     apply_event,
     initial_build_state,
+    is_terminal,
 )
 
 if TYPE_CHECKING:
@@ -924,6 +925,16 @@ class SessionManager:
         sid = session_id or cls.get_session_id()
         with cls._acquire_lock(sid):
             st = cls._get_state(sid)
+            # Terminal transitions are sticky, as in apply_event/fail_build/
+            # cancel_build. A late completion or cancellation built from an
+            # older snapshot must not overwrite the outcome already stored.
+            current = st.get("build_state")
+            if (
+                isinstance(current, BuildState)
+                and current is not build
+                and is_terminal(current.phase)
+            ):
+                return copy.copy(current)
             st["build_state"] = build
             st["rebuild_cancelled"] = build.phase == BuildPhase.CANCELLED
             st["is_building_rag"] = False
