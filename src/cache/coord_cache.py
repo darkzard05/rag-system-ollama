@@ -344,7 +344,14 @@ class CoordCacheManager:
     async def _connect(self) -> aiosqlite.Connection:
         """새 SQLite 연결을 생성하고 WAL 모드로 초기화합니다. (owner 루프 전용)"""
         try:
-            conn = await aiosqlite.connect(COORD_CACHE_DB)
+            conn = aiosqlite.connect(COORD_CACHE_DB)
+            # aiosqlite's worker is non-daemon by default. A connection left open
+            # at process exit blocks threading._shutdown before atexit cleanup
+            # (src/main.py::_cleanup_coord_cache) can close it, so the pytest
+            # process hangs after printing its final summary. Daemonize the
+            # worker before `await conn` starts it; close() still drains it.
+            conn._thread.daemon = True
+            await conn
             await conn.execute("PRAGMA journal_mode=WAL")
             await conn.execute("PRAGMA synchronous=NORMAL")
             await conn.execute("PRAGMA cache_size=-32768")  # 32MB 캐시
