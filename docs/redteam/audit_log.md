@@ -300,4 +300,15 @@ not dry after R3, so N=3 would have been premature.
 
 ## Final gate
 
-Pending clean run after this audit log is committed.
+Clean run at HEAD 06b4406 with no concurrent work:
+`python scripts/maintenance/ci_parity.py --stage pre-push --force-all`
+-> `EXIT=0`, `All gating checks PASSED in 225.4s (budget 900s)`.
+Per-step: ruff-check 0.2s PASS, ruff-format 0.1s PASS, mypy 8.8s PASS,
+docs-drift 0.7s PASS, bandit 7.4s PASS, pip-audit 111.5s PASS,
+import-sweep 13.9s PASS, integration 38.3s PASS
+(214 passed, 1 skipped, 2 xfailed), unit+coverage 164.4s PASS
+(1918 passed, 2 skipped, coverage 83.45% vs gate floor 70).
+Baseline had pip-audit and unit+coverage RED from environmental causes; final
+run is fully green and no baseline-PASS gate regressed.
+Result: objective completion. All 3 findings fixed and cross-verified, R4/R5
+dry, zero reproducible failures on reattack, zero gate regression.
