@@ -521,7 +521,7 @@ class CoordCacheManager:
             placeholders = ",".join(["?"] * len(page_nums))
             # Placeholder count is derived from len(page_nums); page_nums are ints and
             # file_hash is bound as a parameter, so no user input reaches the SQL text.
-            query = f"SELECT page_num, coords FROM coords WHERE file_hash = ? AND page_num IN ({placeholders})"  # nosec B608
+            query = f"SELECT page_num, coords, created_at FROM coords WHERE file_hash = ? AND page_num IN ({placeholders})"  # nosec B608
 
             results = {}
             async with (
@@ -529,6 +529,8 @@ class CoordCacheManager:
                 db.execute(query, (file_hash, *page_nums)) as cursor,
             ):
                 async for row in cursor:
+                    if self._coords_expired(row[2]):
+                        continue
                     results[row[0]] = orjson.loads(row[1])
             return results
         except Exception as e:
