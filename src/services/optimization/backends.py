@@ -286,6 +286,7 @@ class MemoryCache(CacheBackend[T]):
             # 저장 시 계산된 total_size_bytes를 즉시 활용
             ages = [entry.get_age() for entry in self.cache.values()]
             stats.avg_age_seconds = sum(ages) / len(ages) if ages else 0
+            stats.update_hit_rate()
 
             return stats
 
@@ -631,6 +632,7 @@ class ObjectCache(CacheBackend[T]):
             self.stats.cache_size = len(self.cache)
             ages = [entry.get_age() for entry in self.cache.values()]
             self.stats.avg_age_seconds = sum(ages) / len(ages) if ages else 0
+            self.stats.update_hit_rate()
             return self.stats
 
     def _evict_lru(self) -> None:

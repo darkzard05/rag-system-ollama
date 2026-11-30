@@ -11,6 +11,7 @@ import time
 import pytest
 
 from services.optimization.backends import (
+    MemoryCache,
     ObjectCache,
     SyncCacheBridge,
 )
@@ -184,3 +185,35 @@ async def test_sync_bridge_inside_asyncio_test_loop() -> None:
 
     await asyncio.to_thread(_call)
     assert await cache.get("async_ctx") == _CustomObj(456)
+
+
+@pytest.mark.asyncio
+async def test_memory_cache_get_stats_refreshes_hit_rate() -> None:
+    """RT-R3-001: get_stats() must recalculate hit_rate after later misses."""
+    cache: MemoryCache[str] = MemoryCache()
+
+    await cache.set("k", "v")
+    assert await cache.get("k") == "v"
+    for i in range(3):
+        assert await cache.get(f"miss{i}") is None
+
+    stats = cache.get_stats()
+    assert stats.total_requests == 4
+    assert stats.total_hits == 1
+    assert stats.hit_rate == pytest.approx(0.25)
+
+
+@pytest.mark.asyncio
+async def test_object_cache_get_stats_refreshes_hit_rate() -> None:
+    """RT-R3-001: get_stats() must recalculate hit_rate after later misses."""
+    cache: ObjectCache[str] = ObjectCache(max_size=10)
+
+    await cache.set("k", "v")
+    assert await cache.get("k") == "v"
+    for i in range(3):
+        assert await cache.get(f"miss{i}") is None
+
+    stats = cache.get_stats()
+    assert stats.total_requests == 4
+    assert stats.total_hits == 1
+    assert stats.hit_rate == pytest.approx(0.25)
