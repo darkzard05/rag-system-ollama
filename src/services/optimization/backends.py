@@ -70,7 +70,7 @@ def _json_default(obj: Any) -> Any:
         if isinstance(obj, BaseModel):
             return obj.model_dump()
     except ImportError:
-        pass
+        logger.debug("pydantic unavailable; skipping BaseModel handling", exc_info=True)
     try:
         # numpy scalar -> python 네이티브
         if isinstance(obj, np.generic):
@@ -79,7 +79,7 @@ def _json_default(obj: Any) -> Any:
         if isinstance(obj, np.ndarray):
             return obj.tolist()
     except ImportError:
-        pass
+        logger.debug("numpy unavailable; skipping array handling", exc_info=True)
     msg = f"JSON 으로 직렬화할 수 없는 타입입니다: {type(obj).__name__}"
     raise TypeError(msg)
 
@@ -541,7 +541,7 @@ class DiskCache(CacheBackend[T]):
             if removed and self.stats.cache_size > 0:
                 self.stats.cache_size -= 1
         except Exception:
-            pass
+            logger.debug("Cache eviction cleanup failed", exc_info=True)
 
 
 class ObjectCache(CacheBackend[T]):
@@ -764,7 +764,7 @@ class SemanticCache(CacheBackend[T]):
                     if self._cached_matrix.size == 0:
                         self._cached_matrix = None
             except ValueError:
-                pass
+                logger.debug("Matrix row removal failed; rebuilding", exc_info=True)
         else:
             self._cached_keys = list(self.embeddings.keys())
             if not self._cached_keys:

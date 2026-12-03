@@ -408,7 +408,7 @@ def _cleanup_current_file():
         for path in paths:
             SessionManager.safe_remove_file(path)
     except Exception:
-        pass
+        logger.warning("PDF temp cleanup failed", exc_info=True)
 
 
 def _cleanup_coord_cache() -> None:
@@ -539,7 +539,7 @@ def _persist_upload_atomically(target: str, content: bytes) -> None:
             if tmp_path.exists():
                 tmp_path.unlink()
         except OSError:
-            pass
+            logger.debug("Temp file cleanup failed", exc_info=True)
 
 
 def on_file_upload() -> None:
@@ -601,7 +601,7 @@ def _find_cached_upload(
         if target_file.is_file() and target_file.stat().st_size == len(file_bytes):
             return str(target_file)
     except OSError:
-        pass
+        logger.debug("Reuse check failed; rewriting upload", exc_info=True)
     return None
 
 

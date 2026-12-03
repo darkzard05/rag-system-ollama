@@ -109,7 +109,7 @@ def persist_pdf_atomically(persisted_path: Path, content: bytes) -> None:
                 if tmp_path.exists():
                     tmp_path.unlink()
             except OSError:
-                pass
+                logger.debug("Temp file cleanup failed", exc_info=True)
 
 
 @router.post("/api/v1/upload")

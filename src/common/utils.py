@@ -198,7 +198,9 @@ def safe_cache_data(func=None, **kwargs):
         if st.runtime.exists():
             return st.cache_data(**kwargs)(func)
     except Exception:
-        pass
+        logger.debug(
+            "Streamlit cache_data unavailable; using uncached func", exc_info=True
+        )
     return func
 
 
@@ -211,7 +213,9 @@ def safe_cache_resource(func=None, **kwargs):
         if st.runtime.exists():
             return st.cache_resource(**kwargs)(func)
     except Exception:
-        pass
+        logger.debug(
+            "Streamlit cache_resource unavailable; using uncached func", exc_info=True
+        )
     return func
 
 
@@ -849,7 +853,9 @@ def apply_tooltips_to_response(
                 sec_part = inner_text.split("섹션:")[1]
                 target_section = sec_part.split(",")[0].strip()
             except Exception:
-                pass
+                logger.debug(
+                    "Section extraction failed; section omitted", exc_info=True
+                )
 
         # 3. 툴팁에 표시할 문서 내용 찾기
         clean_content = "인용된 원문 정보를 불러올 수 없습니다."

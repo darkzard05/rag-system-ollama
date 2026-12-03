@@ -100,6 +100,7 @@ def _iter_live_asyncgens(limit: int = 12) -> Any:
                 continue
             filename = ag_frame.f_code.co_filename
         except Exception:  # noqa: BLE001 - never break diagnostics
+            logger.debug("Frame inspection failed; skipping", exc_info=True)
             continue
         lname = filename.replace(_os.sep, "/").lower()
         if "rag-system-ollama/src" in lname:

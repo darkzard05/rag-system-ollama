@@ -29,6 +29,9 @@ select = [
     "C4",  # flake8-comprehensions
     "SIM", # flake8-simplify
     "PT",  # flake8-pytest-style
+    "E722",  # bare `except:` (silent swallowing; pairs with anti-pattern rule)
+    "S110",  # try-except-pass (silent swallowing; log/re-raise/narrow instead)
+    "S112",  # try-except-continue (silent swallowing; log/re-raise/narrow instead)
 ]
 
 # 무시할 규칙

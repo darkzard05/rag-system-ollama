@@ -92,8 +92,10 @@ def get_pdf_page_count(file_path: str) -> int | None:
                     if isinstance(file_bytes, bytes) and file_bytes:
                         return get_pdf_page_count_from_bytes(file_bytes)
         except Exception:
-            pass
-        return None
+            logger.warning(
+                "Failed to read PDF page count from pending data", exc_info=True
+            )
+            return None
 
     fitz = _fitz()
     return _count_pages(lambda: fitz.open(file_path), file_path, exc_info=True)

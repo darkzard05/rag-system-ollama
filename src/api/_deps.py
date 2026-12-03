@@ -273,7 +273,7 @@ def _resolve_pdf_path(file_hash: str) -> Path | None:
         ):
             return candidate
     except OSError:
-        pass
+        logger.debug("Hash-path PDF check failed; scanning storage", exc_info=True)
 
     # 2) 스캔 폴백: 다른 이름으로 저장된 동일 콘텐츠 파일 검색.
     # 콘텐츠 해시(SHA256 hex 64자)일 때만 전수 스캔하고, 후보마다

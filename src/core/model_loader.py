@@ -343,7 +343,9 @@ def load_embedding_model(
                     backend = "onnx"
                     logger.info("[MODEL] [LOAD] Optimum/ONNX 백엔드 가용 확인")
             except ImportError:
-                pass
+                logger.debug(
+                    "Optimum/ONNX backend unavailable; using default", exc_info=True
+                )
 
             model_kwargs: dict[str, Any] = {"device": target_device}
             encode_kwargs: dict[str, Any] = {

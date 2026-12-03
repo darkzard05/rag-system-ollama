@@ -50,7 +50,7 @@ def _silence_pymupdf_messages() -> None:
 
         pymupdf.set_messages(text="logging:level=10,name=pymupdf")
     except Exception:
-        pass
+        logger.debug("Failed to silence pymupdf messages", exc_info=True)
 
 
 _silence_pymupdf_messages()
@@ -82,7 +82,7 @@ def _ensure_ocr_silenced() -> None:
                     with contextlib.suppress(Exception):
                         importlib.import_module(_mod)
         except Exception:
-            pass
+            logger.debug("OCR submodule silencing failed", exc_info=True)
         _OCR_SILENCED = True
 
 
