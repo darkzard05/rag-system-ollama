@@ -38,6 +38,7 @@ from common.config import (
     QUERY_CACHE_TTL,
 )
 from common.utils import doc_stable_id
+from core.graph._citation_keys import CITATIONS_KEY, find_citations_array_key
 from core.graph._speculative_gen import (
     _current_spec,
     _enforce_spec_registry_bound,
@@ -554,8 +555,8 @@ def _recover_citations(blob: str) -> list[dict[str, Any]]:
     복구 대상에서 제외한다.
     """
     citations: list[dict[str, Any]] = []
-    citations_key = re.search(r'"citations"\s*:\s*\[', blob)
-    search_from = citations_key.end() if citations_key else 0
+    key_at = find_citations_array_key(blob)
+    search_from = key_at + len(CITATIONS_KEY) if key_at is not None else 0
     obj_start = blob.find('"doc_id"', search_from)
     while obj_start != -1:
         if not _is_object_key(blob, obj_start):
