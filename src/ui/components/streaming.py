@@ -150,7 +150,7 @@ class FriendlyError(dict[str, Any]):
     def __eq__(self, other: object) -> bool:
         if isinstance(other, str):
             return self["message"] == other
-        return super().__eq__(other)  # type: ignore[no-any-return]
+        return super().__eq__(other)
 
     def __contains__(self, item: object) -> bool:
         """Support 'substring in FriendlyError(...)' — checks message text."""
@@ -454,7 +454,7 @@ def consume_stream_into_message(
                     )
                 # "message"는 위 content 분기에서 이미 처리됨 (payload 미사용)
             _emit(False)
-    except Exception as exc:  # noqa: BLE001 - 스트림 레벨 오류를 메시지에 보존
+    except Exception as exc:
         logger.exception("[CHAT] 스트리밍 소비 오류: %s", exc)
         SessionManager.set("is_generating_answer", False, session_id=sid)
         SessionManager.add_message(

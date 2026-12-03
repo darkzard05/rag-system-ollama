@@ -718,7 +718,7 @@ class StreamingResponseHandler:
 
             except (RuntimeError, ValueError) as e:
                 logger.error(f"[Streaming] 에러: {e}")
-                op.error = str(e)  # type: ignore[attr-defined]
+                op.error = str(e)
                 if on_error:
                     await on_error(e)
                 else:

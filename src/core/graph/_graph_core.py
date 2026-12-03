@@ -364,7 +364,7 @@ async def _ensure_query_cache_embedder() -> None:
     try:
         embedder = await ModelManager.get_embedder(DEFAULT_EMBEDDING_MODEL)
         cm.semantic_cache.embedding_model = _AsyncEmbeddingWrapper(embedder)
-    except Exception as e:  # noqa: BLE001 - 캐시 누락은 치명적이지 않음
+    except Exception as e:
         logger.warning(f"[RAG] [CACHE] 임베더 주입 실패 — 쿼리 캐시 비활성화: {e}")
 
 

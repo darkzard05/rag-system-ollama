@@ -35,7 +35,7 @@ def is_test_env() -> bool:
     검증할 수 있어야 하므로, 런타임 중간에 env가 뒤집혀도 그것을 존중한다.
     프로덕션에서 실수로 env가 설정된 경우 가시적 경고를 남긴다.
     """
-    global _TEST_MODE_WARNED  # noqa: PLW0603
+    global _TEST_MODE_WARNED
     pytest_active = os.getenv("PYTEST_CURRENT_TEST") is not None
     test_mode = (
         os.getenv("IS_CI_TEST") == "true"

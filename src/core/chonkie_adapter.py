@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 def is_chonkie_available() -> bool:
     """Return True when ``chonkie`` is importable."""
     try:
-        import chonkie  # noqa: F401  # type: ignore[import-not-found]
+        import chonkie  # noqa: F401
     except ImportError:
         return False
     return True
@@ -45,7 +45,7 @@ class OllamaV2MoeEmbeddings:
     """
 
     def __init__(self, model_name: str = "nomic-embed-text-v2-moe") -> None:
-        from chonkie.embeddings import BaseEmbeddings  # type: ignore[import-not-found]
+        from chonkie.embeddings import BaseEmbeddings
 
         # chonkie 1.7.0 checks isinstance against BaseEmbeddings internally;
         # register dynamically to avoid import-time hard dependency.
@@ -145,14 +145,14 @@ class OllamaV2MoeEmbeddings:
         """chonkie chunk_size 측정에 쓰는 v2-moe 토크나이저 (실패 시 문자 단위)."""
         try:
             from chonkie.tokenizer import (
-                AutoTokenizer,  # type: ignore[import-not-found]
+                AutoTokenizer,
             )
 
             return AutoTokenizer("nomic-ai/nomic-embed-text-v2-moe")
         except Exception as e:
             logger.warning(f"[chonkie] HF tokenizer 실패, 문자 단위 폴백: {e}")
             from chonkie.tokenizer import (
-                CharacterTokenizer,  # type: ignore[import-not-found]
+                CharacterTokenizer,
             )
 
             return CharacterTokenizer()
@@ -198,8 +198,8 @@ def chunk_with_chonkie(
     """
     try:
         from chonkie import (
-            OverlapRefinery,  # type: ignore[import-not-found]
-            SemanticChunker,  # type: ignore[import-not-found]
+            OverlapRefinery,
+            SemanticChunker,
         )
     except ImportError as e:
         raise ImportError(

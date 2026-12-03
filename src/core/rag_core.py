@@ -341,7 +341,7 @@ class RAGSystem:
                 from core.graph._speculative_gen import delete_spec_thread
 
                 delete_spec_thread(self.session_id)
-            except Exception as e:  # noqa: BLE001 - 정리 실패는 쿼리 실패 아님
+            except Exception as e:
                 logger.debug("[RAG] 투기 생성 정리 실패: %s", e)
             if owns_generation_flag:
                 SessionManager.set(
@@ -551,7 +551,7 @@ class RAGSystem:
                         from core.graph._speculative_gen import delete_spec_thread
 
                         delete_spec_thread(self.session_id)
-                    except Exception as e:  # noqa: BLE001 - 정리 실패는 스트림 실패 아님
+                    except Exception as e:
                         logger.debug("[RAG] 투기 생성 정리 실패: %s", e)
                     # 어떠한 예외/취소 상황에서도 unpin 확정 실행
                     _safe_unpin()

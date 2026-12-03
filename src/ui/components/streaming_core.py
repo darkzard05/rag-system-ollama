@@ -99,7 +99,7 @@ def _iter_live_asyncgens(limit: int = 12) -> Any:
             if ag_frame is None:
                 continue
             filename = ag_frame.f_code.co_filename
-        except Exception:  # noqa: BLE001 - never break diagnostics
+        except Exception:
             logger.debug("Frame inspection failed; skipping", exc_info=True)
             continue
         lname = filename.replace(_os.sep, "/").lower()
@@ -126,21 +126,17 @@ def _describe_stream_task(run_id: str) -> str:
     """
     try:
         task = peek_stream_task(run_id)
-    except Exception as exc:  # noqa: BLE001 - diagnostics must never raise
+    except Exception as exc:
         return f"<registry unreadable: {exc}>"
     if task is None:
         return "task=unregistered"
     try:
-        _cancelling = (
-            task.cancelling()  # type: ignore[attr-defined]
-            if hasattr(task, "cancelling")
-            else "n/a(py310)"
-        )
+        _cancelling = task.cancelling() if hasattr(task, "cancelling") else "n/a(py310)"
         return (
             f"task=done={task.done()} cancelled={task.cancelled()} "
             f"cancelling={_cancelling}"
         )
-    except Exception as exc:  # noqa: BLE001 - diagnostics must never raise
+    except Exception as exc:
         return f"<state unreadable: {exc}>"
 
 
@@ -153,13 +149,13 @@ def _format_stream_task_stack(run_id: str, limit: int = 12) -> str:
     """
     try:
         task = peek_stream_task(run_id)
-    except Exception as exc:  # noqa: BLE001 - diagnostics must never raise
+    except Exception as exc:
         return f"<registry unreadable: {exc}>"
     if task is None:
         return "<task already unregistered>"
     try:
         stack = task.get_stack(limit=limit)
-    except Exception as exc:  # noqa: BLE001 - diagnostics must never raise
+    except Exception as exc:
         return f"<stack unreadable: {exc}>"
     if not stack:
         return "<task has no stack (done or never started)>"
@@ -178,7 +174,7 @@ def _format_stream_task_stack(run_id: str, limit: int = 12) -> str:
                 traceback.format_list(traceback.extract_stack(_frame, limit=3))
             )
         return "".join(parts)
-    except Exception as exc:  # noqa: BLE001 - diagnostics must never raise
+    except Exception as exc:
         return f"<stack unformattable: {exc}>"
 
 

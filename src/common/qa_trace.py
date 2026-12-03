@@ -131,7 +131,7 @@ class _QATraceWriter(threading.Thread):
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             self._fh = self._path.open("a", encoding="utf-8")
-        except OSError as exc:  # noqa: BLE001 - writer must not crash the app
+        except OSError as exc:
             logger.error("[QA_TRACE] 파일 열기 실패: %s", exc)
             return
         try:
@@ -155,7 +155,7 @@ class _QATraceWriter(threading.Thread):
                 return
             self._fh.write(line + "\n")
             self._fh.flush()
-        except OSError as exc:  # noqa: BLE001 - never raise into the writer loop
+        except OSError as exc:
             logger.error("[QA_TRACE] 기록 실패: %s", exc)
 
     def _rotate_if_needed(self) -> None:
@@ -179,11 +179,11 @@ class _QATraceWriter(threading.Thread):
                 self._path.replace(self._path.with_name(f"{self._path.name}.1"))
             else:
                 self._path.unlink(missing_ok=True)
-        except OSError as exc:  # noqa: BLE001 - keep writing even if rotate fails
+        except OSError as exc:
             logger.warning("[QA_TRACE] 로테이션 실패: %s", exc)
         try:
             self._fh = self._path.open("a", encoding="utf-8")
-        except OSError as exc:  # noqa: BLE001
+        except OSError as exc:
             logger.error("[QA_TRACE] 로테이션 후 재열기 실패: %s", exc)
 
 

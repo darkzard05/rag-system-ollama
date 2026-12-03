@@ -598,7 +598,7 @@ class CoordCacheManager:
             ):
                 row = await cursor.fetchone()
                 if row:
-                    return orjson.loads(row[0])  # type: ignore
+                    return orjson.loads(row[0])
             return None
         except Exception as e:
             logger.error(f"좌표 캐시 로드 실패 ({file_hash}, p{page_num}): {e}")

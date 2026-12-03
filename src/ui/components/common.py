@@ -77,7 +77,7 @@ def get_doc_metadata(doc: object) -> dict:
     mapping-style payloads. Returns ``{}`` when nothing usable is found.
     """
     if hasattr(doc, "metadata"):
-        meta = doc.metadata  # type: ignore[attr-defined]
+        meta = doc.metadata
         return meta if isinstance(meta, dict) else {}
     if isinstance(doc, dict):
         meta = doc.get("metadata")

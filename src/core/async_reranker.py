@@ -44,7 +44,7 @@ def get_active_rerank_engine() -> str:
 
 
 def _set_active_engine(engine: str) -> None:
-    global _rerank_engine_active  # noqa: PLW0603
+    global _rerank_engine_active
     _rerank_engine_active = engine
 
 
@@ -358,7 +358,7 @@ _semantic_fallback_reranker: AsyncSemanticReranker | None = None
 
 
 async def _get_semantic_fallback_reranker() -> AsyncSemanticReranker:
-    global _semantic_fallback_reranker  # noqa: PLW0603
+    global _semantic_fallback_reranker
     if _semantic_fallback_reranker is None:
         from core.model_loader import ModelManager
 
@@ -376,7 +376,7 @@ _reranker_init_lock_loop: asyncio.AbstractEventLoop | None = None
 
 
 def _get_reranker_init_lock() -> asyncio.Lock:
-    global _reranker_init_lock, _reranker_init_lock_loop  # noqa: PLW0603
+    global _reranker_init_lock, _reranker_init_lock_loop
     loop = asyncio.get_running_loop()
     if _reranker_init_lock is None or _reranker_init_lock_loop is not loop:
         _reranker_init_lock = asyncio.Lock()
@@ -393,7 +393,7 @@ async def get_async_reranker() -> AsyncSemanticReranker | AsyncCrossEncoderReran
     await 지점에서의 태스크 전환에도 단일 인스턴스를 보장하기 위해
     double-checked locking(asyncio.Lock)으로 초기화를 직렬화한다 (R3b-04).
     """
-    global _async_reranker  # noqa: PLW0603
+    global _async_reranker
     if _async_reranker is None:
         async with _get_reranker_init_lock():
             if _async_reranker is None:

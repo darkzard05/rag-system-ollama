@@ -125,7 +125,7 @@ def request_session_rerun(session_id: str) -> bool:
             return False
         session_info.session.request_rerun(None)
         return True
-    except Exception as e:  # noqa: BLE001 - rerun request must never crash worker
+    except Exception as e:
         logger.debug(f"Session rerun request failed ({session_id}): {e}")
         return False
 
@@ -178,7 +178,7 @@ def run_in_background_worker(coro: Awaitable[Any], session_id: str) -> None:
                         f"페이지를 새로고침해 주세요. ({detail})",
                         session_id=ctx.session_id,
                     )
-                except Exception as inner:  # noqa: BLE001 - 복구 실패는 로그만
+                except Exception as inner:
                     logger.error(f"Flag recovery failed: {inner}", exc_info=True)
         if worker_error is not None and ctx and ctx.session_id:
             # D4: 워커 본체 실패도 로그에만 두지 않고 상태 로그로 표면화한다.
@@ -191,7 +191,7 @@ def run_in_background_worker(coro: Awaitable[Any], session_id: str) -> None:
                     f"{str(worker_error)[:200]}",
                     session_id=ctx.session_id,
                 )
-            except Exception as inner:  # noqa: BLE001 - 표면화 실패는 로그만
+            except Exception as inner:
                 logger.error(f"Error surfacing failed: {inner}", exc_info=True)
 
     future = AsyncWorker().submit(_with_session())

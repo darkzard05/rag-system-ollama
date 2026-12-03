@@ -101,7 +101,7 @@ def _store_grade_memo(state: Any, docs: list, decision: dict, sid: str) -> None:
             existing = {}
         existing[memo_key] = decision
         SessionManager.set(_GRADE_MEMO_KEY, existing, session_id=sid)
-    except Exception as e:  # noqa: BLE001 - 메모 저장 실패는 치명적이지 않음
+    except Exception as e:
         logger.debug(f"[RAG] [GRADE] 메모 저장 실패 (무시): {e}")
 
 
@@ -305,7 +305,7 @@ async def grade_documents(
                 if optimized:
                     replay["search_queries"] = [optimized]
             return replay
-    except Exception as e:  # noqa: BLE001 - 메모 실패는 치명적이지 않음
+    except Exception as e:
         logger.debug(f"[RAG] [GRADE] 메모 조회 실패, LLM 경로로 진행: {e}")
 
     # Short-circuit: 리랭킹 점수가 충분히 높으면 LLM 검증 생략

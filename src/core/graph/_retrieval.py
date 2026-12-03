@@ -69,7 +69,7 @@ async def _precompute_query_embedding(
         from core.retriever_factory import embed_faiss_query_vector
 
         vec = await asyncio.to_thread(embed_faiss_query_vector, faiss, query)
-    except Exception as e:  # noqa: BLE001 - 선계산 실패는 기존 경로로 폴백
+    except Exception as e:
         logger.debug(f"[RAG] [CACHE] 쿼리 벡터 선계산 실패 — 기존 경로 폴백: {e}")
         return None
     if vec is None:
@@ -169,7 +169,7 @@ async def preprocess(
                 use_semantic=True,
                 query_embedding=query_embedding,
             )
-        except Exception as e:  # noqa: BLE001 - 캐시 실패는 정상 경로로 폴백
+        except Exception as e:
             logger.warning(f"[RAG] [CACHE] 조회 실패 — 우회: {e}")
             cached = None
         # 빈 응답·신뢰도 미달·버전 불일치(구 스키마·위조)는 미스.
@@ -357,7 +357,7 @@ def _embed_and_search_faiss_sync(
         _t_embed = time.perf_counter()
         try:
             query_vector = embed_faiss_query_vector(faiss_retriever, query_text)
-        except Exception as e:  # noqa: BLE001 - 임베드 실패 시 기존 경로 폴백
+        except Exception as e:
             logger.warning(f"[RAG] [RETRIEVE] 쿼리 임베드 실패 — 통합 경로 폴백: {e}")
             return None
         embed_ms = (time.perf_counter() - _t_embed) * 1000.0
@@ -500,7 +500,7 @@ async def retrieve_and_rerank(
                     if q_vec is not None
                     else 0.0
                 )
-            except Exception as e:  # noqa: BLE001 - 임베드 실패 시 기존 경로 폴백
+            except Exception as e:
                 logger.warning(
                     f"[RAG] [RETRIEVE] 쿼리 임베드 실패 — 통합 경로 폴백: {e}"
                 )

@@ -52,7 +52,7 @@ class DeepThinkingChatOllama(ChatOllama):
     # 락으로 동시 덮어쓰기(Torn Connection) 방지
     # =========================================================================
     @property
-    def _async_client(self) -> ollama.AsyncClient:  # type: ignore[override]
+    def _async_client(self) -> ollama.AsyncClient:
         try:
             current_loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -72,7 +72,7 @@ class DeepThinkingChatOllama(ChatOllama):
                 self._active_loop = current_loop
             return self._loop_safe_async_client
 
-    @_async_client.setter  # type: ignore
+    @_async_client.setter
     def _async_client(self, value: ollama.AsyncClient) -> None:
         with self._client_init_lock:
             self._loop_safe_async_client = None

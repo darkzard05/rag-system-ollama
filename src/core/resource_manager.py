@@ -26,7 +26,7 @@ from contextlib import asynccontextmanager
 from typing import Any, Generic, ParamSpec, TypeVar
 
 from common.config import (
-    ENABLE_OLLAMA_PRESSURE_FALLBACK,  # noqa: F401 - patch seam (tests patch this attr)
+    ENABLE_OLLAMA_PRESSURE_FALLBACK,
     HOST_PRESSURE_THRESHOLD,
     INFERENCE_CONCURRENCY_LOAD_TESTED,
     MAX_CACHED_MODELS,
@@ -1221,7 +1221,7 @@ class ResourceCoordinator:
     def get_faiss_gpu_resources(self):
         import faiss
 
-        return getattr(faiss, "StandardGpuResources", lambda: None)()  # type: ignore
+        return getattr(faiss, "StandardGpuResources", lambda: None)()
 
 
 # Backward Compatibility Alias

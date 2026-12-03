@@ -87,7 +87,7 @@ def _get_pending_upload_bytes(
         if callable(getter):
             try:
                 value = getter(session_id)
-            except Exception:  # noqa: BLE001 - fallback accessor must be safe
+            except Exception:
                 return None
             return value if isinstance(value, bytes) and value else None
     return None

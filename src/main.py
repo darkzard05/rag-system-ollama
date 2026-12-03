@@ -314,7 +314,7 @@ def _warm_available_models() -> None:
     """
     try:
         _get_available_models_cached(non_blocking_fallback=True)
-    except Exception:  # noqa: BLE001 - best-effort warmup; first render handles failure
+    except Exception:
         logger.debug("[SYSTEM] model-list warmup skipped (Ollama not ready)")
 
 
@@ -696,7 +696,7 @@ def _rollback_pending_upload(
         from common.async_worker import request_session_rerun
 
         request_session_rerun(session_id)
-    except Exception:  # noqa: BLE001 - best-effort UI refresh only
+    except Exception:
         logger.debug("[UPLOAD] rollback rerun request skipped", exc_info=True)
 
 
@@ -1068,7 +1068,7 @@ def _handle_pending_tasks() -> None:
 
         try:
             run_in_background_worker(coro, current_sid)
-        except Exception as exc:  # noqa: BLE001 - 디스패치 실패는 복구해야 함
+        except Exception as exc:
             logger.error("[MAIN] 백그라운드 디스패치 실패 (%s): %s", kind, exc)
             if kind == "rebuild":
                 SessionManager.set("needs_rag_rebuild", True, current_sid)

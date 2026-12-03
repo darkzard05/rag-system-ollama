@@ -282,7 +282,7 @@ _UNSUPPORTED_EMBED_OPTIONS = frozenset(
 )
 
 
-class _NoTruncateOllamaEmbeddings(OllamaEmbeddings):  # type: ignore
+class _NoTruncateOllamaEmbeddings(OllamaEmbeddings):
     """Ollama 임베딩 — `/api/embed` truncate=False 명시."""
 
     truncate: bool = False

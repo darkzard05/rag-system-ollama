@@ -54,7 +54,7 @@ from core._loaders import (  # noqa: F401 — re-exports for backward compat
     get_available_models,
     load_llm,
 )
-from core.resource_manager import (  # noqa: F401 — re-export for compat
+from core.resource_manager import (
     _host_pressure_exceeded,
     _ollama_backend_active,
 )

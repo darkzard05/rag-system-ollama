@@ -18,7 +18,7 @@ from __future__ import annotations
 from typing import Any
 
 from core import model_loader as _ml
-from core.model_loader import (  # noqa: F401 — re-exports for backward compat
+from core.model_loader import (
     _DEFAULT_MAXSIZE,
     _DEFAULT_TTL,
     MemoizingEmbedding,

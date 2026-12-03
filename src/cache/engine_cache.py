@@ -8,7 +8,7 @@ itself (see ``cache.vector_cache._engine_cache_logger``).
 
 import logging
 
-from cache.vector_cache import EngineCacheManager  # noqa: F401 — re-export for compat
+from cache.vector_cache import EngineCacheManager
 
 logger = logging.getLogger(__name__)
 

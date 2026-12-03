@@ -117,7 +117,7 @@ class Bm25sAdapter:
 def build_bm25s_retriever(docs: list[Document], k: int) -> Bm25sAdapter:
     """Build a bm25s-backed retriever reusing the project Korean tokenizer."""
     try:
-        import bm25s  # type: ignore[import-not-found]
+        import bm25s
     except ImportError as e:
         raise ImportError(
             "bm25s backend requested but 'bm25s' is not installed. "
@@ -132,14 +132,14 @@ def build_bm25s_retriever(docs: list[Document], k: int) -> Bm25sAdapter:
         index.index(tokenized)
     except TypeError:
         # Older bm25s accepted tokenize-on-init; retry with corpus passthrough.
-        index = bm25s.BM25(corpus=docs)  # type: ignore[call-arg]
+        index = bm25s.BM25(corpus=docs)
     return Bm25sAdapter(docs=docs, bm25_index=index, k=k)
 
 
 def is_bm25s_available() -> bool:
     """Return True when the optional ``bm25s`` dependency is importable."""
     try:
-        import bm25s  # noqa: F401  # type: ignore[import-not-found]
+        import bm25s  # noqa: F401
     except ImportError:
         return False
     return True
