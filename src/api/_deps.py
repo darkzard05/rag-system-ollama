@@ -138,12 +138,23 @@ def _reject_foreign_session_owner(session_id: str, user_id: str) -> None:
         )
 
 
-def _require_session_owner(session_id: str, user_id: str) -> None:
+def _authorize_session(session_id: str, user_id: str) -> None:
+    """Reject access to a foreign or orphaned session without claiming it.
+
+    This function never mutates ``_session_owners``. Claiming is the separate
+    ``_bind_session_owner`` call, so a handler that validates a request late
+    cannot reserve the id just by running the authorization guard first. The
+    check-and-claim version (removed) made every endpoint that forgot the
+    validation order leak a session reservation (``e2ce863``, ``4d10aa2``,
+    ``012f644`` class).
+    """
     from core.session import SessionManager
 
     with _owners_lock:
         entry = _session_owners.get(session_id)
-        if entry is None:
+        if entry is not None:
+            owner = entry[0]
+        else:
             # 살아 있는 세션의 소유권이 TTL 스윕으로 사라진 경우, 최초 사용자로
             # 위장한 타인이 삭제/질의할 수 없다. 아직 없는 세션은 업로드 등에서
             # 최초 인증 사용자가 점유할 수 있다.
@@ -151,9 +162,7 @@ def _require_session_owner(session_id: str, user_id: str) -> None:
                 raise HTTPException(
                     status_code=403, detail="다른 사용자의 세션에 접근할 수 없습니다."
                 )
-            _session_owners[session_id] = (user_id, time.time())
             return
-        owner = entry[0]
     if owner != user_id:
         raise HTTPException(
             status_code=403, detail="다른 사용자의 세션에 접근할 수 없습니다."

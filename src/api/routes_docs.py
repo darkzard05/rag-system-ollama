@@ -23,10 +23,10 @@ from fastapi.responses import FileResponse
 
 from api._deps import (
     _app_server_module,
+    _authorize_session,
     _bind_file_owner,
     _bind_session_owner,
     _require_file_owner,
-    _require_session_owner,
     _resolve_pdf_path,
     _validate_session_id,
     verify_token,
@@ -154,8 +154,10 @@ async def upload_document(
             detail=f"PDF 페이지 수가 상한({MAX_PDF_PAGES})을 초과합니다.",
         )
 
-    # 다른 사용자가 소유한 세션으로의 업로드를 차단 (교차 사용자 내용 주입 방지)
-    _require_session_owner(session_id, user_id)
+    # 다른 사용자가 소유한 세션으로의 업로드를 차단 (교차 사용자 내용 주입 방지).
+    # Authorization is read-only; the claim below is the only mutation, so a
+    # rejected upload cannot reserve the session.
+    _authorize_session(session_id, user_id)
     # [TOCTOU 방지] 소유권 바인딩은 저장·세션 생성 전에 수행한다.
     # 첫 업로드가 진행되는 동안 다른 사용자의 동일 세션 업로드가 교차 주입되는
     # 경합은 first-wins 바인딩으로 차단한다.

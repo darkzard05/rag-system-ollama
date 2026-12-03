@@ -24,11 +24,12 @@ from fastapi.responses import StreamingResponse
 from api._deps import (
     MAX_QUERY_LENGTH,
     _app_server_module,
+    _authorize_session,
+    _bind_session_owner,
     _doc_to_source,
     _owners_lock,
     _reject_foreign_session_owner,
     _reject_session_mismatch,
-    _require_session_owner,
     _session_owners,
     _validate_session_id,
     get_session_context,
@@ -112,7 +113,10 @@ async def query_rag(
     # reserve an unbound session for its caller.
     if srv.SessionManager.get("last_uploaded_file_name", session_id=sid) is None:
         raise HTTPException(status_code=400, detail="먼저 문서를 업로드해주세요.")
-    _require_session_owner(sid, user_id)
+    _authorize_session(sid, user_id)
+    # Claim only after the request is known to be valid; authorization above is
+    # read-only, so a rejected request cannot reserve the id.
+    _bind_session_owner(sid, user_id)
     srv.SessionManager.init_session(session_id=sid)
 
     start_time = time.time()
@@ -171,7 +175,8 @@ async def stream_query_rag(
     file_name = srv.SessionManager.get("last_uploaded_file_name", session_id=sid)
     if file_name is None:
         raise HTTPException(status_code=400, detail="먼저 문서를 업로드해주세요.")
-    _require_session_owner(sid, user_id)
+    _authorize_session(sid, user_id)
+    _bind_session_owner(sid, user_id)
     srv.SessionManager.init_session(session_id=sid)
     logger.debug(f"[TEST] Session ID: {sid}, last_uploaded_file_name: {file_name}")
 
@@ -346,7 +351,9 @@ async def delete_session(session_id: str, user_id: str = Depends(verify_token)):
     # return 404 without reserving that id for the caller.
     if not srv.SessionManager.session_exists(session_id):
         raise HTTPException(status_code=404, detail="세션을 찾을 수 없습니다.")
-    _require_session_owner(session_id, user_id)
+    # Authorize without claiming; the session already exists, so an unbound
+    # live session stays denied and a missing id was rejected above.
+    _authorize_session(session_id, user_id)
     success = srv.SessionManager.delete_session(session_id)
     if not success:
         raise HTTPException(status_code=404, detail="세션을 찾을 수 없습니다.")

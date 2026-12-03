@@ -47,19 +47,23 @@ def test_second_user_cannot_access_claimed_session():
     api._session_owners.clear()
     session_id = "claimed-session"
     # user-a 가 최초로 세션 소유권을 점유
-    api._require_session_owner(session_id, "user-a")
+    api._bind_session_owner(session_id, "user-a")
     # user-b 가 동일 세션에 접근 시도 → 403
     with pytest.raises(HTTPException) as exc_info:
-        api._require_session_owner(session_id, "user-b")
+        api._authorize_session(session_id, "user-b")
     assert exc_info.value.status_code == 403
 
 
-def test_first_user_claims_unbound_session():
-    """미등록 세션은 최초 인증 사용자가 소유권을 점유하며 403 이 발생하지 않습니다."""
+def test_authorize_never_claims_an_unbound_session():
+    """Authorization is read-only: a rejected request must not reserve the id."""
     api._session_owners.clear()
     session_id = "fresh-session"
-    # 최초 점유는 예외를 발생시키지 않아야 함
-    api._require_session_owner(session_id, "user-a")
+
+    api._authorize_session(session_id, "user-a")
+    assert session_id not in api._session_owners
+
+    # Only the explicit claim writes the binding.
+    api._bind_session_owner(session_id, "user-a")
     assert api._session_owners[session_id][0] == "user-a"
 
 

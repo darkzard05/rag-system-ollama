@@ -30,6 +30,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials
 
 from api._deps import (
+    _authorize_session,
     _bind_file_owner,
     _bind_session_owner,
     _doc_to_source,
@@ -37,7 +38,6 @@ from api._deps import (
     _owners_lock,
     _reject_session_mismatch,
     _require_file_owner,
-    _require_session_owner,
     _resolve_pdf_path,
     _session_owners,
     _sweep_expired_library_files,
@@ -71,7 +71,7 @@ __all__ = [
     "verify_token",
     "_bind_session_owner",
     "_bind_file_owner",
-    "_require_session_owner",
+    "_authorize_session",
     "_require_file_owner",
     "_reject_session_mismatch",
     "_validate_session_id",
@@ -269,7 +269,8 @@ async def logout(
     """현재 접근 토큰을 무효화하고, 제공된 세션을 비활성화합니다."""
     session_id = request.session_id if request else None
     if session_id:
-        _require_session_owner(session_id, user_id)
+        # Authorization only: a logout must not claim an id it does not own.
+        _authorize_session(session_id, user_id)
     if not auth_manager.revoke_token(credentials.credentials):
         raise HTTPException(status_code=401, detail="유효하지 않은 토큰입니다.")
     if session_id:
