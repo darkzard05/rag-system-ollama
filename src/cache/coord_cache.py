@@ -707,11 +707,7 @@ class CoordCacheManager:
             return None
         # TTL은 eviction 사이클(주기 실행)까지 만료 행이 서빙되므로,
         # 읽기 시점에도 만료를 검사한다 (stale 하이라이트 방지).
-        try:
-            _created = float(row[1])
-        except (IndexError, TypeError, ValueError):
-            return None
-        if time.time() - _created > CACHE_TTL_DAYS * 86400:
+        if self._coords_expired(row[1]):
             return None
         return payload
 
@@ -776,11 +772,7 @@ class CoordCacheManager:
                 ) as cursor:
                     row = await cursor.fetchone()
                     if row:
-                        try:
-                            _created = float(row[1])
-                        except (IndexError, TypeError, ValueError):
-                            return None
-                        if time.time() - _created > CACHE_TTL_DAYS * 86400:
+                        if self._coords_expired(row[1]):
                             return None
                         payload = orjson.loads(row[0])
                         if isinstance(payload, list):
