@@ -263,7 +263,7 @@ class RAGSystem:
         from .graph.graph_builder import build_graph
 
         rag_engine = await build_graph()
-        EngineCacheManager.set_engine(self.session_id, rag_engine)
+        EngineCacheManager.set_engine(self.session_id, rag_engine, file_hash)
         return rag_engine
 
     async def aquery(self, query: str, model_name: str | None = None) -> dict[str, Any]:

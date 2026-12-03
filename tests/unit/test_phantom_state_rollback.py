@@ -181,7 +181,7 @@ def test_get_engine_invalidates_on_file_hash_mismatch():
     SessionManager.set("file_hash", "hash_a", session_id=sid)
 
     async def _run():
-        EngineCacheManager.set_engine(sid, engine)
+        EngineCacheManager.set_engine(sid, engine, "hash_a")
         # 동일 해시 → 기존 엔진 재사용
         assert EngineCacheManager.get_engine(sid) is engine
         # 새 문서 해시로 변경 → 이전 엔진 반환 금지 (재빌드 유도)

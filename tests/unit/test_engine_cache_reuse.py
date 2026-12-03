@@ -7,23 +7,21 @@ EngineCacheManager 재사용/무효화 검증.
 
 import asyncio
 
+import pytest
+
 from cache.engine_cache import EngineCacheManager
 from core.session import SessionManager
 
 
-def test_engine_reuse_without_hash():
-    """file_hash 미설정 상태에서 set 직후 get → 엔진 재사용 (hit)."""
-    sid = "engine_reuse_no_hash"
+def test_engine_set_requires_build_hash():
+    """Engine cache must bind to the build that produced it, not session state."""
+    sid = "engine_requires_hash"
     SessionManager.reset()
     SessionManager.init_session(sid)
-    engine = object()
+    SessionManager.set("file_hash", "session_hash", session_id=sid)
 
-    async def _set_and_get():
-        EngineCacheManager.set_engine(sid, engine)
-        return EngineCacheManager.get_engine(sid)
-
-    got = asyncio.run(_set_and_get())
-    assert got is engine
+    with pytest.raises((TypeError, ValueError)):
+        EngineCacheManager.set_engine(sid, object())  # type: ignore[call-arg]
 
 
 def test_engine_reused_across_loops():
@@ -47,7 +45,7 @@ def test_engine_reused_across_loops():
         asyncio.set_event_loop(loop_a)
 
         async def _set():
-            EngineCacheManager.set_engine(sid, engine)
+            EngineCacheManager.set_engine(sid, engine, "hash_x")
 
         loop_a.run_until_complete(_set())
 
@@ -73,7 +71,7 @@ def test_hit_on_same_hash():
     engine = object()
 
     async def _run():
-        EngineCacheManager.set_engine(sid, engine)
+        EngineCacheManager.set_engine(sid, engine, "hash_x")
         assert EngineCacheManager.get_engine(sid) is engine
 
     asyncio.run(_run())
@@ -88,7 +86,7 @@ def test_miss_on_changed_hash():
 
     async def _run():
         SessionManager.set("file_hash", "hash_a", session_id=sid)
-        EngineCacheManager.set_engine(sid, engine)
+        EngineCacheManager.set_engine(sid, engine, "hash_a")
         # 동일 해시 → 재사용
         assert EngineCacheManager.get_engine(sid) is engine
         # 문서 해시 변경 → 이전 엔진 반환 금지
@@ -98,14 +96,12 @@ def test_miss_on_changed_hash():
     asyncio.run(_run())
 
 
-def test_miss_on_loop_change_without_hash():
-    """file_hash 미설정(일치) 상태에서 루프만 달라도 엔진을 재사용한다.
-
-    루프 변경은 무효화 사유가 아니다 — 문서 해시만 바뀌었을 때 miss 해야 한다.
-    """
+def test_reuse_across_loops_with_matching_session_hash():
+    """file_hash 일치 상태에서 루프만 달라도 엔진을 재사용한다."""
     sid = "engine_loop_no_hash_miss"
     SessionManager.reset()
     SessionManager.init_session(sid)
+    SessionManager.set("file_hash", "hash_z", session_id=sid)
     engine = object()
 
     loop_a = asyncio.new_event_loop()
@@ -114,7 +110,7 @@ def test_miss_on_loop_change_without_hash():
         asyncio.set_event_loop(loop_a)
 
         async def _set():
-            EngineCacheManager.set_engine(sid, engine)
+            EngineCacheManager.set_engine(sid, engine, "hash_z")
 
         loop_a.run_until_complete(_set())
 
@@ -149,7 +145,7 @@ def test_no_invalidation_log_on_same_hash_reuse(caplog):
     engine = object()
 
     async def _run():
-        EngineCacheManager.set_engine(sid, engine)
+        EngineCacheManager.set_engine(sid, engine, "hash_c")
         # 두 번째 조회가 무효화 없이 캐시를 재사용해야 한다.
         assert EngineCacheManager.get_engine(sid) is engine
 
@@ -174,7 +170,7 @@ def test_invalidation_logged_on_hash_change(caplog):
 
     async def _run():
         SessionManager.set("file_hash", "hash_d", session_id=sid)
-        EngineCacheManager.set_engine(sid, engine)
+        EngineCacheManager.set_engine(sid, engine, "hash_d")
         SessionManager.set("file_hash", "hash_e", session_id=sid)
         assert EngineCacheManager.get_engine(sid) is None
 

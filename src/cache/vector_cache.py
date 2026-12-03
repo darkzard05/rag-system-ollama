@@ -696,13 +696,13 @@ class EngineCacheManager:
         return rag_engine
 
     @staticmethod
-    def set_engine(session_id: str, engine: Any, file_hash: str | None = None) -> None:
+    def set_engine(session_id: str, engine: Any, file_hash: str) -> None:
         # 엔진이 참조하는 문서의 해시를 함께 기록해, 이후 file_hash가 바뀌면
         # get_engine이 이전 문서 기준 엔진을 반환하지 않게 합니다 (팬텀 상태 방지).
-        # The caller that built the engine passes its hash explicitly: reading
+        # The caller that built the engine must pass its hash explicitly: reading
         # the session hash here binds a late build to a newer upload instead.
-        if file_hash is None:
-            file_hash = SessionManager.get("file_hash", session_id=session_id)
+        if not isinstance(file_hash, str) or not file_hash:
+            raise ValueError("set_engine requires the owning build file_hash")
         SessionManager.set("rag_engine", engine, session_id=session_id)
         SessionManager.set("rag_engine_file_hash", file_hash, session_id=session_id)
         _engine_cache_logger.info("[RAG] [ENGINE] 엔진 캐시됨")
