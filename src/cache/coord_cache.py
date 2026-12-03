@@ -41,6 +41,35 @@ logger = logging.getLogger(__name__)
 COORD_CACHE_DIR = PROJECT_ROOT / ".model_cache" / "coord_cache"
 COORD_CACHE_DB = COORD_CACHE_DIR / "coords.db"
 
+# TTL lives in the SQL, not in each caller. Every payload-serving read of
+# ``coords`` / ``annotation_memo`` uses one of these queries, so a new read path
+# copied from an existing one cannot silently serve expired rows (RT-R1-001,
+# ADV-R2-004, 2b64bf2 class). ``tests/unit/test_coord_ttl_gate.py`` rejects any
+# serving SELECT that omits this predicate, so a future read path that inlines
+# its own SQL fails CI instead of serving stale highlights.
+_TTL_PREDICATE_SQL = "CAST(created_at AS REAL) >= ?"
+
+_COORD_SELECT_SQL = (
+    "SELECT coords FROM coords "
+    "WHERE file_hash = ? AND page_num = ? "
+    "AND CAST(created_at AS REAL) >= ?"
+)
+_COORD_BATCH_SELECT_SQL = (
+    "SELECT page_num, coords FROM coords "
+    "WHERE file_hash = ? AND page_num IN ({placeholders}) "
+    "AND CAST(created_at AS REAL) >= ?"
+)
+_MEMO_SELECT_SQL = (
+    "SELECT annotations FROM annotation_memo "
+    "WHERE file_hash = ? AND page_num = ? AND normtext_hash = ? "
+    "AND CAST(created_at AS REAL) >= ?"
+)
+
+
+def _ttl_cutoff() -> float:
+    """Oldest ``created_at`` still considered fresh (shared by every read)."""
+    return time.time() - CACHE_TTL_DAYS * 86400
+
 
 def to_coord5(word: Any) -> Any:
     """단어 좌표를 캐시 저장 규격 5-tuple ``(x0, y0, x1, y1, word)``로 정규화합니다.
@@ -521,16 +550,14 @@ class CoordCacheManager:
             placeholders = ",".join(["?"] * len(page_nums))
             # Placeholder count is derived from len(page_nums); page_nums are ints and
             # file_hash is bound as a parameter, so no user input reaches the SQL text.
-            query = f"SELECT page_num, coords, created_at FROM coords WHERE file_hash = ? AND page_num IN ({placeholders})"  # nosec B608
+            query = _COORD_BATCH_SELECT_SQL.format(placeholders=placeholders)
 
             results = {}
             async with (
                 self._db_operation() as db,
-                db.execute(query, (file_hash, *page_nums)) as cursor,
+                db.execute(query, (file_hash, *page_nums, _ttl_cutoff())) as cursor,
             ):
                 async for row in cursor:
-                    if self._coords_expired(row[2]):
-                        continue
                     results[row[0]] = orjson.loads(row[1])
             return results
         except Exception as e:
@@ -558,14 +585,6 @@ class CoordCacheManager:
                 },
             ) from e
 
-    @staticmethod
-    def _coords_expired(created_at: Any) -> bool:
-        """TTL check shared by the sync and async coord read paths."""
-        try:
-            return time.time() - float(created_at) > CACHE_TTL_DAYS * 86400
-        except (TypeError, ValueError):
-            return True
-
     async def _get_coords_impl(
         self, file_hash: str, page_num: int
     ) -> list[dict[str, Any]] | None:
@@ -573,15 +592,12 @@ class CoordCacheManager:
             async with (
                 self._db_operation() as db,
                 db.execute(
-                    "SELECT coords, created_at FROM coords "
-                    "WHERE file_hash = ? AND page_num = ?",
-                    (file_hash, page_num),
+                    _COORD_SELECT_SQL,
+                    (file_hash, page_num, _ttl_cutoff()),
                 ) as cursor,
             ):
                 row = await cursor.fetchone()
                 if row:
-                    if self._coords_expired(row[1]):
-                        return None
                     return orjson.loads(row[0])  # type: ignore
             return None
         except Exception as e:
@@ -600,9 +616,8 @@ class CoordCacheManager:
                 COORD_CACHE_DIR.mkdir(parents=True, exist_ok=True)
             with sqlite3.connect(COORD_CACHE_DB) as conn:
                 cursor = conn.execute(
-                    "SELECT coords, created_at FROM coords "
-                    "WHERE file_hash = ? AND page_num = ?",
-                    (file_hash, page_num),
+                    _COORD_SELECT_SQL,
+                    (file_hash, page_num, _ttl_cutoff()),
                 )
                 row = cursor.fetchone()
         except sqlite3.OperationalError as e:
@@ -618,8 +633,6 @@ class CoordCacheManager:
             logger.debug(f"좌표 캐시 조회 실패 ({file_hash}, p{page_num}): {e}")
             return None
         if row is None:
-            return None
-        if self._coords_expired(row[1]):
             return None
         try:
             payload = orjson.loads(row[0])
@@ -679,9 +692,8 @@ class CoordCacheManager:
                 COORD_CACHE_DIR.mkdir(parents=True, exist_ok=True)
             with sqlite3.connect(COORD_CACHE_DB) as conn:
                 cursor = conn.execute(
-                    "SELECT annotations, created_at FROM annotation_memo "
-                    "WHERE file_hash = ? AND page_num = ? AND normtext_hash = ?",
-                    (file_hash, page_num, normtext_hash),
+                    _MEMO_SELECT_SQL,
+                    (file_hash, page_num, normtext_hash, _ttl_cutoff()),
                 )
                 row = cursor.fetchone()
         except sqlite3.OperationalError as e:
@@ -704,10 +716,6 @@ class CoordCacheManager:
             logger.debug(f"메모 역직렬화 실패 ({file_hash}, p{page_num}): {e}")
             return None
         if not isinstance(payload, list):
-            return None
-        # TTL은 eviction 사이클(주기 실행)까지 만료 행이 서빙되므로,
-        # 읽기 시점에도 만료를 검사한다 (stale 하이라이트 방지).
-        if self._coords_expired(row[1]):
             return None
         return payload
 
@@ -766,14 +774,11 @@ class CoordCacheManager:
             async with self._db_operation() as db:
                 await db.execute(_ANNOTATION_MEMO_DDL)
                 async with db.execute(
-                    "SELECT annotations, created_at FROM annotation_memo "
-                    "WHERE file_hash = ? AND page_num = ? AND normtext_hash = ?",
-                    (file_hash, page_num, normtext_hash),
+                    _MEMO_SELECT_SQL,
+                    (file_hash, page_num, normtext_hash, _ttl_cutoff()),
                 ) as cursor:
                     row = await cursor.fetchone()
                     if row:
-                        if self._coords_expired(row[1]):
-                            return None
                         payload = orjson.loads(row[0])
                         if isinstance(payload, list):
                             return payload
