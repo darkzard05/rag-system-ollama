@@ -164,3 +164,11 @@ done
 - Pull the configured models before running: `qwen3:4b-instruct-2507-q4_K_M` (LLM) and `nomic-embed-text-v2-moe` (default embedding) — both set in `config.yml`.
 - Test coverage gate is ≥70%; `scripts/maintenance/verify_integrity.py` runs a full style/typing/RAG-logic check.
 
+## RULES / ENFORCEMENT
+| Rule | Why | Enforcement | Evidence / Notes |
+|------|-----|-------------|------------------|
+| Coord cache reads must apply TTL through one shared check | Batch/sync/async/memo read paths drifted and served expired coords | `CoordCacheManager._coords_expired()` used by coord/memo read paths; `tests/unit/cache/test_coord_cache_batch_ttl.py` | Repeated fixes: `f692938`, `b6e4f08`, `1f79ef7` (RT-R1-001/ADV-R2-004 class). |
+| Engine cache writes must bind to the build that produced the engine | Reading session `file_hash` at cache-write time allowed late builds to bind to newer uploads | `EngineCacheManager.set_engine(session_id, engine, file_hash)` requires non-empty `file_hash`; `tests/unit/test_engine_cache_reuse.py`, `tests/unit/test_phantom_state_rollback.py` | Repeated fixes: `1ff4700`, `a370d44`, `a0ee09e` (ADV-R4-002 class). |
+| Build terminal state is sticky; stale workers must not overwrite outcomes | Late async finalize/rollback overwrote newer build state | `SessionManager.finalize_build_state()` sticky terminal guard; `tests/unit/test_build_state.py::test_finalize_build_state_ignores_stale_terminal_snapshot` | RT-R2-001; related stale rollback guards in `pipeline_builder.py`/worker tests. |
+| No bare `except: pass` | Silent failure hides corruption/security issues | Ruff/AGENTS anti-pattern; use specific exceptions from `src/common/exceptions.py` | Existing project rule; add lint gate if new violations recur. |
+
