@@ -42,12 +42,12 @@ from core.graph._graph_core import (
     _doc_stable_id,
     _enter_stage,
     _get_session_id,
-    _repair_json,
     _safe_invoke,
     _safe_score,
     _start_speculative_generate,
     _strip_json_fence,
     get_state_attr,
+    loads_with_repair,
 )
 from core.graph._speculative_gen import _cancel_speculative_generate
 from core.model_loader import ModelManager
@@ -168,11 +168,8 @@ def _parse_grade_response(content: str) -> dict[str, Any]:
         json_str = match.group()
 
     try:
-        return json.loads(json_str)
-    except json.JSONDecodeError:
-        repaired = _repair_json(json_str)
-        if repaired is not None:
-            return json.loads(repaired)
+        return loads_with_repair(json_str)
+    except (json.JSONDecodeError, ValueError):
         recovered = _recover_truncated_grade(json_str)
         if recovered is not None:
             return recovered
@@ -727,13 +724,11 @@ async def verify_answer(
             async with coordinator.use_llm(model_name=active_model):
                 response = await llm.ainvoke([sys_msg, human_msg], config=config)
 
-        import json
-
         content = response.content if hasattr(response, "content") else str(response)
         # JSON 추출
         json_str = _strip_json_fence(content)
 
-        result = json.loads(json_str)
+        result = loads_with_repair(json_str)
         faithful = result.get("faithful", True)
         issues = result.get("issues", [])
 

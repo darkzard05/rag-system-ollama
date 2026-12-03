@@ -719,6 +719,24 @@ def _repair_json(blob: str) -> str | None:
         return None
 
 
+def loads_with_repair(blob: str) -> Any:
+    """Parse model JSON, repairing unescaped quotes only on failure.
+
+    Every LLM boundary in the graph needs the same two-step behaviour: fast
+    ``json.loads`` first, ``_repair_json`` + reload second. That block was
+    copy-pasted into ``_generate`` and ``_grade_verify`` and drifted
+    (``a24e0b8``, ``4f7b935``, ``df028a8``). Call this instead of
+    ``_repair_json`` directly so a new parse site cannot skip the repair.
+    """
+    try:
+        return json.loads(blob)
+    except (json.JSONDecodeError, ValueError):
+        repaired = _repair_json(blob)
+        if repaired is None:
+            raise
+        return json.loads(repaired)
+
+
 def _strip_json_fence(raw: str) -> str:
     """LLM 응답에서 ```json / ``` 코드 펜스를 제거합니다. (R: Group 8)
 

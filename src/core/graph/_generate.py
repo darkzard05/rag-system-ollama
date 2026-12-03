@@ -50,12 +50,12 @@ from core.graph._graph_core import (
     _get_session_id,
     _query_cache_key,
     _recover_citations,
-    _repair_json,
     _safe_score,
     _sanitize_channel_value,
     _stage_timing_var,
     _strip_json_fence,
     get_state_attr,
+    loads_with_repair,
     query_cache_model,
 )
 from core.graph._partial_citations import PartialCitationScanner
@@ -1172,14 +1172,9 @@ async def _generate_pass(
     try:
         # P1-4: 정상 JSON은 고속 C 파서(json.loads)로 즉시 처리하고, 파싱 실패
         # 시에만 복구 시도 (EAFP). 값 내부 escape 누락 큰따옴표 보정은 실패 경로에서만.
-        try:
-            parsed_data = json.loads(json_str)
-        except (json.JSONDecodeError, ValueError):
-            repaired = _repair_json(json_str)
-            if repaired is None:
-                raise
-            json_str = repaired
-            parsed_data = json.loads(repaired)
+        # The repair step lives in ``loads_with_repair`` so every LLM boundary
+        # shares one implementation instead of a copy-pasted try/except.
+        parsed_data = loads_with_repair(json_str)
     except (json.JSONDecodeError, ValueError) as e:
         parse_failed = True
         # 진단: 재현/원인 분석을 위해 원시 출력을 기록 (blind spot 해소)
