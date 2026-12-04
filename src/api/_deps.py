@@ -245,8 +245,9 @@ def _sweep_expired_library_files() -> None:
                 path.unlink()
                 with _owners_lock:
                     _file_owners.pop(path.stem, None)
-        except OSError:
-            continue
+        except OSError as exc:
+            # No silent swallowing: a stale-file sweep must not hide I/O errors.
+            logger.warning("[SWEEP] failed to sweep %s: %s", path, exc)
 
 
 # --- PDF 서빙 및 참조 좌표 노출 ---
