@@ -154,7 +154,13 @@ async def _preload_model() -> None:
         async with coordinator.use_llm(model_name=DEFAULT_OLLAMA_MODEL):
             llm = await ModelManager.get_llm(DEFAULT_OLLAMA_MODEL)
             warm_llm = bind_warmup_llm(llm)
-            await asyncio.to_thread(warm_llm.invoke, "warmup")
+            # Serialize warmup against user inference on the same semaphore.
+            # Without it, warmup and the first real query pile into one Ollama
+            # slot while the model is still cold loading; warmup can burn
+            # OLLAMA_TIMEOUT and first-answer TTFT balloons
+            # (max_concurrent_inference=1).
+            async with ModelManager.inference_session():
+                await asyncio.to_thread(warm_llm.invoke, "warmup")
         logger.info("[RAG] [PRELOAD] LLM 워밍 추론 완료")
         logger.info(f"[RAG] [PRELOAD] 모델 프리로드 완료: {DEFAULT_OLLAMA_MODEL}")
     except Exception:
