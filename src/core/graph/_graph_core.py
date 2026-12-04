@@ -533,6 +533,36 @@ def _find_json_object_end(blob: str, start: int) -> int:
     return -1
 
 
+def _find_json_array_end(blob: str, start: int) -> int:
+    """Match the closing ``]`` of one JSON array, ignoring ``]`` in strings.
+
+    ``start`` is inside an array (its opening ``[`` already consumed), so the
+    array begins at depth 1. Returns -1 when the array is never closed.
+    """
+    depth = 1
+    in_string = False
+    escaped = False
+    for i in range(start, len(blob)):
+        ch = blob[i]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            continue
+        if ch == '"':
+            in_string = True
+        elif ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth -= 1
+            if depth == 0:
+                return i
+    return -1
+
+
 def _is_object_key(blob: str, key_start: int) -> bool:
     """``key_start`` 의 따옴표가 객체 항목 키인지 확인한다.
 
@@ -557,8 +587,12 @@ def _recover_citations(blob: str) -> list[dict[str, Any]]:
     citations: list[dict[str, Any]] = []
     key_at = find_citations_array_key(blob)
     search_from = key_at + len(CITATIONS_KEY) if key_at is not None else 0
+    # Only harvest objects inside the real citations array; a `"doc_id"` in a
+    # trailing field or trailing garbage after the array must not be recovered.
+    array_open = blob.find("[", search_from)
+    scan_end = _find_json_array_end(blob, array_open + 1) if array_open != -1 else -1
     obj_start = blob.find('"doc_id"', search_from)
-    while obj_start != -1:
+    while obj_start != -1 and (scan_end == -1 or obj_start < scan_end):
         if not _is_object_key(blob, obj_start):
             obj_start = blob.find('"doc_id"', obj_start + len('"doc_id"'))
             continue

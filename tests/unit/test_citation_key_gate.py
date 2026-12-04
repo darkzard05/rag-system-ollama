@@ -120,6 +120,24 @@ def test_recovery_ignores_citations_key_echoed_in_answer() -> None:
     assert _recover_citations(blob) == [{"doc_id": "real", "anchor": "y"}]
 
 
+def test_recovery_ignores_decoy_key_after_the_real_array() -> None:
+    """A `"citations": [` token echoed in a trailing field after the real array
+    must not win, and a `"doc_id"` outside the real array is not recovered."""
+    blob = (
+        '{"final_answer": "hi", "citations": [{"doc_id": "real", "anchor": "a"}], '
+        '"note": "see "citations": [{"doc_id": "fake", "anchor": "b"}]"}'
+    )
+    assert _recover_citations(blob) == [{"doc_id": "real", "anchor": "a"}]
+
+
+def test_recovery_ignores_trailing_garbage_after_the_real_array() -> None:
+    blob = (
+        '{"final_answer": "ok", "citations": [{"doc_id": "real"}]} '
+        'trailing "citations": [{"doc_id": "fake"}]'
+    )
+    assert _recover_citations(blob) == [{"doc_id": "real", "anchor": ""}]
+
+
 def test_gate_rejects_the_pre_fix_searches() -> None:
     """The gate must fail on both real past implementations, not only today's."""
     old_recovery = (
