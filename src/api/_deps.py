@@ -298,13 +298,13 @@ def _resolve_pdf_path(file_hash: str) -> Path | None:
                     continue
                 if not path.resolve().is_relative_to(storage_resolved):
                     continue
-            except OSError:
-                continue
+            except OSError as exc:
+                logger.debug("Skipping unreadable PDF candidate %s: %s", path, exc)
             try:
                 if compute_file_hash(str(path)) == safe_hash:
                     return path
-            except OSError:
-                continue
+            except OSError as exc:
+                logger.debug("Skipping unhashable PDF candidate %s: %s", path, exc)
     except OSError:
         return None
     return None

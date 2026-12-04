@@ -217,10 +217,8 @@ def _q_get_with_stop_poll(
         remaining = deadline - _clock()
         if remaining <= 0:
             raise queue.Empty
-        try:
+        with contextlib.suppress(queue.Empty):
             return q.get(timeout=min(_STOP_POLL_INTERVAL_SEC, remaining))
-        except queue.Empty:
-            continue
 
 
 async def _acquire_slot_async(timeout: float) -> bool:
@@ -578,15 +576,13 @@ def _build_process(msg: dict[str, Any]) -> dict[str, Any]:
         meta = get_doc_metadata(d)
         if (score := meta.get("rerank_score")) is None:
             continue
-        try:
+        with contextlib.suppress(TypeError, ValueError):
             top_scores.append(
                 {
                     "section": meta.get("current_section", ""),
                     "score": round(float(score), 3),
                 }
             )
-        except (TypeError, ValueError):
-            continue
     top_scores.sort(key=lambda s: s["score"], reverse=True)
     top_scores = top_scores[:3]
 

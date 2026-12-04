@@ -127,7 +127,7 @@ def _words_bbox(words: list[Any]) -> list[float] | None:
     has_valid = False
 
     for w in words:
-        try:
+        with contextlib.suppress(KeyError, TypeError, ValueError):
             if isinstance(w, (tuple, list)) and len(w) >= 4:
                 x0, y0, x1, y1 = float(w[0]), float(w[1]), float(w[2]), float(w[3])
             elif isinstance(w, dict):
@@ -139,18 +139,16 @@ def _words_bbox(words: list[Any]) -> list[float] | None:
                 )
             else:
                 continue
-        except (KeyError, TypeError, ValueError):
-            continue
 
-        if x0 < min_x0:
-            min_x0 = x0
-        if y0 < min_y0:
-            min_y0 = y0
-        if x1 > max_x1:
-            max_x1 = x1
-        if y1 > max_y1:
-            max_y1 = y1
-        has_valid = True
+            if x0 < min_x0:
+                min_x0 = x0
+            if y0 < min_y0:
+                min_y0 = y0
+            if x1 > max_x1:
+                max_x1 = x1
+            if y1 > max_y1:
+                max_y1 = y1
+            has_valid = True
 
     return [min_x0, min_y0, max_x1, max_y1] if has_valid else None
 

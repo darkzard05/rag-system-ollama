@@ -11,6 +11,7 @@
 (Phase 1 only, Task10에서 제거).
 """
 
+import contextlib
 import hashlib
 import html
 import logging
@@ -250,7 +251,7 @@ def _build_line_boxes(
     for coord in coords:
         if not isinstance(coord, (list, tuple)) or len(coord) < 5:
             continue
-        try:
+        with contextlib.suppress(TypeError, ValueError, OverflowError):
             box = (
                 float(coord[0]),
                 float(coord[1]),
@@ -258,11 +259,8 @@ def _build_line_boxes(
                 float(coord[3]),
                 str(coord[4]),
             )
-        except (TypeError, ValueError, OverflowError):
-            continue
-        if not all(math.isfinite(value) for value in box[:4]):
-            continue
-        normalized.append(box)
+            if all(math.isfinite(value) for value in box[:4]):
+                normalized.append(box)
     coords = normalized
 
     # [고도화] 연속성 기반 텍스트 매칭 (Sequence Matching)

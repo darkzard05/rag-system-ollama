@@ -415,11 +415,13 @@ def _collect_t_keys_ast(root: Path) -> _DirectKeySet:
         try:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
+            text = ""
+        if not text:
             continue
         try:
             tree = ast.parse(text, filename=str(path))
         except SyntaxError:
-            continue
+            tree = ast.Module(body=[], type_ignores=[])
         for node in ast.walk(tree):
             if (
                 isinstance(node, ast.Call)

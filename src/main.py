@@ -207,8 +207,9 @@ def _cleanup_orphan_uploads() -> int:
         try:
             if entry.stat().st_mtime > cutoff:
                 continue
-        except OSError:
-            continue
+        except OSError as exc:
+            # No silent swallowing: skip unreadable entries but leave a trace.
+            logger.debug("[UPLOAD] skip unreadable entry %s: %s", entry, exc)
         if os.path.normcase(os.path.abspath(str(entry))) in referenced:
             continue
         if SessionManager.safe_remove_file(str(entry)):

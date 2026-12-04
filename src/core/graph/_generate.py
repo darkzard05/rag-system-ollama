@@ -5,6 +5,7 @@
 """
 
 import asyncio
+import contextlib
 import json
 import logging
 import re
@@ -901,10 +902,8 @@ def _schema_fallback_answer(payload: Any) -> AnswerStructure:
     raw_citations = data.get("citations")
     if isinstance(raw_citations, list):
         for item in raw_citations:
-            try:
+            with contextlib.suppress(ValidationError, TypeError):
                 citations.append(Citation.model_validate(item))
-            except (ValidationError, TypeError):
-                continue
     raw_conf = data.get("confidence")
     confidence = float(raw_conf) if isinstance(raw_conf, (int, float)) else 0.0
     return AnswerStructure(

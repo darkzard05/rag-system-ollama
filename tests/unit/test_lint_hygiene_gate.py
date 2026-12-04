@@ -34,6 +34,12 @@ def test_ruff_selects_unused_noqa_rule() -> None:
     assert "RUF100" in select, "ruff select missing RUF100 (unused noqa)"
 
 
+def test_ruff_check_typed_exception_enabled() -> None:
+    """Typed `except OSError`, not just `except Exception`, must be checked."""
+    cfg = _toml()["tool"]["ruff"]["lint"]["flake8-bandit"]
+    assert cfg["check-typed-exception"] is True
+
+
 def test_mypy_warns_unused_ignores() -> None:
     assert _toml()["tool"]["mypy"]["warn_unused_ignores"] is True
 
@@ -69,6 +75,24 @@ def test_ruff_rejects_bare_except_past_mistake(tmp_path: Path) -> None:
         tmp_path, "try:\n    risky()\nexcept:\n    pass\n", "E722,S110,S112"
     )
     assert proc.returncode != 0 and "E722" in (proc.stdout + proc.stderr)
+
+
+def test_ruff_rejects_typed_except_pass_and_continue(tmp_path: Path) -> None:
+    """`except OSError`, not only `except Exception`, must not silently swallow."""
+    base = ["--isolated", "--config", "lint.flake8-bandit.check-typed-exception=true"]
+    for code, body in (("S110", "pass"), ("S112", "continue")):
+        sample = tmp_path / f"sample_{code}.py"
+        sample.write_text(
+            f"for item in items:\n    try:\n        risky()\n    except OSError:\n        {body}\n",
+            encoding="utf-8",
+        )
+        proc = subprocess.run(
+            [*_ruff(), "check", str(sample), *base, "--select", "S110,S112"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode != 0 and code in (proc.stdout + proc.stderr)
 
 
 def test_ruff_rejects_dead_noqa_past_mistake(tmp_path: Path) -> None:

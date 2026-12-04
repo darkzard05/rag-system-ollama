@@ -243,8 +243,8 @@ def _page_scoped_annotations(annotations: list, current_page: int) -> list[dict]
         try:
             page_no = int(raw)
         except (TypeError, ValueError):
-            continue
-        if page_no != current_page:
+            page_no = None
+        if page_no is None or page_no != current_page:
             continue
         moved = dict(item)
         moved["page"] = 1

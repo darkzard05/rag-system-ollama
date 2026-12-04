@@ -223,11 +223,9 @@ class CacheSecurityManager:
             return False
         resolved_path = Path(file_path).resolve()
         for trusted in self.trusted_paths:
-            try:
+            with contextlib.suppress(ValueError):
                 resolved_path.relative_to(trusted)
                 return True
-            except ValueError:
-                continue
         return False
 
     def enforce_file_permissions(

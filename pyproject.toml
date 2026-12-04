@@ -42,6 +42,10 @@ ignore = [
     "UP007", # Use `X | Y` for type annotations (keep Optional for compatibility)
 ]
 
+[tool.ruff.lint.flake8-bandit]
+# Catch typed `except X: pass` / `except X: continue`, not just `except Exception`.
+check-typed-exception = true
+
 # 특정 파일별 무시 설정
 [tool.ruff.lint.per-file-ignores]
 "src/main.py" = ["E402", "F401"] # Streamlit 초기화 및 조건부 임포트 허용

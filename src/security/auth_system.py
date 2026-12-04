@@ -353,21 +353,18 @@ class AuthenticationManager:
         sessions = data.get("sessions") or {}
         restored_sessions: dict[str, Session] = {}
         for sid, s in sessions.items():
-            try:
+            session: Session | None = None
+            with suppress(TypeError):
                 session = Session(**s)
-            except TypeError:
-                continue
-            if session.is_valid():
+            if session is not None and session.is_valid():
                 restored_sessions[sid] = session
         self._sessions = restored_sessions
 
         api_keys = data.get("api_keys") or {}
         restored_keys: dict[str, Token] = {}
         for key, t in api_keys.items():
-            try:
+            with suppress(TypeError, ValueError):
                 restored_keys[key] = _token_from_dict(t)
-            except (TypeError, ValueError):
-                continue
         self._api_keys = restored_keys
 
         self._deny_list = set(data.get("deny_list", []))
