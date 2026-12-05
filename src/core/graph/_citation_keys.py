@@ -22,17 +22,63 @@ CITATIONS_KEY = '"citations"'
 _WHITESPACE = " \t\r\n"
 
 
-def _is_object_key(blob: str, key_start: int) -> bool:
+def _inside_string(blob: str, key_start: int) -> bool:
+    """Return True when ``key_start`` is inside a string value."""
+    in_string = False
+    escaped = False
+    for ch in blob[:key_start]:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+        elif ch == '"':
+            in_string = True
+    return in_string
+
+
+def _is_object_key(blob: str, key_start: int, *, check_in_string: bool = True) -> bool:
     """Return True when ``key_start`` opens a key in object-key position.
 
     A structural key is preceded (ignoring whitespace) by ``{`` or ``,``.
     A token echoed inside a string value never is. A key at the start of the
     buffer has no preceding byte, so it is accepted.
     """
+    if check_in_string and _inside_string(blob, key_start):
+        return False
     cursor = key_start - 1
     while cursor >= 0 and blob[cursor] in _WHITESPACE:
         cursor -= 1
     return cursor < 0 or blob[cursor] in "{,"
+
+
+def _scan_for_key(
+    blob: str, search_from: int, *, check_in_string: bool
+) -> tuple[int | None, int]:
+    latest: int | None = None
+    while True:
+        idx = blob.find(CITATIONS_KEY, search_from)
+        if idx < 0:
+            break
+        cursor = idx + len(CITATIONS_KEY)
+        while cursor < len(blob) and blob[cursor] in _WHITESPACE:
+            cursor += 1
+        if cursor >= len(blob):
+            break
+        if blob[cursor] == ":":
+            cursor += 1
+            while cursor < len(blob) and blob[cursor] in _WHITESPACE:
+                cursor += 1
+            if (
+                cursor < len(blob)
+                and blob[cursor] == "["
+                and _is_object_key(blob, idx, check_in_string=check_in_string)
+            ):
+                latest = idx
+        search_from = cursor
+    return latest, search_from
 
 
 class CitationsArrayKeyLocator:
@@ -47,30 +93,11 @@ class CitationsArrayKeyLocator:
         self._search_from = 0
 
     def find(self, blob: str) -> int | None:
-        latest: int | None = None
         search_from = self._search_from
-        while True:
-            idx = blob.find(CITATIONS_KEY, search_from)
-            if idx < 0:
-                break
-            cursor = idx + len(CITATIONS_KEY)
-            while cursor < len(blob) and blob[cursor] in _WHITESPACE:
-                cursor += 1
-            if cursor >= len(blob):
-                # The delimiter may arrive in the next chunk.
-                break
-            if blob[cursor] == ":":
-                cursor += 1
-                while cursor < len(blob) and blob[cursor] in _WHITESPACE:
-                    cursor += 1
-                if (
-                    cursor < len(blob)
-                    and blob[cursor] == "["
-                    and _is_object_key(blob, idx)
-                ):
-                    latest = idx
-            search_from = cursor
-        self._search_from = search_from
+        latest, next_from = _scan_for_key(blob, search_from, check_in_string=True)
+        if latest is None:
+            latest, _ = _scan_for_key(blob, search_from, check_in_string=False)
+        self._search_from = next_from
         return latest
 
 
