@@ -929,12 +929,16 @@ class SessionManager:
             # cancel_build. A late completion or cancellation built from an
             # older snapshot must not overwrite the outcome already stored.
             current = st.get("build_state")
-            if (
-                isinstance(current, BuildState)
-                and current is not build
-                and is_terminal(current.phase)
-            ):
-                return copy.copy(current)
+            if isinstance(current, BuildState) and current is not build:
+                if is_terminal(current.phase):
+                    return copy.copy(current)
+                if (
+                    build.attempt != current.attempt
+                    or build.started_at != current.started_at
+                    or build.file_name != current.file_name
+                    or build.file_hash != current.file_hash
+                ):
+                    return copy.copy(current)
             st["build_state"] = build
             st["rebuild_cancelled"] = build.phase == BuildPhase.CANCELLED
             st["is_building_rag"] = False
