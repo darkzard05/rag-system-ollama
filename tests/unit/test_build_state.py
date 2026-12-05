@@ -117,3 +117,28 @@ def test_finalize_build_state_ignores_stale_terminal_snapshot() -> None:
     assert stored.phase == BuildPhase.DONE
     assert SessionManager.get("rebuild_cancelled", False, session_id=sid) is False
     SessionManager.reset_all_state(sid)
+
+
+def test_finalize_build_state_ignores_stale_older_build() -> None:
+    """A stale worker snapshot of an older replaced build must not clobber a
+    newer in-progress build, even when the current build is not terminal."""
+    sid = "test-build-state-stale-older-finalize"
+    SessionManager.reset_all_state(sid)
+    SessionManager.init_build_state("A.pdf", "hashA", session_id=sid)
+    snapshot_a = SessionManager.get_build_state(session_id=sid)
+    assert snapshot_a is not None
+
+    # A newer upload starts build B while old worker A is still finishing.
+    SessionManager.init_build_state("B.pdf", "hashB", session_id=sid)
+
+    # Old worker A finalizes its stale snapshot as done; it must be ignored.
+    SessionManager.finalize_build_state(
+        complete_build(snapshot_a, cache_used=True), session_id=sid
+    )
+
+    stored = SessionManager.get_build_state(session_id=sid)
+    assert stored is not None
+    assert stored.phase == BuildPhase.PREPARING
+    assert stored.file_name == "B.pdf"
+    assert SessionManager.get("is_building_rag", False, session_id=sid) is True
+    SessionManager.reset_all_state(sid)

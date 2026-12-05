@@ -19,6 +19,7 @@ import pathlib
 
 from core.graph._citation_keys import CITATIONS_KEY, find_citations_array_key
 from core.graph._graph_core import _recover_citations
+from core.graph._partial_citations import PartialCitationScanner
 
 _SRC_ROOT = pathlib.Path(__file__).resolve().parents[2] / "src"
 _OWNER = pathlib.Path("src/core/graph/_citation_keys.py")
@@ -136,6 +137,41 @@ def test_recovery_ignores_trailing_garbage_after_the_real_array() -> None:
         'trailing "citations": [{"doc_id": "fake"}]'
     )
     assert _recover_citations(blob) == [{"doc_id": "real", "anchor": ""}]
+
+
+def test_recovery_ignores_comma_prefixed_decoy_inside_answer() -> None:
+    """A `,` inside a string value is not structural object-key position."""
+    blob = (
+        '{"citations": [{"doc_id": "real", "anchor": "a"}], '
+        '"final_answer": "see, "citations": [{"doc_id": "fake", "anchor": "b"}] end"}'
+    )
+    assert _recover_citations(blob) == [{"doc_id": "real", "anchor": "a"}]
+
+
+def test_recovery_ignores_brace_prefixed_decoy_inside_answer() -> None:
+    """A `{` inside a string value is not structural object-key position."""
+    blob = (
+        '{"citations": [{"doc_id": "real", "anchor": "a"}], '
+        '"final_answer": "format is {"citations": [{"doc_id": "fake", "anchor": "b"}]}."}'
+    )
+    assert _recover_citations(blob) == [{"doc_id": "real", "anchor": "a"}]
+
+
+def test_locator_ignores_decoy_inside_answer_string() -> None:
+    blob = (
+        '{"citations": [{"doc_id": "real"}], '
+        '"final_answer": "see, "citations": [{"doc_id": "fake"}]"}'
+    )
+    assert find_citations_array_key(blob) == blob.find(CITATIONS_KEY)
+
+
+def test_streaming_scanner_ignores_decoy_inside_answer_string() -> None:
+    blob = (
+        '{"citations": [{"doc_id": "real", "anchor": "a"}], '
+        '"final_answer": "see, "citations": [{"doc_id": "fake", "anchor": "b"}] end"}'
+    )
+    events = PartialCitationScanner().feed(blob)
+    assert [obj["doc_id"] for _, obj in events] == ["real"]
 
 
 def test_gate_rejects_the_pre_fix_searches() -> None:
