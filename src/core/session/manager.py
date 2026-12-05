@@ -937,6 +937,7 @@ class SessionManager:
                     or build.started_at != current.started_at
                     or build.file_name != current.file_name
                     or build.file_hash != current.file_hash
+                    or build.build_token != current.build_token
                 ):
                     return copy.copy(current)
             st["build_state"] = build

@@ -142,3 +142,27 @@ def test_finalize_build_state_ignores_stale_older_build() -> None:
     assert stored.file_name == "B.pdf"
     assert SessionManager.get("is_building_rag", False, session_id=sid) is True
     SessionManager.reset_all_state(sid)
+
+
+def test_finalize_build_state_ignores_stale_same_file_rebuild() -> None:
+    """Identity ties (same file/hash, same clock tick) must not let a stale
+    snapshot of a replaced build overwrite the newer in-progress build."""
+    sid = "test-build-state-stale-same-file-finalize"
+    SessionManager.reset_all_state(sid)
+    SessionManager.init_build_state("A.pdf", "hashA", session_id=sid)
+    snapshot = SessionManager.get_build_state(session_id=sid)
+    assert snapshot is not None
+
+    # A newer re-init of the same file starts a fresh build.
+    SessionManager.init_build_state("A.pdf", "hashA", session_id=sid)
+
+    # The old worker finalizes its stale snapshot as done; it must be ignored.
+    SessionManager.finalize_build_state(
+        complete_build(snapshot, cache_used=True), session_id=sid
+    )
+
+    stored = SessionManager.get_build_state(session_id=sid)
+    assert stored is not None
+    assert stored.phase == BuildPhase.PREPARING
+    assert SessionManager.get("is_building_rag", False, session_id=sid) is True
+    SessionManager.reset_all_state(sid)

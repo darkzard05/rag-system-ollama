@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import time
+import uuid
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -72,6 +73,7 @@ class BuildState:
     cache_used: bool | None = None
     error: str | None = None
     attempt: int = 0
+    build_token: str = ""
 
 
 def initial_build_state(
@@ -88,6 +90,7 @@ def initial_build_state(
         cache_used=None,
         error=None,
         attempt=attempt,
+        build_token=uuid.uuid4().hex,
     )
 
 
