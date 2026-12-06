@@ -257,23 +257,6 @@ class TestMainBackgroundTasks(unittest.TestCase):
             "needs_qa_chain_update", session_id="test_session"
         )
 
-    def test_reset_for_new_file_clears_retrievers(self):
-        SessionManager.set(
-            "active_faiss_retriever", object(), session_id="test_session"
-        )
-        SessionManager.set("active_bm25_retriever", object(), session_id="test_session")
-
-        SessionManager.reset_for_new_file(session_id="test_session")
-
-        assert (
-            SessionManager.get("active_faiss_retriever", session_id="test_session")
-            is None
-        )
-        assert (
-            SessionManager.get("active_bm25_retriever", session_id="test_session")
-            is None
-        )
-
     def test_reset_for_new_file_clears_all_heavy_keys(self):
         SessionManager.set("rag_engine", object(), session_id="test_session")
         SessionManager.set(
