@@ -166,3 +166,30 @@ def test_finalize_build_state_ignores_stale_same_file_rebuild() -> None:
     assert stored.phase == BuildPhase.PREPARING
     assert SessionManager.get("is_building_rag", False, session_id=sid) is True
     SessionManager.reset_all_state(sid)
+
+
+def test_build_state_accessors_return_copies_not_live_ssot() -> None:
+    """Mutating an init/update/finalize return must not tear the stored state."""
+    sid = "test-build-state-alias"
+    SessionManager.reset_all_state(sid)
+    try:
+        handed_out = SessionManager.init_build_state("doc.pdf", "hash1", session_id=sid)
+        handed_out.pct = 99
+        handed_out.error = "external mutation"
+
+        stored = SessionManager.get_build_state(session_id=sid)
+        assert stored is not None
+        assert stored.pct != 99
+        assert stored.error is None
+
+        updated = SessionManager.update_build_state(
+            BuildEvent(BuildPhase.INDEXING, 42, "k", time.time()),
+            session_id=sid,
+        )
+        assert updated is not None
+        updated.pct = 7
+        stored = SessionManager.get_build_state(session_id=sid)
+        assert stored is not None
+        assert stored.pct == 42
+    finally:
+        SessionManager.reset_all_state(sid)

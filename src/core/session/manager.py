@@ -200,6 +200,58 @@ class SessionManager:
             return cls._session_locks[sid]
 
     @classmethod
+    def _peek_lock(cls, session_id: str) -> threading.Lock | None:
+        """락 항목을 만들지 않고 기존 락만 조회합니다 (읽기 전용 경로용)."""
+        with cls._map_lock:
+            return cls._session_locks.get(session_id)
+
+    @classmethod
+    def _session_lock_ctx(cls, sid: str, create: bool = True):
+        """삭제-후-재생성 경합에도 상호배제가 깨지지 않는 세션 락 컨텍스트.
+
+        락 객체를 페치한 뒤 획득할 수 있는데, 그 사이에 삭제가 항목을
+        제거하면 페치한 객체는 고아가 된다. 획득 직후 ``_map_lock`` 안에서
+        레지스트리가 여전히 같은 객체를 가리키는지 검증하고, 다르면
+        해제하고 현재 항목으로 재시도한다. 삭제 경로가 항목을 제거해도
+        대기 중이던 호출자는 고아 락이 아니라 새 락으로 진입한다.
+
+        ``create=False``이면 락 항목도 세션도 없는 경우 락 없이 ``None``을
+        yield한다 (읽기 전용 경로가 유령 락을 만들지 않는다). 세션은
+        있는데 락 항목만 없는 경우(``_get_state`` 직접 생성)에는 락을
+        만들어 진입한다.
+        """
+
+        @contextlib.contextmanager
+        def _ctx():
+            if not create and cls._peek_lock(sid) is None:
+                with cls._map_lock:
+                    exists = sid in cls._fallback_sessions
+                if not exists:
+                    yield None
+                    return
+            while True:
+                fetched = cls._acquire_lock(sid)
+                if hasattr(fetched, "acquire"):
+                    # 실락 경로: 획득 후 레지스트리 동일성을 검증한다.
+                    fetched.acquire()
+                    try:
+                        with cls._map_lock:
+                            valid = cls._session_locks.get(sid) is fetched
+                        if valid:
+                            yield fetched
+                            return
+                    finally:
+                        fetched.release()
+                else:
+                    # _acquire_lock을 컨텍스트 매니저로 대체한 테스트 더블 등:
+                    # 대체재가 락 획득을 대신하므로 그대로 신뢰한다.
+                    with fetched as lock:
+                        yield lock
+                        return
+
+        return _ctx()
+
+    @classmethod
     def get_session_id(cls) -> str:
         """현재 컨텍스트의 세션 ID를 결정합니다.
 
@@ -373,7 +425,7 @@ class SessionManager:
         values: dict[str, Any] = {}
         target_keys: set[str] = set()
         snap_versions: dict[str, int] = {}
-        with cls._acquire_lock(sid):
+        with cls._session_lock_ctx(sid):
             versions = state.setdefault("_dirty_versions", {})
 
             def _stage(k: str) -> None:
@@ -440,7 +492,7 @@ class SessionManager:
             succeeded = target_keys - failed
             delivered_deletes = deleted_keys - failed_deletes
             if succeeded or failed or delivered_deletes or failed_deletes:
-                with cls._acquire_lock(sid):
+                with cls._session_lock_ctx(sid):
                     cur = cls._fallback_sessions.get(sid)
                     if cur is not None:
                         cur_versions = cur.setdefault("_dirty_versions", {})
@@ -462,7 +514,7 @@ class SessionManager:
                         cur.setdefault("_deleted_keys", set()).update(failed_deletes)
         else:
             # 어댑터 미설치(core 단독/테스트) 시에도 버전 기반으로 소비한다.
-            with cls._acquire_lock(sid):
+            with cls._session_lock_ctx(sid):
                 cur = cls._fallback_sessions.get(sid)
                 if cur is not None:
                     cur_versions = cur.setdefault("_dirty_versions", {})
@@ -490,7 +542,9 @@ class SessionManager:
         (SyncRegistry)와 무관하게 동작합니다.
         """
         sid = session_id or cls.get_session_id()
-        with cls._acquire_lock(sid):
+        with cls._session_lock_ctx(sid, create=False) as lock:
+            if lock is None:
+                return False
             state = cls._fallback_sessions.get(sid)
             if state is None:
                 return False
@@ -519,13 +573,19 @@ class SessionManager:
         """
         sid = session_id or cls.get_session_id()
 
-        with cls._acquire_lock(sid):
-            state = cls._fallback_sessions.get(sid) if not create else None
-            if create:
-                state = cls._get_state(sid)
-            if state is not None and key in state:
-                return cls._copy_value(state[key])
-            deleted = bool(state is not None and key in state.get("_deleted_keys", ()))
+        with cls._session_lock_ctx(sid, create=create) as lock:
+            if lock is None:
+                state = None
+                deleted = False
+            else:
+                state = cls._fallback_sessions.get(sid) if not create else None
+                if create:
+                    state = cls._get_state(sid)
+                if state is not None and key in state:
+                    return cls._copy_value(state[key])
+                deleted = bool(
+                    state is not None and key in state.get("_deleted_keys", ())
+                )
 
         if not deleted and cls._is_streamlit_running():
             try:
@@ -554,20 +614,14 @@ class SessionManager:
         if not keys:
             return False
         with cls._map_lock:
-            candidates = [
-                (sid, cls._session_locks.get(sid)) for sid in cls._fallback_sessions
-            ]
-        for sid, lock in candidates:
-            if lock is not None:
-                with lock:
-                    state = cls._fallback_sessions.get(sid)
-                    if state is not None and any(bool(state.get(k)) for k in keys):
-                        return True
-            else:
-                with cls._map_lock:
-                    state = cls._fallback_sessions.get(sid)
-                    if state is not None and any(bool(state.get(k)) for k in keys):
-                        return True
+            candidates = list(cls._fallback_sessions)
+        for sid in candidates:
+            with cls._session_lock_ctx(sid, create=False) as lock:
+                if lock is None:
+                    continue
+                state = cls._fallback_sessions.get(sid)
+                if state is not None and any(bool(state.get(k)) for k in keys):
+                    return True
         return any(bool(cls.get(k)) for k in keys)
 
     @classmethod
@@ -599,7 +653,7 @@ class SessionManager:
 
         # Hold the per-session lock before reading state (mirrors add_message)
         # to prevent TOCTOU races with concurrent delete_session/reset_all_state.
-        with cls._acquire_lock(sid):
+        with cls._session_lock_ctx(sid):
             state = cls._get_state(sid)
             for k, v in updates.items():
                 state[k] = v
@@ -626,7 +680,9 @@ class SessionManager:
         """
         sid = session_id or cls.get_session_id()
 
-        with cls._acquire_lock(sid):
+        with cls._session_lock_ctx(sid, create=False) as lock:
+            if lock is None:
+                return
             if sid in cls._fallback_sessions:
                 state = cls._fallback_sessions[sid]
                 if key in state:
@@ -682,7 +738,7 @@ class SessionManager:
 
         # Hold the per-session lock across the entire read-modify-write cycle
         # to prevent TOCTOU races with concurrent state["messages"] mutations.
-        with cls._acquire_lock(sid):
+        with cls._session_lock_ctx(sid):
             state = cls._get_state(sid)
             msg = {
                 "msg_id": kwargs.pop("msg_id", str(uuid.uuid4())),
@@ -720,7 +776,7 @@ class SessionManager:
     ):
         """시스템 상태 로그를 기록합니다. (UX 개편: 영구 대화 목록 오염 방지를 위해 기본값 False 변경)"""
         sid = session_id or cls.get_session_id()
-        with cls._acquire_lock(sid):
+        with cls._session_lock_ctx(sid):
             state = cls._get_state(sid)
             logs = state["status_logs"]
             if logs and logs[-1] == msg:
@@ -760,7 +816,7 @@ class SessionManager:
         만약 별도 chat_history 키가 남아 있으면 함께 제거합니다.
         """
         sid = session_id or cls.get_session_id()
-        with cls._acquire_lock(sid):
+        with cls._session_lock_ctx(sid):
             state = cls._get_state(sid)
             state["messages"] = []
             if "chat_history" in state:
@@ -819,7 +875,9 @@ class SessionManager:
         update/finalize/init 경로로만 수행한다.
         """
         sid = session_id or cls.get_session_id()
-        with cls._acquire_lock(sid):
+        with cls._session_lock_ctx(sid, create=False) as lock:
+            if lock is None:
+                return None
             state = cls._fallback_sessions.get(sid)
             if state is None:
                 return None
@@ -842,7 +900,7 @@ class SessionManager:
         입력 placeholder·업로드 가드 호환용으로만 유지한다.
         """
         sid = session_id or cls.get_session_id()
-        with cls._acquire_lock(sid):
+        with cls._session_lock_ctx(sid):
             st = cls._get_state(sid)
             prev = st.get("build_state")
             prev_attempt = prev.attempt if isinstance(prev, BuildState) else 0
@@ -870,7 +928,7 @@ class SessionManager:
                     "rebuild_start_time",
                 },
             )
-            return build
+            return copy.copy(build)
 
     @classmethod
     def update_build_state(
@@ -884,7 +942,7 @@ class SessionManager:
         ``status_text`` 인자는 하위 호환용으로만 받고 무시한다.
         """
         sid = session_id or cls.get_session_id()
-        with cls._acquire_lock(sid):
+        with cls._session_lock_ctx(sid):
             st = cls._get_state(sid)
             build = st.get("build_state")
             if not isinstance(build, BuildState):
@@ -913,7 +971,7 @@ class SessionManager:
                     "is_building_rag",
                 },
             )
-            return build
+            return copy.copy(build)
 
     @classmethod
     def finalize_build_state(
@@ -923,7 +981,7 @@ class SessionManager:
     ) -> BuildState:
         """터미널 전이 완료/실패/취소를 저장한다 (3B: 평탄 이중기록 폐지)."""
         sid = session_id or cls.get_session_id()
-        with cls._acquire_lock(sid):
+        with cls._session_lock_ctx(sid):
             st = cls._get_state(sid)
             # Terminal transitions are sticky, as in apply_event/fail_build/
             # cancel_build. A late completion or cancellation built from an
@@ -940,12 +998,14 @@ class SessionManager:
                     or build.build_token != current.build_token
                 ):
                     return copy.copy(current)
-            st["build_state"] = build
-            st["rebuild_cancelled"] = build.phase == BuildPhase.CANCELLED
+            # 호출자가 보유한 참조와 SSoT를 분리한다 (init/update와 동일 계약).
+            stored = copy.copy(build)
+            st["build_state"] = stored
+            st["rebuild_cancelled"] = stored.phase == BuildPhase.CANCELLED
             st["is_building_rag"] = False
-            if build.phase == BuildPhase.ERROR and build.error:
-                st["rebuild_error"] = build.error
-                st["pdf_processing_error"] = build.error
+            if stored.phase == BuildPhase.ERROR and stored.error:
+                st["rebuild_error"] = stored.error
+                st["pdf_processing_error"] = stored.error
             cls._mark_dirty_locked(
                 st,
                 {
@@ -954,13 +1014,13 @@ class SessionManager:
                     "is_building_rag",
                 },
             )
-            return build
+            return copy.copy(stored)
 
     @classmethod
     def reset_build_state(cls, session_id: str | None = None) -> None:
         """빌드 상태를 초기화한다 (새 파일 업로드 경로와 동일 효과)."""
         sid = session_id or cls.get_session_id()
-        with cls._acquire_lock(sid):
+        with cls._session_lock_ctx(sid):
             st = cls._get_state(sid)
             st["build_state"] = None
             cls._mark_dirty_locked(st, {"build_state"})
@@ -1000,8 +1060,8 @@ class SessionManager:
     ) -> str | None:
         """_map_lock 보유 상태에서 세션을 정리합니다.
 
-        호출자가 _map_lock을 이미 잡고 있어야 하며, 이 메서드는 락을 획득하지
-        않습니다. 무거운 참조 해제, 세션 딕셔너리/락 제거, 그래프 체크포인터
+        호출자가 _map_lock과 해당 세션 락을 이미 잡고 있어야 하며, 이 메서드는
+        락을 획득하지 않습니다. 무거운 참조 해제, 세션 딕셔너리/락 제거, 그래프 체크포인터
         thread 정리를 수행합니다. 물리적 PDF 파일 삭제는 락 외부에서 처리하도록
         pdf_path를 반환합니다(호출자가 락 해제 후 삭제).
         """
@@ -1040,12 +1100,10 @@ class SessionManager:
 
         del cls._fallback_sessions[session_id]
 
-        if session_id in cls._session_locks:
-            # 잡히지 않은 락만 제거. 스트리밍 스레드가 잡고 있는 락을
-            # pop하면 이후 동일 sid에 새 락이 생성되어 상호배제가 깨집니다.
-            lock = cls._session_locks[session_id]
-            if not lock.locked():
-                del cls._session_locks[session_id]
+        # 호출자는 세션 락과 _map_lock을 함께 보유한다 (delete_session/퇴출
+        # 경로 모두). 락 보유 중 항목을 제거해도 _session_lock_ctx의 검증
+        # 재시도가 고아 락 획득을 걸러내므로 상호배제가 깨지지 않는다.
+        cls._session_locks.pop(session_id, None)
 
         logger.info(f"[SESSION] 세션 삭제 완료: {session_id}")
 
@@ -1100,7 +1158,7 @@ class SessionManager:
     @classmethod
     def session_exists(cls, session_id: str) -> bool:
         """Return whether the session already exists, without creating it."""
-        with cls._acquire_lock(session_id):
+        with cls._map_lock:
             return session_id in cls._fallback_sessions
 
     @classmethod
@@ -1110,31 +1168,39 @@ class SessionManager:
         물리적 파일 삭제는 _map_lock 밖에서 수행하여, Windows 파일 락
         백오프(sleep) 동안 전역 세션 접근이 블로킹되지 않도록 합니다.
         """
+        # 존재하지 않는 세션 삭제는 락을 만들지 않는다 (유령 락 누수 방지).
+        with cls._map_lock:
+            if session_id not in cls._fallback_sessions:
+                return False
         # 세션별 락을 먼저 잡아 진행 중인 기록이 상태 해체와 경합하지 않게 한다.
         # 락 순서는 항상 세션별 락 -> _map_lock 이다 (모듈 독스트링 계약).
         mirror_keys: MutableSet[str] = set()
-        with cls._acquire_lock(session_id), cls._map_lock:
-            if session_id not in cls._fallback_sessions:
-                return False
-            state = cls._fallback_sessions[session_id]
+        pdf_path: str | None = None
+        deleted = False
+        with cls._session_lock_ctx(session_id), cls._map_lock:
+            if session_id in cls._fallback_sessions:
+                deleted = True
+                state = cls._fallback_sessions[session_id]
 
-            # 물리적 파일 경로만 수집 (실제 삭제는 락 해제 후)
-            pdf_path = state.get("pdf_file_path")
-            if pdf_path and state.get("pdf_library_path") == pdf_path:
-                pdf_path = (
-                    None  # PDF 라이브러리 파일은 보존 정책으로 관리 (세션 정리와 분리)
+                # 물리적 파일 경로만 수집 (실제 삭제는 락 해제 후)
+                pdf_path = state.get("pdf_file_path")
+                if pdf_path and state.get("pdf_library_path") == pdf_path:
+                    pdf_path = None  # PDF 라이브러리 파일은 보존 정책으로 관리 (세션 정리와 분리)
+
+                # 락 보유 상태에서 무거운 참조/그래프 thread 정리 위임.
+                # _delete_session_locked이 세션 락 항목도 함께 제거한다.
+                pdf_path = cls._delete_session_locked(
+                    session_id, pdf_path, mirror_keys_out=mirror_keys
                 )
-
-            # 락 보유 상태에서 무거운 참조/그래프 thread 정리 위임.
-            pdf_path = cls._delete_session_locked(
-                session_id, pdf_path, mirror_keys_out=mirror_keys
-            )
+            else:
+                # 동시 삭제됨: 검증 락 항목만 정리한다.
+                cls._session_locks.pop(session_id, None)
         cls._clear_ui_mirror(mirror_keys)
         # 물리적 PDF 삭제는 _map_lock 밖에서 수행하여, Windows 파일 락
         # 백오프(sleep) 동안 전역 세션 접근이 블로킹되지 않도록 합니다.
         if pdf_path:
             cls.safe_remove_file(pdf_path)
-        return True
+        return deleted
 
     @classmethod
     def cleanup_expired_sessions(cls, max_idle_seconds: int = 3600):

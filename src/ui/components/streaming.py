@@ -195,7 +195,7 @@ def _finalize_pdf_side_effects(sid: str, msg_id: str) -> None:
     documents: list[Any] = []
     citations: list[dict[str, Any]] = []
     has_error = False
-    with SessionManager._acquire_lock(sid):
+    with SessionManager._session_lock_ctx(sid):
         state = SessionManager._fallback_sessions.get(sid)
         if state is None:
             return
