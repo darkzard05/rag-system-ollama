@@ -189,13 +189,22 @@ def render_reference_list(
         for cit in citations or []
         if isinstance(cit, dict)
     )
+    # The doc_id alone is not a safe cache key: an answer replacement reuses
+    # the same msg_id and doc_id with a different page/content, and serving
+    # the cached rows would label and jump to the previous document's page.
     doc_sigs = tuple(
         (
-            getattr(d, "metadata", {}).get("doc_id")
-            if hasattr(d, "metadata")
-            else (d.get("metadata", {}).get("doc_id") if isinstance(d, dict) else None)
+            (
+                getattr(d, "metadata", {}).get("doc_id")
+                if hasattr(d, "metadata")
+                else (
+                    d.get("metadata", {}).get("doc_id") if isinstance(d, dict) else None
+                )
+            )
+            or id(d),
+            str(get_doc_metadata(d).get("page")),
+            fast_hash(_doc_text(d)),
         )
-        or id(d)
         for d in (documents or [])[:max_rows]
     )
     cache_key = (

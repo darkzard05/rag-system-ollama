@@ -50,3 +50,25 @@ def test_reference_list_caches_rows_and_skips_normalize_excerpt():
 
         # 버튼은 두 번 모두 정상적으로 렌더링되어야 함
         assert st_mock.button.call_count == 2
+
+
+def test_reference_list_cache_key_tracks_page_and_content():
+    """같은 msg_id라도 문서 페이지나 본문이 바뀌면 옛 행을 재사용하면 안 된다."""
+    doc = _doc(3, "Alpha excerpt text here", doc_id="d1")
+    st_mock = MagicMock()
+
+    with patch.object(refs, "st", st_mock):
+        assert render_reference_list("msg_mutated", [doc], citations=None) is True
+        first_labels = [c.args[0] for c in st_mock.button.call_args_list]
+        st_mock.button.reset_mock()
+
+        doc.metadata = {"doc_id": "d1", "page": 7}
+        doc.page_content = "Beta completely different text"
+        assert render_reference_list("msg_mutated", [doc], citations=None) is True
+        second_labels = [c.args[0] for c in st_mock.button.call_args_list]
+        second_args = [c.kwargs.get("args") for c in st_mock.button.call_args_list]
+
+    assert "Alpha" in first_labels[0]
+    assert "Beta" in second_labels[0]
+    assert "p.7" in second_labels[0]
+    assert second_args == [(7,)]
