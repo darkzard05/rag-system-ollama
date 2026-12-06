@@ -9,7 +9,8 @@ These tests pin the contract for every consumer:
   re-yielding it (live text was already painted by the 1st pass),
 - ``consume_stream_into_message`` persists the replacement,
 - ``chunk_to_stream_events`` marks the message payload for SSE clients,
-- ``_resolve_final_text`` prefers the replacement unless the turn errored.
+- ``_resolve_final_text`` prefers the replacement; on error turns the aux
+  partial body (or nothing) is the body and the error lives in its field.
 """
 
 from __future__ import annotations
@@ -187,7 +188,13 @@ async def test_rag_core_astream_emits_replace_when_regenerated() -> None:
 def test_resolve_final_text_prefers_replacement_and_keeps_errors() -> None:
     assert _resolve_final_text(_FINAL, _SHORT, None) == (_FINAL, True)
     assert _resolve_final_text(_SHORT, _SHORT, None) == (_SHORT, False)
-    assert _resolve_final_text(_FINAL, "friendly error", "boom") == (
-        "friendly error",
+    # Error turns keep the aux partial body; the friendly error string is
+    # carried by the error field, never persisted as a duplicate body.
+    assert _resolve_final_text(_FINAL, "friendly error", "friendly error") == (
+        _FINAL,
+        False,
+    )
+    assert _resolve_final_text("", "friendly error", "friendly error") == (
+        "",
         False,
     )

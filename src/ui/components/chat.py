@@ -127,7 +127,10 @@ def render_message(
         # 동일 msg_id 키의 익스팬더가 2개면 StreamlitDuplicateElementKey).
         error = kwargs.get("error")
         if error:
-            has_content = bool(processed_content or content)
+            # Legacy error turns persisted the friendly error as the body;
+            # painting it again above the error line would duplicate it.
+            body_is_error = bool(content) and str(content) == str(error)
+            has_content = bool(processed_content or content) and not body_is_error
             if has_content:
                 if processed_content:
                     st.markdown(processed_content, unsafe_allow_html=True)
@@ -862,11 +865,17 @@ def _resolve_final_text(
 
     ``st.write_stream`` returns only what the live generator yielded. When a
     regeneration pass runs, the 1st-pass body was streamed but the 2nd-pass
-    body (authoritative) arrives via aux state, so it must win. On error turns
-    the friendly error string stays authoritative instead.
+    body (authoritative) arrives via aux state, so it must win. On error
+    turns the aux partial body stays as the body and the friendly error
+    string lives only in the error field; nothing is persisted when there
+    is no partial body, so the render never paints the error twice.
     """
     if error_text:
-        return (streamed_text or persisted_text), False
+        if persisted_text:
+            return persisted_text, False
+        if streamed_text and streamed_text != error_text:
+            return streamed_text, False
+        return "", False
     replaced = bool(persisted_text and persisted_text != streamed_text)
     return (persisted_text or streamed_text), replaced
 
