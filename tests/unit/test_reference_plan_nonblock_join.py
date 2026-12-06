@@ -84,8 +84,9 @@ def test_pending_callback_hydrates_session_on_completion() -> None:
         assert isinstance(stored, dict)
         assert stored["annotations"] == rects
         assert stored["file_hash"] == "hash-cb"
+        # 완료된 future는 adopt가 소비할 때까지 레지스트리에 남는다 (재사용 hit 근거).
         with rp_mod._registry_lock:
-            assert plan.docs_signature not in rp_mod._PREWARM_FUTURES
+            assert rp_mod._PREWARM_FUTURES.get(plan.docs_signature) is fut
     finally:
         _cleanup(sid, msg_id, plan.docs_signature, fut)
 
@@ -112,5 +113,56 @@ def test_done_future_returns_rects_and_pops_registry(caplog: Any) -> None:
         assert "[PERF] join-block" in caplog.text
         with rp_mod._registry_lock:
             assert plan.docs_signature not in rp_mod._PREWARM_FUTURES
+    finally:
+        _cleanup(sid, msg_id, plan.docs_signature, fut)
+
+
+def test_adopt_hits_future_completed_before_finalize() -> None:
+    """Prewarm가 finalize 전에 완료됐으면 done 콜백 이후에도 adopt가 hit해야 한다."""
+    sid = "task1-nonblock-adopt-after-done"
+    msg_id = "m-adopt-after-done"
+    docs: list[Any] = [{"page_content": "hello world", "metadata": {"page": 1}}]
+    cits: list[dict[str, Any]] = []
+    plan = _seed_plan(sid, msg_id, docs, cits)
+    SessionManager.set("file_hash", "hash-done", session_id=sid)
+    fut: Future[list[dict[str, Any]]] = Future()
+    rects = [{"page": 1, "x": 5.0, "y": 6.0}]
+    with rp_mod._registry_lock:
+        rp_mod._PREWARM_FUTURES[plan.docs_signature] = fut
+        rp_mod._PREWARM_PLAN_HASH[plan.docs_signature] = plan.plan_hash
+    try:
+        rp_mod._attach_prewarm_done_callback(
+            fut, sid, msg_id, plan.docs_signature, plan.plan_hash, "hash-done"
+        )
+        fut.set_result(rects)  # done 콜백 동기 발화 (pdf_annotations 하이드레이션)
+        got = rp_mod.adopt_prewarmed_annotations(sid, msg_id, docs, cits)
+        assert got == rects
+        with rp_mod._registry_lock:
+            assert plan.docs_signature not in rp_mod._PREWARM_FUTURES
+    finally:
+        _cleanup(sid, msg_id, plan.docs_signature, fut)
+
+
+def test_done_callback_forgets_own_subscription_key() -> None:
+    """완료 콜백 발화 후 턴별 구독 키가 남지 않아야 한다 (adopt 없는 턴 누수 방지)."""
+    sid = "task1-nonblock-subkey"
+    msg_id = "m-subkey"
+    docs: list[Any] = [{"page_content": "hello world", "metadata": {"page": 1}}]
+    cits: list[dict[str, Any]] = []
+    plan = _seed_plan(sid, msg_id, docs, cits)
+    SessionManager.set("file_hash", "hash-sub", session_id=sid)
+    fut: Future[list[dict[str, Any]]] = Future()
+    key = (plan.docs_signature, plan.plan_hash, sid, msg_id)
+    with rp_mod._registry_lock:
+        rp_mod._PREWARM_FUTURES[plan.docs_signature] = fut
+    try:
+        rp_mod._attach_prewarm_done_callback(
+            fut, sid, msg_id, plan.docs_signature, plan.plan_hash, "hash-sub"
+        )
+        with rp_mod._registry_lock:
+            assert key in rp_mod._PREWARM_CALLBACK_ATTACHED
+        fut.set_result([{"page": 1, "x": 7.0, "y": 8.0}])
+        with rp_mod._registry_lock:
+            assert key not in rp_mod._PREWARM_CALLBACK_ATTACHED
     finally:
         _cleanup(sid, msg_id, plan.docs_signature, fut)
