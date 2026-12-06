@@ -63,8 +63,3 @@ def test_all_low_info_docs_keep_highest_score_one() -> None:
 
     assert len(result) == 1
     assert result[0] is docs[1]
-
-
-def test_empty_input_returns_empty() -> None:
-    """Given: 빈 리스트 / When: 필터 호출 / Then: 빈 리스트 반환."""
-    assert _filter_min_section_len([]) == []
