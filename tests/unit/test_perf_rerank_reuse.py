@@ -16,9 +16,13 @@ from core.async_reranker import _text_hash
 
 @pytest.fixture(autouse=True)
 def _reset_doc_cache():
+    prev_engine = ar._rerank_engine_active
     ar._doc_emb_cache.clear()
     yield
     ar._doc_emb_cache.clear()
+    # AsyncSemanticReranker.rerank가 전역 활성 엔진을 "semantic"으로 바꾸므로
+    # 다음 테스트의 grade 임계값 분기가 오염되지 않게 복원한다.
+    ar._set_active_engine(prev_engine)
 
 
 class _FakeEmbedder:
