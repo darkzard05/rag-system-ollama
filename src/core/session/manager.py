@@ -147,6 +147,11 @@ class SessionManager:
 
     _fallback_sessions: dict[str, dict[str, Any]] = {}
     _session_locks: dict[str, threading.Lock] = {}
+    # Per-session generation counters, deliberately kept outside the
+    # session state dict: reset_all_state deletes and recreates the state
+    # under the same session id, and late background workers must still be
+    # able to tell that the session they started in is gone.
+    _session_generations: dict[str, int] = {}
     _map_lock = threading.Lock()
 
     # 생성 중인 세션을 퇴출 대상에서 제외할 최대 시간(초).
@@ -173,12 +178,32 @@ class SessionManager:
         with cls._map_lock:
             cls._fallback_sessions.clear()
             cls._session_locks.clear()
+            cls._session_generations.clear()
         # Detach any UI-sync adapter installed via set_ui_sync (e.g. by main.py
         # at import time). Leaving it attached makes `get()` prefer the live UI
         # store over the global fallback, which breaks test isolation and any
         # non-UI consumer that expects the fallback store to be authoritative.
         cls.set_ui_sync(None)
         _session_id_var.set("default")
+
+    @classmethod
+    def get_session_generation(cls, session_id: str | None = None) -> int:
+        """Current lifecycle generation for a session (0 if never reset)."""
+        sid = session_id or cls.get_session_id()
+        with cls._map_lock:
+            return cls._session_generations.get(sid, 0)
+
+    @classmethod
+    def _bump_session_generation(cls, sid: str) -> int:
+        """Advance the session generation, invalidating in-flight workers."""
+        with cls._map_lock:
+            generation = cls._session_generations.get(sid, 0) + 1
+            cls._session_generations[sid] = generation
+            if len(cls._session_generations) > MAX_ACTIVE_SESSIONS * 4:
+                for stale_sid in list(cls._session_generations):
+                    if stale_sid != sid and stale_sid not in cls._fallback_sessions:
+                        del cls._session_generations[stale_sid]
+            return generation
 
     @classmethod
     def _is_streamlit_running(cls) -> bool:
@@ -793,6 +818,7 @@ class SessionManager:
     @classmethod
     def reset_all_state(cls, session_id: str | None = None):
         sid = session_id or cls.get_session_id()
+        cls._bump_session_generation(sid)
         cls.delete_session(sid)
         cls.init_session(sid)
 
@@ -818,6 +844,7 @@ class SessionManager:
         대화 상태이므로 함께 닫지만, 빌드 오류 같은 문서 상태는 유지합니다.
         """
         sid = session_id or cls.get_session_id()
+        cls._bump_session_generation(sid)
         with cls._session_lock_ctx(sid):
             state = cls._get_state(sid)
             state["messages"] = []

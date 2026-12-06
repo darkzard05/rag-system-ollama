@@ -118,6 +118,48 @@ class TestModelSwapBackgroundDispatch(unittest.TestCase):
             SessionManager.get("is_swapping_model", session_id="test_session") is False
         )
 
+    def test_stale_swap_worker_skips_writes_after_reset_all(self):
+        """로드 중 전체 초기화가 끼어든 스왑은 새 세션에 아무것도 쓰지 않는다."""
+        sid = "test_session"
+        generation = SessionManager.get_session_generation(sid)
+        SessionManager.set("last_selected_model", "test-model", session_id=sid)
+
+        def fake_load(name):
+            SessionManager.reset_all_state(sid)
+            # A newer swap started after the reset and owns the flag now.
+            SessionManager.set("is_swapping_model", True, session_id=sid)
+            return object()
+
+        with patch("core.model_loader.load_llm", side_effect=fake_load):
+            asyncio.run(_bg_update_qa_chain(sid, expected_generation=generation))
+
+        assert SessionManager.get("llm", session_id=sid) is None
+        assert SessionManager.get_messages(session_id=sid) == []
+        assert not SessionManager.get("rag_build_complete_flag", False, sid)
+        # The stale worker must not clear the newer swap's flag.
+        assert SessionManager.get("is_swapping_model", session_id=sid) is True
+
+    def test_stale_swap_worker_skips_writes_after_new_conversation(self):
+        """로드 중 새 대화가 끼어든 스왑은 새 대화에 로그와 플래그를 남기지 않는다."""
+        sid = "test_session"
+        generation = SessionManager.get_session_generation(sid)
+        SessionManager.set("last_selected_model", "test-model", session_id=sid)
+
+        def fake_load(name):
+            SessionManager.reset_conversation(sid)
+            return object()
+
+        with patch("core.model_loader.load_llm", side_effect=fake_load):
+            asyncio.run(_bg_update_qa_chain(sid, expected_generation=generation))
+
+        assert SessionManager.get("llm", session_id=sid) is None
+        assert SessionManager.get_messages(session_id=sid) == []
+        assert not SessionManager.get("rag_build_complete_flag", False, sid)
+        logs = SessionManager.get("status_logs", [], sid) or []
+        assert "Inference model switched" not in logs
+        # No newer swap owns the flag, so the stale worker releases its own.
+        assert SessionManager.get("is_swapping_model", session_id=sid) is False
+
 
 if __name__ == "__main__":
     unittest.main()

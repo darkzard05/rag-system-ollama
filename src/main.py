@@ -1242,7 +1242,15 @@ def _handle_pending_tasks() -> None:
         if not SessionManager.get("is_swapping_model", False, current_sid):
             SessionManager.set("is_swapping_model", True, current_sid)
 
-            _safe_dispatch("qa_update", _bg_update_qa_chain(current_sid))
+            _safe_dispatch(
+                "qa_update",
+                _bg_update_qa_chain(
+                    current_sid,
+                    expected_generation=SessionManager.get_session_generation(
+                        current_sid
+                    ),
+                ),
+            )
         needs_rerun = True
 
     if needs_rerun:
@@ -1765,15 +1773,38 @@ async def _bg_rebuild_task(
             _BUILD_RERUN_LAST.pop(session_id, None)
 
 
-async def _bg_update_qa_chain(session_id: str) -> None:
-    """[Background Task] 문서 인덱싱은 유지한 채 LLM(QA Chain)만 비동기 작업 스레드에서 교체합니다."""
+async def _bg_update_qa_chain(
+    session_id: str, *, expected_generation: int | None = None
+) -> None:
+    """[Background Task] 문서 인덱싱은 유지한 채 LLM(QA Chain)만 비동기 작업 스레드에서 교체합니다.
+
+    The generation captured at dispatch guards every write: if the user
+    resets the session or starts a new conversation while the model loads,
+    this stale worker must not resurrect llm/logs/messages in the fresh
+    session, nor clear a newer swap's is_swapping_model flag.
+    """
     from core.model_loader import load_llm
     from core.session import SessionManager
 
+    if expected_generation is None:
+        expected_generation = SessionManager.get_session_generation(session_id)
+
+    def _is_current_generation() -> bool:
+        return SessionManager.get_session_generation(session_id) == expected_generation
+
     SessionManager.set_session_id(session_id)
+    if not _is_current_generation():
+        logger.info("[MAIN] stale QA swap worker ignored (session=%s)", session_id)
+        return
     SessionManager.set("is_swapping_model", True, session_id=session_id)
+    # Record flag ownership by generation: a stale worker finishing after a
+    # reset must still release its own flag when no newer swap took over,
+    # but must never clear a newer swap's flag.
+    SessionManager.set("swap_generation", expected_generation, session_id=session_id)
 
     def _swap_sync() -> None:
+        if not _is_current_generation():
+            return
         selected_model = SessionManager.get(
             "last_selected_model", session_id=session_id
         )
@@ -1783,6 +1814,8 @@ async def _bg_update_qa_chain(session_id: str) -> None:
             )
             model_name = str(selected_model or DEFAULT_OLLAMA_MODEL)
             llm = load_llm(model_name)
+            if not _is_current_generation():
+                return
             SessionManager.set("llm", llm, session_id=session_id)
             SessionManager.set("llm_model_name", model_name, session_id=session_id)
             SessionManager.add_status_log(
@@ -1791,20 +1824,28 @@ async def _bg_update_qa_chain(session_id: str) -> None:
         except Exception as e:
             error_msg = "답변 생성 모델을 변경하는 중 오류가 발생했습니다."
             logger.error(f"QA 업데이트 실패: {e}", exc_info=True)
-            SessionManager.add_status_log(error_msg, session_id=session_id)
-            SessionManager.add_message(
-                "assistant",
-                error_msg,
-                msg_type="build_error",
-                session_id=session_id,
-            )
+            if _is_current_generation():
+                SessionManager.add_status_log(error_msg, session_id=session_id)
+                SessionManager.add_message(
+                    "assistant",
+                    error_msg,
+                    msg_type="build_error",
+                    session_id=session_id,
+                )
         finally:
-            SessionManager.set("rag_build_complete_flag", True, session_id=session_id)
+            if _is_current_generation():
+                SessionManager.set(
+                    "rag_build_complete_flag", True, session_id=session_id
+                )
 
     try:
         await asyncio.to_thread(_swap_sync)
     finally:
-        SessionManager.set("is_swapping_model", False, session_id=session_id)
+        if (
+            SessionManager.get("swap_generation", None, session_id=session_id)
+            == expected_generation
+        ):
+            SessionManager.set("is_swapping_model", False, session_id=session_id)
 
 
 def _post_upload_error(error_msg: str, session_id: str | None = None) -> None:

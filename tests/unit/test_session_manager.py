@@ -580,6 +580,19 @@ def test_reset_conversation_clears_streaming_transients_but_keeps_document_state
     assert SessionManager.get("pdf_processed", session_id=sid) is True
 
 
+def test_session_generation_bumps_on_reset_and_survives_recreate():
+    SessionManager.init_session()
+    sid = SessionManager.get_session_id()
+
+    g0 = SessionManager.get_session_generation(sid)
+    SessionManager.reset_all_state(sid)
+    g1 = SessionManager.get_session_generation(sid)
+    assert g1 == g0 + 1
+
+    SessionManager.reset_conversation(sid)
+    assert SessionManager.get_session_generation(sid) == g1 + 1
+
+
 def test_delete_session_does_not_delete_shared_pdf_file(tmp_path: Path):
     SessionManager.reset()
     shared_pdf = tmp_path / "shared_doc.pdf"
