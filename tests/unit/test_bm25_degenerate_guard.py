@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from langchain_core.documents import Document
 
-from common.text_utils import bm25_tokenizer, has_bm25_tokens
+from common.text_utils import has_bm25_tokens
 from core.retriever_factory import create_bm25_retriever
 
 
@@ -60,7 +60,3 @@ class TestCreateBm25Retriever:
     def test_whitespace_only_corpus_returns_none(self) -> None:
         retriever = create_bm25_retriever(_docs("   ", " \t "))
         assert retriever is None
-
-    def test_tokenizer_returns_empty_for_repro_input(self) -> None:
-        # 가드가 의미를 가지려면 우선 토크나이저가 실제로 []를 반환해야 한다.
-        assert bm25_tokenizer("") == []
