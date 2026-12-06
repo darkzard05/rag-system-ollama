@@ -407,6 +407,65 @@ def _coord_cache_lookup(file_hash: str, page_num: int) -> list[Any] | None:
         return None
 
 
+def _rehydrate_page_coords(
+    meta: dict[str, Any], file_path: Any
+) -> dict[int, list[Any]]:
+    """lean 영속화로 제거된 ``page_coords``를 캐시/신선 추출로 복원한다 (다중 페이지만).
+
+    영속화된 메시지 문서는 좌표 블롭이 제거돼 있어(``to_lean_documents``)
+    다중 페이지 청크의 보조 페이지를 칠할 수 없다. 하이드레이터 생산자와
+    같은 방식으로 페이지별 좌표를 복원하고, 캐시 미스는 신선 추출 후
+    캐시에 되돌려 저장한다. 단일 페이지 문서는 기존 경로가 담당하므로 건드리지 않는다.
+    """
+    pages_raw = meta.get("pages")
+    if not pages_raw:
+        return {}
+    try:
+        pages = [int(p) for p in pages_raw]
+    except (TypeError, ValueError):
+        return {}
+    if len(pages) <= 1:
+        return {}
+    file_hash = meta.get("file_hash")
+    if not file_hash:
+        return {}
+
+    page_coords: dict[int, list[Any]] = {}
+    miss_pages: list[int] = []
+    for page_num in pages:
+        cached = _coord_cache_lookup(str(file_hash), page_num)
+        if cached:
+            page_coords[page_num] = cached
+        else:
+            miss_pages.append(page_num)
+    if not miss_pages or not file_path or not os.path.exists(str(file_path)):
+        return page_coords
+
+    try:
+        from core.document_hydrator import _extract_pages_words_sync
+    except ImportError as e:
+        logger.debug(f"[HIGHLIGHT] 신선 좌표 추출 불가: {e}")
+        return page_coords
+    extracted = _extract_pages_words_sync(
+        str(file_path), [(p, None) for p in miss_pages]
+    )
+    cache: Any = None
+    try:
+        from cache.coord_cache import coord_cache as cache
+    except ImportError as e:
+        logger.debug(f"[HIGHLIGHT] 좌표 캐시 저장 불가: {e}")
+    for page_num, coords in zip(miss_pages, extracted, strict=True):
+        if not coords:
+            continue
+        page_coords[page_num] = coords
+        if cache is not None:
+            try:
+                cache.save_coords_sync(str(file_hash), page_num, coords)
+            except (OSError, ValueError, TypeError, RuntimeError) as e:
+                logger.debug(f"[HIGHLIGHT] 좌표 캐시 저장 실패: {e}")
+    return page_coords
+
+
 def _memo_store(key: tuple[str, int, str], doc_annots: list[dict]) -> None:
     """확정 라인박스를 메모에 저장합니다 (실패해도 추출 결과에 영향 없음)."""
     try:
@@ -586,6 +645,8 @@ def extract_annotations_from_docs(
 
         # 다중 페이지 청크: 페이지별 좌표(page_coords)로 줄 단위 하이라이트 생성
         page_coords = meta.get("page_coords")  # dict[int, list] | None
+        if not page_coords:
+            page_coords = _rehydrate_page_coords(meta, file_path) or None
         if page_coords:
             for page_val, coords in sorted(page_coords.items()):
                 if coords:
