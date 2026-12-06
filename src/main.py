@@ -861,7 +861,21 @@ def _process_uploaded_file(uploaded_file) -> None:
         )
         return
 
-    if uploaded_file.name != last_file_name or uploaded_hash != last_file_hash:
+    # Same-file re-upload after a failed/cancelled build is a retry, not a
+    # no-op: the previous terminal state never produced an engine, so the
+    # "already uploaded" shortcut would strand the user on the error panel.
+    from core.build_state import BuildPhase
+
+    build_state = SessionManager.get_build_state(session_id=sid)
+    retry_after_failure = build_state is not None and build_state.phase in (
+        BuildPhase.ERROR,
+        BuildPhase.CANCELLED,
+    )
+    if (
+        uploaded_file.name != last_file_name
+        or uploaded_hash != last_file_hash
+        or retry_after_failure
+    ):
         temp_dir = os.path.abspath(FilePathConstants.TEMP_DIR)
         cached_path = _find_cached_upload(temp_dir, file_bytes, uploaded_hash)
         # [UX] 새 파일 전환: 대화/플래그를 렌더 전(콜백 시점)에 초기화하여

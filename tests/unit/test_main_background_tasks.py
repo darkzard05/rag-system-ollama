@@ -171,6 +171,47 @@ class TestMainBackgroundTasks(unittest.TestCase):
         mock_success.assert_called_once()
         assert "already uploaded" in mock_success.call_args.args[0]
 
+    def test_on_file_upload_same_file_after_build_error_retries(self):
+        from core.build_state import BuildPhase, fail_build
+
+        file_bytes = _make_test_pdf("same")
+        content_hash = compute_file_hash("", data=file_bytes)
+
+        SessionManager.set(
+            "last_uploaded_file_name", "test.pdf", session_id="test_session"
+        )
+        SessionManager.set("file_hash", content_hash, session_id="test_session")
+        SessionManager.init_build_state(
+            "test.pdf", content_hash, session_id="test_session"
+        )
+        failed = SessionManager.get_build_state(session_id="test_session")
+        assert failed is not None
+        SessionManager.finalize_build_state(
+            fail_build(failed, "boom"), session_id="test_session"
+        )
+
+        uploaded = io.BytesIO(file_bytes)
+        uploaded.name = "test.pdf"
+        uploaded.type = "application/pdf"
+        uploaded.size = len(file_bytes)
+
+        fake_state = FakeSessionState({"pdf_uploader": uploaded})
+        with (
+            tempfile.TemporaryDirectory() as temp_dir,
+            patch("src.main.FilePathConstants.TEMP_DIR", temp_dir),
+            patch("src.main.st.session_state", fake_state),
+            patch(
+                "services.monitoring.notification_system.SystemNotifier.success"
+            ) as mock_success,
+        ):
+            on_file_upload()
+
+        assert SessionManager.get("new_file_uploaded", session_id="test_session")
+        retried = SessionManager.get_build_state(session_id="test_session")
+        assert retried is not None
+        assert retried.phase != BuildPhase.ERROR
+        assert "already uploaded" not in mock_success.call_args.args[0]
+
     def test_on_file_upload_rejects_corrupt_pdf_without_mutation(self):
         garbage_bytes = b"not a pdf"
         sentinel_path = "sentinel_unreplaced.pdf"
