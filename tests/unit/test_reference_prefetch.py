@@ -94,11 +94,25 @@ def _seed_pdf_session(
     )
 
 
+def _clear_prewarm_registries() -> None:
+    """완료된 prewarm future가 레지스트리에 남는 계약상 테스트 간 격리한다."""
+    from ui.components import reference_plan as rp_mod
+
+    with rp_mod._registry_lock:
+        rp_mod._PREWARM_FUTURES.clear()
+        rp_mod._PREWARM_FILE_HASH.clear()
+        rp_mod._PREWARM_PLAN_HASH.clear()
+        rp_mod._PREWARM_CALLBACK_ATTACHED.clear()
+        rp_mod._ACTIVE_PLANS.clear()
+
+
 @pytest.fixture
 def pdf_sid() -> Any:
     sid = "test_ref_prefetch_pdf"
+    _clear_prewarm_registries()
     yield sid
     SessionManager.reset_all_state(sid)
+    _clear_prewarm_registries()
 
 
 def test_plan_is_frozen_and_complete():

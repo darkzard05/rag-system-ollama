@@ -383,6 +383,10 @@ def _attach_prewarm_done_callback(
     except (AttributeError, TypeError, ValueError):
         pre_persistence = False
 
+    def _forget_subscription() -> None:
+        with _registry_lock:
+            _PREWARM_CALLBACK_ATTACHED.discard(key)
+
     def _on_done(done: Future[list[dict[str, Any]]]) -> None:
         from core.session import SessionManager
 
@@ -400,11 +404,14 @@ def _attach_prewarm_done_callback(
                         turn_found = True
                         persisted = msg.get("documents") or []
                         if persisted and _docs_signature(persisted) != docs_signature:
+                            _forget_subscription()
                             return
                         break
                 if not turn_found:
+                    _forget_subscription()
                     return
             elif not pre_persistence:
+                _forget_subscription()
                 return
         except (AttributeError, TypeError, ValueError) as exc:
             logger.debug("[PREFETCH] 문서 서명 확인 생략: %s", exc)
@@ -415,8 +422,12 @@ def _attach_prewarm_done_callback(
         with _registry_lock:
             active_plan = _ACTIVE_PLANS.get((sid, msg_id))
         if active_plan is not None and active_plan.plan_hash != plan_hash:
+            _forget_subscription()
             return
-        _make_prewarm_done_callback(sid, docs_signature, file_hash)(done)
+        try:
+            _make_prewarm_done_callback(sid, docs_signature, file_hash)(done)
+        finally:
+            _forget_subscription()
 
     # add_done_callback은 future가 이미 완료됐으면 콜백을 즉시 호출한다.
     # 콜백은 _registry_lock을 다시 잡으므로 반드시 락 밖에서 부착한다.
@@ -441,8 +452,9 @@ def _make_prewarm_done_callback(
     워커 스레드에서 실행되므로 ``st.rerun()`` 직접 호출은 금지한다.
     대신 현재 뷰어가 표시 중인 페이지에 해당하는 주석이 생성되었고 답변
     생성 중이 아닐 때만 스레드 안전한 ``request_session_rerun(sid)``를
-    요청해 뷰어 컬럼이 즉시 하이라이트를 반영하도록 한다. 판정 후
-    future는 레지스트리에서 제거한다.
+    요청해 뷰어 컬럼이 즉시 하이라이트를 반영하도록 한다. 성공 시 future는
+    레지스트리에 남겨 adopt가 hit로 소비하게 하고(adopt가 제거한다),
+    실패·취소·타임아웃 판정에서만 제거한다.
     """
 
     def _on_done(fut: Future[list[dict[str, Any]]]) -> None:
@@ -465,8 +477,8 @@ def _make_prewarm_done_callback(
             with _registry_lock:
                 _drop_prewarm_future_locked(fut, docs_signature)
             return
-        with _registry_lock:
-            _drop_prewarm_future_locked(fut, docs_signature)
+        # 성공: future는 레지스트리에 남긴다. adopt가 완료된 future를 hit로
+        # 소비하고 그때 제거하므로, 여기서 제거하면 finalize가 miss로 빗나간다.
         try:
             # 제출 시점의 해시를 사용한다. 완료 시점의 세션 해시는 그 사이
             # 새 문서가 업로드됐을 수 있어 이전 좌표를 잘못 스탬프한다.
