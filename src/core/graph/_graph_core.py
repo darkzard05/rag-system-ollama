@@ -465,19 +465,50 @@ def _extract_json_string(
         return None, start
     i += 1
     chars: list[str] = []
+    json_escapes = {
+        '"': '"',
+        "\\": "\\",
+        "/": "/",
+        "b": "\b",
+        "f": "\f",
+        "n": "\n",
+        "r": "\r",
+        "t": "\t",
+    }
+    hex_digits = "0123456789abcdefABCDEF"
     while i < n:
         ch = blob[i]
         if ch == "\\":
             if i + 1 < n:
                 nxt = blob[i + 1]
-                if nxt == '"':
-                    chars.append('"')
+                decoded = json_escapes.get(nxt)
+                if decoded is not None:
+                    chars.append(decoded)
                     i += 2
                     continue
-                if nxt == "\\":
-                    chars.append("\\")
-                    i += 2
-                    continue
+                if nxt == "u":
+                    hex4 = blob[i + 2 : i + 6]
+                    if len(hex4) == 4 and all(c in hex_digits for c in hex4):
+                        code = int(hex4, 16)
+                        if 0xD800 <= code <= 0xDBFF and blob[i + 6 : i + 8] == "\\u":
+                            low_hex = blob[i + 8 : i + 12]
+                            if len(low_hex) == 4 and all(
+                                c in hex_digits for c in low_hex
+                            ):
+                                low = int(low_hex, 16)
+                                if 0xDC00 <= low <= 0xDFFF:
+                                    chars.append(
+                                        chr(
+                                            0x10000
+                                            + ((code - 0xD800) << 10)
+                                            + (low - 0xDC00)
+                                        )
+                                    )
+                                    i += 12
+                                    continue
+                        chars.append(chr(code))
+                        i += 6
+                        continue
                 chars.append(ch)
                 i += 1
                 continue
@@ -490,7 +521,7 @@ def _extract_json_string(
             k = i + 1
             while k < n and blob[k] in (" ", "\t", "\n", "\r"):
                 k += 1
-            if k == n or blob[k] in (":", ",", "}", "]"):
+            if k == n or blob[k] in (",", "}", "]"):
                 return "".join(chars), i + 1
             chars.append('"')
             i += 1

@@ -10,7 +10,7 @@ unclosed citations array.
 from __future__ import annotations
 
 from core.graph._citation_keys import CitationsArrayKeyLocator
-from core.graph._graph_core import _recover_citations
+from core.graph._graph_core import _extract_partial_answer, _recover_citations
 from core.graph._partial_citations import PartialCitationScanner
 
 
@@ -59,3 +59,18 @@ def test_recovery_stops_at_trailing_field_when_array_unclosed() -> None:
         '"extra":{"doc_id":"d1","anchor":"b"}}'
     )
     assert _recover_citations(blob) == [{"doc_id": "real", "anchor": "a"}]
+
+
+def test_extract_partial_answer_keeps_quoted_term_before_colon() -> None:
+    blob = (
+        '{"final_answer": "The term "foo": means X and more text here", '
+        '"citations": []}'
+    )
+    assert _extract_partial_answer(blob) == 'The term "foo": means X and more text here'
+
+
+def test_extract_partial_answer_decodes_standard_escapes() -> None:
+    blob = (
+        '{"final_answer": "line1\\nline2 \\u0041 \\t\\"q\\"", "citations": []} BROKEN'
+    )
+    assert _extract_partial_answer(blob) == 'line1\nline2 A \t"q"'
