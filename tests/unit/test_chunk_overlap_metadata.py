@@ -125,4 +125,6 @@ async def test_no_overlap_chunk_pages_remain_without_overlap_page():
     assert chunk2.page_content.startswith(B1)
     assert chunk2.metadata["pages"] == [2]
     # 오버랩이 없는 청크는 start/end_index가 B 구간과 일치
-    assert chunk2.metadata["start_index"] == chunk2.metadata["start_index"]
+    full_text = f"{A1} {A2}\n\n{B1} {B2} {B3}"
+    assert chunk2.metadata["start_index"] == full_text.index(B1)
+    assert chunk2.metadata["end_index"] == full_text.index(B3) + len(B3)
