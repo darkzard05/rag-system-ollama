@@ -68,8 +68,8 @@ def astream_env() -> Iterator[dict[str, Any]]:
     manager.retrievers._pool = {"doc1": "r1", "doc2": "r2"}
     session_manager = MagicMock()
 
-    # D1: file_hash가 있어야 쿼리 스코프 pin이 존재하고 finally에서 unpin된다.
-    # 그 외 키는 기존처럼 None 반환.
+    # D1/O2: prepare가 pin한 해시는 config 캐리어로 전달되며 finally는
+    # 그 해시를 unpin한다 (세션 file_hash 재독 금지). 그 외 키는 None 반환.
     def _sm_get(key: str, *args: object, **kwargs: object) -> object:
         if key == "file_hash":
             return "testhash"
@@ -85,7 +85,7 @@ def astream_env() -> Iterator[dict[str, Any]]:
         stack.enter_context(
             patch(
                 "core.rag_core.prepare_query_config_or_build",
-                AsyncMock(return_value={}),
+                AsyncMock(return_value={"configurable": {"file_hash": "testhash"}}),
             )
         )
         stack.enter_context(

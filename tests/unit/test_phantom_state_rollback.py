@@ -40,13 +40,13 @@ async def test_build_failure_restores_previous_file_hash():
             "core.pipeline_builder.VectorStoreCache.load",
             return_value=(None, None, None),
         ),
+        pytest.raises(RuntimeError, match="PDF 로드 실패"),
     ):
-        with pytest.raises(RuntimeError, match="PDF 로드 실패"):
-            await builder.build(
-                file_path="new.pdf",
-                file_name="new.pdf",
-                embedder=MagicMock(model="fake-model"),
-            )
+        await builder.build(
+            file_path="new.pdf",
+            file_name="new.pdf",
+            embedder=MagicMock(model="fake-model"),
+        )
 
     assert SessionManager.get("file_hash", session_id=sid) == "old_hash"
     assert SessionManager.get("rag_engine", session_id=sid) == "old_engine"
@@ -81,13 +81,13 @@ async def test_build_failure_restores_file_hash_on_vector_build_error():
             "core.pipeline_builder.VectorStoreCache.load",
             return_value=(None, None, None),
         ),
+        pytest.raises(RuntimeError, match="벡터 빌드 실패"),
     ):
-        with pytest.raises(RuntimeError, match="벡터 빌드 실패"):
-            await builder.build(
-                file_path="new.pdf",
-                file_name="new.pdf",
-                embedder=MagicMock(model="fake-model"),
-            )
+        await builder.build(
+            file_path="new.pdf",
+            file_name="new.pdf",
+            embedder=MagicMock(model="fake-model"),
+        )
 
     assert SessionManager.get("file_hash", session_id=sid) == "prev_hash"
 
@@ -111,15 +111,55 @@ async def test_build_failure_on_fresh_session_leaves_no_file_hash():
             "core.pipeline_builder.VectorStoreCache.load",
             return_value=(None, None, None),
         ),
+        pytest.raises(EmptyPDFError),
     ):
-        with pytest.raises(EmptyPDFError):
-            await builder.build(
-                file_path="new.pdf",
-                file_name="new.pdf",
-                embedder=MagicMock(model="fake-model"),
-            )
+        await builder.build(
+            file_path="new.pdf",
+            file_name="new.pdf",
+            embedder=MagicMock(model="fake-model"),
+        )
 
     assert SessionManager.get("file_hash", session_id=sid) is None
+
+
+@pytest.mark.asyncio
+async def test_first_build_failure_rolls_back_speculative_upload_hash():
+    """UI fast-path가 게시한 투기 해시는 커밋 기준선이 아니다.
+
+    업로드 시 세션에 새 해시/경로가 먼저 게시된 뒤 첫 빌드가 실패하면
+    롤백 대상은 게시된 해시가 아니라 없음(None)이어야 한다.
+    """
+    sid = "phantom_speculative_fail"
+    SessionManager.reset()
+    SessionManager.init_session(sid)
+    SessionManager.set("file_hash", "hash-new", session_id=sid)
+    SessionManager.set("pdf_file_path", "new.pdf", session_id=sid)
+    SessionManager.set("last_uploaded_file_name", "new.pdf", session_id=sid)
+
+    builder = PipelineBuilder(session_id=sid)
+
+    with (
+        patch("core.pipeline_builder.compute_file_hash", return_value="hash-new"),
+        patch(
+            "core.pipeline_builder.load_pdf_docs",
+            new=AsyncMock(side_effect=RuntimeError("extract failed")),
+        ),
+        patch(
+            "core.pipeline_builder.VectorStoreCache.load",
+            return_value=(None, None, None),
+        ),
+        pytest.raises(RuntimeError, match="extract failed"),
+    ):
+        await builder.build(
+            file_path="new.pdf",
+            file_name="new.pdf",
+            embedder=MagicMock(model="fake-model"),
+        )
+
+    assert SessionManager.get("file_hash", session_id=sid) is None
+    assert SessionManager.get("pdf_file_path", session_id=sid) is None
+    committed = SessionManager.get("pipeline_committed_file", session_id=sid)
+    assert committed is None or committed.file_hash is None
 
 
 @pytest.mark.asyncio

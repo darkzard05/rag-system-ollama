@@ -302,15 +302,24 @@ class PipelineBuilder:
         resolved_hash = file_hash or compute_file_hash(file_path)
         baseline = SessionManager.get(_COMMITTED_FILE_KEY, session_id=self.session_id)
         if baseline is None:
-            baseline = _CommittedFile(
-                file_hash=SessionManager.get("file_hash", session_id=self.session_id),
-                pdf_file_path=SessionManager.get(
-                    "pdf_file_path", session_id=self.session_id
-                ),
-                file_name=SessionManager.get(
-                    "last_uploaded_file_name", session_id=self.session_id
-                ),
-            )
+            # B1: the committed baseline comes from the explicit last-success
+            # marker only. Session fields equal to this build's resolved
+            # identity are the speculative pre-publish for THIS build (UI
+            # fast-path), never a committed baseline. Fields that differ are
+            # a prior success recorded before any marker existed (direct
+            # build_pipeline callers that never published speculatively).
+            cur_hash = SessionManager.get("file_hash", session_id=self.session_id)
+            cur_path = SessionManager.get("pdf_file_path", session_id=self.session_id)
+            if cur_hash == resolved_hash and cur_path == file_path:
+                baseline = _CommittedFile(None, None, None)
+            else:
+                baseline = _CommittedFile(
+                    file_hash=cur_hash,
+                    pdf_file_path=cur_path,
+                    file_name=SessionManager.get(
+                        "last_uploaded_file_name", session_id=self.session_id
+                    ),
+                )
             SessionManager.set(
                 _COMMITTED_FILE_KEY, baseline, session_id=self.session_id
             )
@@ -366,29 +375,42 @@ class PipelineBuilder:
                 )
             raise
 
-        SessionManager.set(
-            _COMMITTED_FILE_KEY,
-            _CommittedFile(resolved_hash, file_path, file_name),
-            session_id=self.session_id,
-        )
-        old_file_hash = baseline.file_hash
-        if (
-            old_file_hash
-            and old_file_hash != resolved_hash
-            and old_file_hash not in SessionManager.get_active_file_hashes()
-        ):
-            try:
-                await get_resource_manager().unregister_retrievers(old_file_hash)
-            except Exception as e:
-                logger.warning(f"[RAG] [INDEX] 이전 리트리버 정리 실패 — 우회: {e}")
-            try:
-                # 이전 문서의 좌표 캐시도 함께 정리 (신규 해시는 건드리지 않음:
-                # 신규 좌표는 load_pdf_docs 단계에서 이미 저장됨).
-                from cache.coord_cache import coord_cache
+        # B2: a late success must not overwrite a newer build's committed
+        # identity. Mirror the failure-path ownership guard: commit only
+        # while this build still owns the session hash/path it published.
+        current_hash = SessionManager.get("file_hash", session_id=self.session_id)
+        current_path = SessionManager.get("pdf_file_path", session_id=self.session_id)
+        if current_hash == resolved_hash and current_path == file_path:
+            SessionManager.set(
+                _COMMITTED_FILE_KEY,
+                _CommittedFile(resolved_hash, file_path, file_name),
+                session_id=self.session_id,
+            )
+            old_file_hash = baseline.file_hash
+            if (
+                old_file_hash
+                and old_file_hash != resolved_hash
+                and old_file_hash not in SessionManager.get_active_file_hashes()
+            ):
+                try:
+                    await get_resource_manager().unregister_retrievers(old_file_hash)
+                except Exception as e:
+                    logger.warning(f"[RAG] [INDEX] 이전 리트리버 정리 실패 — 우회: {e}")
+                try:
+                    # 이전 문서의 좌표 캐시도 함께 정리 (신규 해시는 건드리지 않음:
+                    # 신규 좌표는 load_pdf_docs 단계에서 이미 저장됨).
+                    from cache.coord_cache import coord_cache
 
-                await coord_cache.clear_cache(old_file_hash)
-            except Exception as e:
-                logger.warning(f"[RAG] [CACHE] 이전 좌표 캐시 정리 실패 — 우회: {e}")
+                    await coord_cache.clear_cache(old_file_hash)
+                except Exception as e:
+                    logger.warning(
+                        f"[RAG] [CACHE] 이전 좌표 캐시 정리 실패 — 우회: {e}"
+                    )
+        else:
+            logger.warning(
+                "[RAG] [INDEX] 늦은 성공 — 새 업로드가 세션을 소유해 "
+                f"커밋 건너뜀: {resolved_hash!r}"
+            )
         return result
 
     async def _build_impl(
@@ -741,10 +763,13 @@ async def prepare_query_config_or_build(
     pdf_file_path = SessionManager.get("pdf_file_path", session_id=session_id)
     coordinator = get_resource_manager()
 
-    result = coordinator.retrievers.get(file_hash)
-    if result is None and pdf_file_path and build_fn is not None:
-        # build_pipeline internally calls register_retrievers which
-        # stores (vector_store, bm25) in coordinator.retrievers[file_hash].
+    async def _build_and_fetch_retrievers() -> Any:
+        # B3: route the self-heal rebuild through the coordinator build lock
+        # (via get_retrievers below) so concurrent prepares for one hash build
+        # exactly once. build_pipeline registers (vector_store, bm25) into
+        # coordinator.retrievers[file_hash] itself; return that registered
+        # tuple so get_or_build stores the tuple, not build_pipeline's
+        # message string (the [T18-회귀수정] hazard).
         await build_fn(
             file_path=pdf_file_path,
             file_name=SessionManager.get(
@@ -752,40 +777,34 @@ async def prepare_query_config_or_build(
             ),
             embedder=embedder,
         )
-        result = coordinator.retrievers.get(file_hash)
+        built = coordinator.retrievers.get(file_hash)
+        if built is None:
+            raise VectorStoreError(
+                details={"reason": "빌드 후 리트리버 미등록", "file_hash": file_hash}
+            )
+        return built
+
+    # [R1b-04] get_retrievers(내부 pin) 경유 — 진행 중인 세션의 리트리버를
+    # LRU/용량 퇴출(silent eviction)에서 보호해 쿼리마다 재인덱싱되는
+    # churn을 방지한다. 해제는 aquery/astream 종료 시 unpin_retrievers
+    # (rag_core.py)가 담당한다 — 쿼리 스코프 pin이므로 조건 없이 해제해야
+    # 하며, 단일 문서 보호는 RetrieverPool.check_memory_pressure가 담당한다.
+    # build_fn이 없으면 ValueError를 None 폴백으로 흡수한다((None, None)
+    # 분기로 하류가 처리) — 빌드 자체의 ValueError는 마스킹하지 않는다.
     pinned = False
-    if result is not None:
-        # [R1b-04] get_retrievers(내부 pin) 경유 — 진행 중인 세션의 리트리버를
-        # LRU/용량 퇴출(silent eviction)에서 보호해 쿼리마다 재인덱싱되는
-        # churn을 방지한다. 해제는 aquery/astream 종료 시 unpin_retrievers
-        # (rag_core.py)가 담당한다 — 쿼리 스코프 pin이므로 조건 없이 해제해야
-        # 하며, 단일 문서 보호는 RetrieverPool.check_memory_pressure가 담당한다.
-        #
-        # [T18-회귀수정] get_retrievers 내부 check_memory_pressure() await 사이
-        # unpinned 리소스가 퇴출될 수 있다(메모리 압력 TOCTOU). build_fn을
-        # get_or_build에 넘기면 build_pipeline의 반환값(메시지 문자열)이
-        # 리소스로 저장되므로 부적합 — 퇴출로 인한 ValueError는 아래 기존
-        # 빌드 폴백으로 자기 치유한다. build_fn이 없으면 None 폴백
-        # ((None, None) 분기로 하류가 처리).
-        try:
+    result = None
+    try:
+        if pdf_file_path and build_fn is not None:
+            result = await coordinator.get_retrievers(
+                file_hash, _build_and_fetch_retrievers
+            )
+        else:
             result = await coordinator.get_retrievers(file_hash, None)
-            pinned = True
-        except ValueError:
-            result = None
-            if pdf_file_path and build_fn is not None:
-                await build_fn(
-                    file_path=pdf_file_path,
-                    file_name=SessionManager.get(
-                        "last_uploaded_file_name", session_id=session_id
-                    ),
-                    embedder=embedder,
-                )
-                result = coordinator.retrievers.get(file_hash)
-                if result is not None:
-                    # 재빌드 직후 비-pin get이므로 쿼리 스코프 보호를 위해 명시적 pin.
-                    # 해제는 rag_core finally의 무조건 unpin이 담당한다.
-                    coordinator.retrievers.pin(file_hash)
-                    pinned = True
+        pinned = True
+    except ValueError:
+        if pdf_file_path and build_fn is not None:
+            raise
+        result = None
     try:
         vector_store, bm25_shared = result if result else (None, None)
 
@@ -841,13 +860,18 @@ async def prepare_query_config_or_build(
         # thread 추적 실패는 파이프라인 준비를 막지 않는다 (관측만 남긴다).
         logger.debug(f"[RAG] 체크포인터 thread 등록 스킵 ({session_id}): {e}")
 
-    return {
-        "configurable": {
-            "llm": llm,
-            "session_id": session_id,
-            "thread_id": session_id,
-            "faiss_retriever": faiss_ret,
-            "bm25_retriever": bm25_ret,
-            "doc_language": SessionManager.get("doc_language", session_id=session_id),
-        }
+    configurable: dict[str, Any] = {
+        "llm": llm,
+        "session_id": session_id,
+        "thread_id": session_id,
+        "faiss_retriever": faiss_ret,
+        "bm25_retriever": bm25_ret,
+        "doc_language": SessionManager.get("doc_language", session_id=session_id),
     }
+    # O2: carry the exact hash this call pinned so aquery/astream unpin that
+    # hash in their finally, never a re-read session hash that a concurrent
+    # upload may have replaced. Absent when nothing was pinned — callers
+    # must not unpin a hash they do not own.
+    if pinned:
+        configurable["file_hash"] = file_hash
+    return {"configurable": configurable}

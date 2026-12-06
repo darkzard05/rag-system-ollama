@@ -202,6 +202,22 @@ def _record_qa_turn(session_id: str, **fields: Any) -> None:
     )
 
 
+def _pinned_file_hash(config: Any) -> str | None:
+    """O2: extract the exact file_hash prepare_query_config_or_build pinned.
+
+    prepare carries it in configurable only when it actually pinned, so an
+    absent carrier means this turn owns no pin and must unpin nothing —
+    never fall back to re-reading the mutable session hash.
+    """
+    if isinstance(config, dict):
+        configurable = config.get("configurable")
+        if isinstance(configurable, dict):
+            fh = configurable.get("file_hash")
+            if isinstance(fh, str) and fh:
+                return fh
+    return None
+
+
 def _dedup_docs(docs: list, seen: set[str]) -> list:
     """rewrite 루프 재실행 시 중복 도착 문서를 제거합니다.
 
@@ -271,7 +287,9 @@ class RAGSystem:
         config = await prepare_query_config_or_build(
             self.session_id, model_name, build_fn=self.build_pipeline
         )
-        file_hash = SessionManager.get("file_hash", session_id=self.session_id)
+        # O2: unpin exactly the hash prepare pinned (carried in config), not
+        # a session hash a concurrent upload may have replaced meanwhile.
+        file_hash = _pinned_file_hash(config)
         # The UI sets this flag before streaming. The API calls aquery directly,
         # so mark the turn here too. clear_session() uses the flag to defer a
         # reset until the in-flight answer stops writing into the session.
@@ -360,7 +378,9 @@ class RAGSystem:
         config = await prepare_query_config_or_build(
             self.session_id, model_name, build_fn=self.build_pipeline
         )
-        file_hash = SessionManager.get("file_hash", session_id=self.session_id)
+        # O2: same pinned-hash carrier as aquery — _safe_unpin releases
+        # exactly the hash prepare pinned for this stream.
+        file_hash = _pinned_file_hash(config)
         unpinned = False
 
         def _safe_unpin():
