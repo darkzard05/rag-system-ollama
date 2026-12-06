@@ -26,6 +26,9 @@ async def test_concurrent_tasks_get_isolated_buffers():
     """동시 asyncio 태스크는 각자 자신의 타이밍 버퍼를 읽어야 합니다."""
 
     async def worker_a():
+        # 부모 컨텍스트에 남은 dict를 공유하면 B의 리셋이 A로 샌다.
+        # 각 태스크는 자기 버퍼부터 시작해야 격리가 성립한다.
+        gb._stage_timing_var.set({})
         gb._reset_stage_timings()
         gb._add_stage_ms("preprocess_ms", 10.0)
         await asyncio.sleep(0)  # yield so B resets its own buffer
@@ -34,6 +37,7 @@ async def test_concurrent_tasks_get_isolated_buffers():
         return dict(gb._stage_timing_var.get({}))
 
     async def worker_b():
+        gb._stage_timing_var.set({})
         gb._reset_stage_timings()
         gb._add_stage_ms("preprocess_ms", 500.0)
         gb._add_stage_ms("grade_ms", 700.0)
