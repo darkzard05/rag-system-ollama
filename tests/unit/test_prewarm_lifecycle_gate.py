@@ -104,14 +104,12 @@ def _hydrate_prefers_submitted_hash(source: str) -> bool:
     body = _function_source(source, "_make_prewarm_done_callback")
     if body is None:
         return False
-    # Must stamp with the submission-time hash and refuse to hydrate when
-    # none was captured; reading the session hash at completion time can
-    # stamp the previous document's coordinates with the new document.
-    return (
-        "resolved_hash = file_hash" in body
-        and "resolved_hash is None" in body
-        and 'SessionManager.get("file_hash"' not in body
-    )
+    # Must stamp with the submission-time hash. A completion-time session
+    # read is allowed only as a guard under the None check: hydrate only
+    # when the session is still hashless, never stamp a newer document.
+    guard_at = body.find("resolved_hash is None")
+    read_at = body.find('SessionManager.get("file_hash"')
+    return "resolved_hash = file_hash" in body and guard_at >= 0 and read_at > guard_at
 
 
 def test_prewarm_registry_globals_are_single_owned() -> None:
@@ -140,7 +138,7 @@ def test_hydration_prefers_submission_time_file_hash() -> None:
     source = (_SRC_ROOT / _OWNER).read_text(encoding="utf-8")
     assert _hydrate_prefers_submitted_hash(source), (
         "_make_prewarm_done_callback must stamp annotations with the submission-time "
-        "file_hash and skip hydration when none was captured"
+        "file_hash and skip hydration when none was captured but the session gained one"
     )
 
 
