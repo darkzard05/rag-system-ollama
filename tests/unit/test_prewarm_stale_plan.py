@@ -114,15 +114,20 @@ def test_adopt_misses_when_final_citations_differ_from_active_plan():
     assert adopted == [{"page": 3, "origin_span": "Alpha evidence"}]
 
 
-def test_finalize_with_empty_citations_clears_annotations():
-    SessionManager.set(
-        "pdf_annotations",
-        {
-            "file_hash": "hash-stale",
-            "annotations": [{"page": 3, "origin_span": "Alpha evidence"}],
-        },
-        _SID,
-    )
+def test_finalize_does_not_stamp_plan_with_different_citations():
+    """Adopt must miss (not stamp) when the active plan's citations differ
+    from the persisted final citations, e.g. after a replace cleared them.
+    The miss path resubmits the final snapshot in the background instead of
+    stamping the previous grounded span as the final answer's evidence."""
+    alpha_rects = [{"page": 3, "origin_span": "Alpha evidence"}]
+    plan = rp._build_reference_plan(_DOCS, _CIT_A, "m-final")
+    future: Future[list[dict[str, Any]]] = Future()
+    future.set_result(alpha_rects)
+    with rp._registry_lock:
+        rp._ACTIVE_PLANS[(_SID, "m-final")] = plan
+        rp._PREWARM_FUTURES[plan.docs_signature] = future
+        rp._PREWARM_FILE_HASH[plan.docs_signature] = "hash-stale"
+
     SessionManager.add_message(
         "assistant",
         "answer without citations",
@@ -135,9 +140,8 @@ def test_finalize_with_empty_citations_clears_annotations():
     stream_mod._finalize_pdf_side_effects(_SID, "m-final")
 
     stored = SessionManager.get("pdf_annotations", None, _SID)
-    assert stored is not None
     annotations = stored.get("annotations") if isinstance(stored, dict) else stored
-    assert annotations == []
+    assert annotations != alpha_rects
 
 
 def test_finalize_still_adopts_when_citations_present():

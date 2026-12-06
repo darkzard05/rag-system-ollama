@@ -107,7 +107,7 @@ def test_async_prewarm_callback_triggers_rerun_when_matching():
         {"page": 2, "x": 5, "y": 5, "width": 10, "height": 10}
     ]
 
-    callback = _make_prewarm_done_callback(sid, "doc_sig_1")
+    callback = _make_prewarm_done_callback(sid, "doc_sig_1", "hash1")
 
     with patch("common.async_worker.request_session_rerun") as mock_request_rerun:
         callback(future)
@@ -118,7 +118,7 @@ def test_async_prewarm_callback_triggers_rerun_when_matching():
     future_other.result.return_value = [
         {"page": 5, "x": 5, "y": 5, "width": 10, "height": 10}
     ]
-    callback_other = _make_prewarm_done_callback(sid, "doc_sig_2")
+    callback_other = _make_prewarm_done_callback(sid, "doc_sig_2", "hash1")
 
     with patch("common.async_worker.request_session_rerun") as mock_request_rerun:
         callback_other(future_other)
@@ -130,7 +130,7 @@ def test_async_prewarm_callback_triggers_rerun_when_matching():
     future_gen.result.return_value = [
         {"page": 2, "x": 5, "y": 5, "width": 10, "height": 10}
     ]
-    callback_gen = _make_prewarm_done_callback(sid, "doc_sig_3")
+    callback_gen = _make_prewarm_done_callback(sid, "doc_sig_3", "hash1")
 
     with patch("common.async_worker.request_session_rerun") as mock_request_rerun:
         callback_gen(future_gen)
