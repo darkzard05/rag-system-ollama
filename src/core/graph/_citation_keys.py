@@ -140,11 +140,11 @@ class CitationsArrayKeyLocator:
     def __init__(self) -> None:
         self._search_from = 0
 
-    def find(self, blob: str) -> int | None:
+    def find(self, blob: str, *, allow_fallback: bool = True) -> int | None:
         latest, next_from, candidates, pending = _scan_for_key(
             blob, self._search_from, check_in_string=True
         )
-        if latest is None and not pending and len(candidates) == 1:
+        if allow_fallback and latest is None and not pending and len(candidates) == 1:
             # Bounded fallback: with no string-clean match, a sole
             # object-position candidate is the only plausible array key.
             # Two or more candidates stay unresolved rather than letting

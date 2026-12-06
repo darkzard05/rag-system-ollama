@@ -55,7 +55,11 @@ class PartialCitationScanner:
         self.dead = False
 
     def _find_citations_key(self, accumulated: str) -> int | None:
-        return self._key_locator.find(accumulated)
+        # Mid-stream the sole-candidate fallback must stay off: an echoed
+        # token inside the answer is the only candidate until the real root
+        # key streams in, and locking onto it harvests fake citations and
+        # ends the scan. Whole-buffer recovery keeps the fallback.
+        return self._key_locator.find(accumulated, allow_fallback=False)
 
     @property
     def emitted(self) -> int:

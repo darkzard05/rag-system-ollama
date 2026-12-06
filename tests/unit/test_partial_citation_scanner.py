@@ -124,3 +124,25 @@ def test_unescaped_quote_and_brace_in_answer_do_not_hide_citations() -> None:
             accumulated += blob[start : start + step]
             harvested.extend(obj["doc_id"] for _, obj in scanner.feed(accumulated))
         assert harvested == [1], f"step={step}"
+
+
+_ECHO_PART1S = (
+    '{"final_answer": "format is {"citations": [{"doc_id": "real-doc", "anchor": "fake-span"}]} end", ',
+    '{"final_answer": "see notes, "citations": [{"doc_id": "real-doc", "anchor": "fake-span"}] more", ',
+)
+_REAL_TAIL = '"citations": [{"doc_id": "real-doc", "anchor": "real-span"}]}'
+
+
+def test_incremental_echoed_citations_token_does_not_lock_scanner() -> None:
+    """An echoed token streamed before the real key must not lock the scanner.
+
+    The locator's sole-candidate fallback (for broken-JSON recovery) must
+    not apply mid-stream: at feed 1 the echoed token is the only candidate,
+    but the real root key arrives later and is the only authoritative one.
+    """
+    for part1 in _ECHO_PART1S:
+        scanner = PartialCitationScanner()
+        assert scanner.feed(part1) == []
+        out = scanner.feed(part1 + _REAL_TAIL)
+        assert [(index, obj["anchor"]) for index, obj in out] == [(0, "real-span")]
+        assert scanner.emitted == 1
