@@ -383,6 +383,25 @@ class RAGSystem:
         file_hash = _pinned_file_hash(config)
         unpinned = False
 
+        # aquery와 동일하게 이 스트림이 is_generating_answer를 소유한다.
+        # UI가 이미 세운 플래그면 소유하지 않고(reset 금지) 그대로 둔다.
+        owns_generation_flag = not SessionManager.get(
+            "is_generating_answer", False, session_id=self.session_id
+        )
+        if owns_generation_flag:
+            SessionManager.set("is_generating_answer", True, session_id=self.session_id)
+        # 소비자 finally가 닿지 못하는 경로(반복 시작 전 취소/버려짐)를 위해
+        # weakref.finalize 백스톱에서도 해제하되, 정상 종료 후의 늦은
+        # finalize는 이미 해제된 소유권을 다시 건드리지 않는다.
+        generation_active = [owns_generation_flag]
+
+        def _reset_generation_flag():
+            if generation_active[0]:
+                generation_active[0] = False
+                SessionManager.set(
+                    "is_generating_answer", False, session_id=self.session_id
+                )
+
         def _safe_unpin():
             nonlocal unpinned
             if not unpinned and file_hash:
@@ -395,8 +414,9 @@ class RAGSystem:
                 raise VectorStoreError(
                     details={"reason": "파이프라인이 준비되지 않았습니다."}
                 )
-        except Exception:
+        except BaseException:
             _safe_unpin()
+            _reset_generation_flag()
             raise
 
         async def _consumer():
@@ -575,11 +595,13 @@ class RAGSystem:
                         logger.debug("[RAG] 투기 생성 정리 실패: %s", e)
                     # 어떠한 예외/취소 상황에서도 unpin 확정 실행
                     _safe_unpin()
+                    _reset_generation_flag()
 
         gen = _consumer()
         import weakref
 
         weakref.finalize(gen, _safe_unpin)
+        weakref.finalize(gen, _reset_generation_flag)
         return gen
 
     def get_status(self) -> list[str]:

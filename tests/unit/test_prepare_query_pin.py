@@ -86,3 +86,54 @@ async def test_concurrent_prepare_builds_hash_once():
     finally:
         coordinator.reset()
         SessionManager.reset_all_state(sid)
+
+
+@pytest.mark.asyncio
+async def test_astream_marks_generating_so_clear_session_defers(monkeypatch):
+    """Mid-stream clear_session must not wipe state an in-flight stream owns."""
+    from core.rag_core import RAGSystem
+
+    sid = "test-astream-generation-flag"
+    SessionManager.reset_all_state(sid)
+    SessionManager.init_session(sid)
+    SessionManager.set("file_hash", "hashA", session_id=sid)
+    SessionManager.set("pdf_file_path", "dummy.pdf", session_id=sid)
+    SessionManager.set("last_uploaded_file_name", "dummy.pdf", session_id=sid)
+    SessionManager.set("is_generating_answer", False, session_id=sid)
+    SessionManager.set("status_logs", ["keep-me"], session_id=sid)
+
+    async def fake_prepare(session_id, model_name=None, build_fn=None):
+        return {"configurable": {"session_id": session_id}}
+
+    monkeypatch.setattr("core.rag_core.prepare_query_config_or_build", fake_prepare)
+
+    class FakeEngine:
+        async def astream_events(self, *args, **kwargs):
+            yield {
+                "event": "on_custom_event",
+                "name": "status",
+                "data": {"msg": "started"},
+                "metadata": {"langgraph_node": "generate"},
+            }
+            await asyncio.sleep(10)
+
+    async def fake_get_engine(self):
+        return FakeEngine()
+
+    monkeypatch.setattr(RAGSystem, "_get_rag_engine", fake_get_engine)
+
+    rag = RAGSystem(session_id=sid)
+    try:
+        stream = await rag.astream("hello")
+        first = await asyncio.wait_for(stream.__anext__(), timeout=5)
+        assert first[1].get("msg") == "started"
+        assert SessionManager.get("is_generating_answer", False, session_id=sid) is True
+
+        rag.clear_session()
+        assert "keep-me" in (SessionManager.get("status_logs", session_id=sid) or [])
+        assert SessionManager.get("file_hash", session_id=sid) == "hashA"
+    finally:
+        stream = locals().get("stream")
+        if stream is not None:
+            await stream.aclose()
+        SessionManager.reset_all_state(sid)
