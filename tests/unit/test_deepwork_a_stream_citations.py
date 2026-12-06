@@ -97,7 +97,8 @@ def test_filter_drops_unknown_and_maps_index() -> None:
 def test_filter_passthrough_without_docs() -> None:
     items = [_cit(999), _cit("ghost")]
     assert gen._filter_stream_cite_items(items, None) == items
-    assert gen._filter_stream_cite_items(items, []) == items
+    # docs=[] means no valid documents exist, so every item drops.
+    assert gen._filter_stream_cite_items(items, []) == []
 
 
 @pytest.mark.asyncio
@@ -182,6 +183,51 @@ async def test_generate_pass_passthrough_without_docs_pins_legacy() -> None:
     adds = [d for n, d in events if n == "citations_add"]
     assert adds
     assert [o["doc_id"] for d in adds for o in d["items"]] == ["d1"]
+
+
+@pytest.mark.asyncio
+async def test_tail_flush_preserves_index_after_dropped_citation() -> None:
+    """Tail flush must keep raw array indices, like the mid-stream path."""
+    docs = [_doc("d1"), _doc("d2")]
+    prefix = '{"final_answer":"ok","citations":['
+    tail = '{"doc_id":9},{"doc_id":1}]}'
+    llm = _make_llm([prefix, tail])
+    _, events = await _patched_pass(
+        llm=llm,
+        sys_msg=MagicMock(),
+        human_msg=MagicMock(),
+        prompt_version="v1",
+        config={},
+        writer=object(),
+        attempt=1,
+        docs=docs,
+    )
+    placements = []
+    for name, data in events:
+        if name == "citations_add":
+            for offset, item in enumerate(data["items"]):
+                placements.append((data["base_index"] + offset, item["doc_id"]))
+    assert placements == [(1, "d2")]
+
+
+@pytest.mark.asyncio
+async def test_generate_pass_with_empty_docs_drops_ghost_citations() -> None:
+    """docs=[] means no valid documents exist; nothing may stream."""
+    payload = '{"final_answer":"ok","citations":[{"doc_id":"ghost","anchor":"x"}]}'
+    llm = _make_llm([payload])
+    _, events = await _patched_pass(
+        llm=llm,
+        sys_msg=MagicMock(),
+        human_msg=MagicMock(),
+        prompt_version="v1",
+        config={},
+        writer=object(),
+        attempt=1,
+        docs=[],
+    )
+    assert [d for n, d in events if n == "citations_add"] == []
+    finals = [d for n, d in events if n == "citations"]
+    assert finals[-1]["citations"] == []
 
 
 @pytest.mark.asyncio

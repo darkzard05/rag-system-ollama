@@ -331,10 +331,13 @@ def _filter_stream_cite_items(
     """스트리밍 인용 페이로드용 fail-closed 필터 (`_normalize_citations` 재사용).
 
     `docs`가 주어지면 멤버십 검증·int→stable 매핑을 적용하고 미검증을
-    드롭한다. `docs`가 없으면(레거시 직접 호출·호환 경로) 원본을 그대로
-    반환한다 — 최종 `generate()` 정규화가 authoritative 경계로 남는다.
+    드롭한다. `docs=[]`는 유효 문서가 없다는 명시적 신호이므로 전부 드롭한다.
+    `docs is None`이면(레거시 직접 호출·호환 경로) 원본을 그대로 반환한다 —
+    최종 `generate()` 정규화가 authoritative 경계로 남는다.
     """
-    if not items or not docs:
+    if not items:
+        return []
+    if docs is None:
         return list(items)
     kept = _normalize_citations(list(items), docs)
     dropped = len(items) - len(kept)
@@ -385,16 +388,19 @@ def _enrich_citations(
     토큰 단위로 재출력하며 발생하던 수백 토큰의 꼬리 생성 지연을 제거한다.
 
     다운스트림(UI/API)은 기존과 동일한 5필드 dict 를 받아 동작 동치성이
-    보존된다. ``docs`` 가 비어 있으면 하이드레이션 소스가 없으므로 입력을
-    dict 로 정규화해 그대로 반환한다 (레거시 직접 호출 호환).
+    보존된다. ``docs is None`` 이면 하이드레이션 소스가 없으므로 입력을
+    dict 로 정규화해 그대로 반환한다 (레거시 직접 호출 호환). ``docs==[]``
+    이면 유효 문서가 없어 드롭한다.
     """
     if not raw_citations:
         return []
-    if not docs:
+    if docs is None:
         return [
             dict(cit) if isinstance(cit, dict) else cit.model_dump()
             for cit in raw_citations
         ]
+    if not docs:
+        return []
     doc_lookup = {_doc_stable_id(d): d for d in docs}
     enriched: list[dict[str, Any]] = []
     for cit in raw_citations:
@@ -928,7 +934,8 @@ async def _generate_pass(
     """단일 생성 패스: JSON 모드 스트리밍 + 구조화 파싱. 재시도 루프에서 호출된다.
 
     `docs`가 주어지면 스트리밍 인용(`citations_add`·`citations` 이벤트)을
-    디스패치 전에 멤버십 검증한다. 없으면 레거시 passthrough —
+    디스패치 전에 멤버십 검증한다. `docs=[]`는 유효 문서가 없음을 뜻하므로
+    전부 드롭한다. `docs is None`이면 레거시 passthrough —
     최종 `generate()` 정규화가 authoritative 경계로 남는다.
     """
     full_response = ""
@@ -979,6 +986,38 @@ async def _generate_pass(
             pending_thought = ""
             pending_chunks = 0
             first_content_flushed = False
+
+            async def _flush_stream_cites(
+                new_cites: list[tuple[int, Any]],
+            ) -> None:
+                """Per-item filter, then dispatch contiguous runs only.
+
+                필터로 빠진 항목이 있어도 남은 항목은 원래 인용 번호를
+                유지해야 한다. base_index는 이벤트당 하나이므로 연속
+                번호끼리 묶어 여러 이벤트로 보낸다. 중간·꼬리 플러시가
+                모두 이 경로를 공유한다.
+                """
+                runs: list[list[tuple[int, Any]]] = []
+                for index, obj in new_cites:
+                    kept = _filter_stream_cite_items([obj], docs)
+                    if not kept:
+                        continue
+                    normalized = kept[0]
+                    if runs and index == runs[-1][-1][0] + 1:
+                        runs[-1].append((index, normalized))
+                    else:
+                        runs.append([(index, normalized)])
+                for run in runs:
+                    await _dispatch_citation_add(
+                        [obj for _, obj in run],
+                        base_index=run[0][0],
+                        arr_len=citation_scanner.emitted,
+                        attempt=attempt,
+                        docs=docs,
+                        writer=writer,
+                        config=config,
+                    )
+
             async for chunk in json_llm.astream([sys_msg, human_msg], config=config):
                 if _convert_chunk is not _NO_CONVERTER:
                     content_chunk, thought_chunk = _convert_chunk(chunk)
@@ -1024,31 +1063,9 @@ async def _generate_pass(
                         if content_chunk and not first_content_flushed:
                             first_content_flushed = True
                         if pending_content:
-                            new_cites = citation_scanner.feed(full_response)
-                            if new_cites:
-                                # 필터로 빠진 항목이 있어도 남은 항목은 원래 인용
-                                # 번호를 유지해야 한다. base_index는 이벤트당
-                                # 하나이므로 연속 번호끼리 묶어 여러 이벤트로 보낸다.
-                                runs: list[list[tuple[int, Any]]] = []
-                                for index, obj in new_cites:
-                                    kept = _filter_stream_cite_items([obj], docs)
-                                    if not kept:
-                                        continue
-                                    normalized = kept[0]
-                                    if runs and index == runs[-1][-1][0] + 1:
-                                        runs[-1].append((index, normalized))
-                                    else:
-                                        runs.append([(index, normalized)])
-                                for run in runs:
-                                    await _dispatch_citation_add(
-                                        [obj for _, obj in run],
-                                        base_index=run[0][0],
-                                        arr_len=citation_scanner.emitted,
-                                        attempt=attempt,
-                                        docs=docs,
-                                        writer=writer,
-                                        config=config,
-                                    )
+                            await _flush_stream_cites(
+                                citation_scanner.feed(full_response)
+                            )
                         await _dispatch_event(
                             "response_chunk",
                             {
@@ -1072,19 +1089,7 @@ async def _generate_pass(
             # feed되지 않은 꼬리 citation이 있을 수 있어 최종 스캔도 수행한다.
             if writer is not None and (pending_content or pending_thought):
                 if pending_content:
-                    tail_cites = citation_scanner.feed(full_response)
-                    if tail_cites:
-                        await _dispatch_citation_add(
-                            _filter_stream_cite_items(
-                                [obj for _, obj in tail_cites], docs
-                            ),
-                            base_index=tail_cites[0][0],
-                            arr_len=citation_scanner.emitted,
-                            attempt=attempt,
-                            docs=docs,
-                            writer=writer,
-                            config=config,
-                        )
+                    await _flush_stream_cites(citation_scanner.feed(full_response))
                 await _dispatch_event(
                     "response_chunk",
                     {
@@ -1096,17 +1101,7 @@ async def _generate_pass(
                     config=config,
                 )
             elif writer is not None and full_response:
-                tail_cites = citation_scanner.feed(full_response)
-                if tail_cites:
-                    await _dispatch_citation_add(
-                        _filter_stream_cite_items([obj for _, obj in tail_cites], docs),
-                        base_index=tail_cites[0][0],
-                        arr_len=citation_scanner.emitted,
-                        attempt=attempt,
-                        docs=docs,
-                        writer=writer,
-                        config=config,
-                    )
+                await _flush_stream_cites(citation_scanner.feed(full_response))
 
     generate_ms = (t_stream_end := time.perf_counter()) - pass_start
     generate_ms *= 1000
@@ -1227,9 +1222,7 @@ async def _generate_pass(
             _fallback_conf = 0.5
         parsed_answer = AnswerStructure(
             final_answer=_fallback_answer,
-            citations=_filter_stream_cite_items(recovered.get("citations", []), docs)
-            if docs
-            else recovered.get("citations", []),
+            citations=_filter_stream_cite_items(recovered.get("citations", []), docs),
             confidence=_fallback_conf,
         )
         # 파싱 실패 시에도 확정 citations 이벤트를 반드시 보내 UI의 스트리밍
@@ -1263,11 +1256,11 @@ async def _generate_pass(
         # P3: 인라인 [doc:...] 폴백과 별도로 citations[] 자체를 스트림에 태워
         # 안정적 doc_id 기반 렌더링을 가능케 한다. 디스패치 전에 검증해
         # 미검증 인용이 스트리밍으로 새지 않게 한다 (authoritative).
+        if docs is not None:
+            parsed_answer.citations = _normalize_citations(
+                list(parsed_answer.citations), docs
+            )
         if writer is not None:
-            if docs:
-                parsed_answer.citations = _normalize_citations(
-                    list(parsed_answer.citations), docs
-                )
             await _dispatch_event(
                 "citations",
                 {"citations": _enrich_citations(parsed_answer.citations, docs)},
