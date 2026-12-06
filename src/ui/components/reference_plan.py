@@ -183,6 +183,16 @@ def _citations_signature(citations: list[dict[str, Any]]) -> str:
     return fast_hash(json.dumps(sorted(parts), sort_keys=True))
 
 
+def _expected_plan_hash(docs_signature: str, citations: list[dict[str, Any]]) -> str:
+    """플랜 해시 재계산: 문서와 인용 서명이 모두 같을 때만 기존 플랜과 일치한다."""
+    return fast_hash(
+        json.dumps(
+            {"docs": docs_signature, "cits": _citations_signature(citations)},
+            sort_keys=True,
+        )
+    )
+
+
 def _build_reference_plan(
     documents: list[Any],
     citations: list[dict[str, Any]],
@@ -223,10 +233,7 @@ def _build_reference_plan(
     }
 
     docs_sig = _docs_signature(docs)
-    cits_sig = _citations_signature(cits)
-    plan_hash = fast_hash(
-        json.dumps({"docs": docs_sig, "cits": cits_sig}, sort_keys=True)
-    )
+    plan_hash = _expected_plan_hash(docs_sig, cits)
     return ReferencePlan(
         plan_hash=plan_hash,
         docs_signature=docs_sig,
@@ -314,8 +321,16 @@ def note_stream_references(
         with _registry_lock:
             existing_plan = _ACTIVE_PLANS.get((sid, msg_id))
 
-        # 인용구 변경이 없는 동일 호출이면 기존 플랜 즉시 반환
-        if existing_plan is not None and not citations and len(existing_plan.pages) > 0:
+        # 인용구 변경이 없는 동일 호출이면 기존 플랜 즉시 반환. 단, 문서가
+        # 교체됐거나 인용이 비워진 최종 확정에서는 낡은 플랜을 재사용하면
+        # 안 되므로 플랜 해시(문서+인용 서명)가 일치할 때만 바이패스한다.
+        if (
+            existing_plan is not None
+            and not citations
+            and len(existing_plan.pages) > 0
+            and existing_plan.plan_hash
+            == _expected_plan_hash(_docs_signature(documents), citations)
+        ):
             return existing_plan
 
         plan = _build_reference_plan(documents, citations, msg_id)
@@ -548,9 +563,9 @@ def adopt_prewarmed_annotations(
 ) -> list[dict[str, Any]] | None:
     """최종 확정 시점의 hit/miss 판정 (렌더 스레드 논블로킹).
 
-    문서 집합 서명(``docs_signature``) 기준으로 판정한다: 문서가 같으면
-    증분 인용 도착으로 플랜이 바뀌어도 적중한다. 단, 추출 스냅샷에는 인용의
-    ``text_span`` 이 들어가므로 인용 변경은 새 prewarm 제출을 유발한다.
+    문서와 인용 서명을 모두 묶은 플랜 해시로 판정한다: 증분 인용이 도착해
+    플랜이 바뀌면 miss이고, finalize의 note 재제출이 최종 스냅샷을 다시
+    제출한다. 인용이 비워진 최종 확정에서 낡은 스팬 플랜을 채택하면 안 된다.
     prewarm future 가 확보되면 그 결과를 반환(hit)하고,
     불일치(miss)/미완료이면 ``None`` 을 반환 — 호출자는 동기 폴백 대신
     백그라운드 완료를 기다린다.
@@ -564,13 +579,14 @@ def adopt_prewarmed_annotations(
     """
     _ = wait_s  # 하위 호환 시그니처: 렌더 스레드 대기에 사용하지 않음
     _t_join = time.perf_counter()
-    # Only the documents signature decides adoption. Building the full plan here
-    # reorders and hashes every citation on the render thread for a value the
-    # active plan already carries.
     expected_docs_signature = _docs_signature(documents)
+    expected_plan_hash = _expected_plan_hash(expected_docs_signature, citations)
     with _registry_lock:
         active = _ACTIVE_PLANS.get((sid, msg_id))
         if active is None or active.docs_signature != expected_docs_signature:
+            _ACTIVE_PLANS.pop((sid, msg_id), None)
+            return None
+        if active.plan_hash != expected_plan_hash:
             _ACTIVE_PLANS.pop((sid, msg_id), None)
             return None
         future = _PREWARM_FUTURES.get(active.docs_signature)

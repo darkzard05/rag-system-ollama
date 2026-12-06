@@ -34,7 +34,7 @@ def test_adopted_annotations_are_not_stamped_with_the_current_hash() -> None:
         citations=[{"doc_id": "d1", "page": 1}],
     )
 
-    plan = rp._build_reference_plan(docs, [], _MSG)
+    plan = rp._build_reference_plan(docs, [{"doc_id": "d1", "page": 1}], _MSG)
     future: Future[list[dict[str, Any]]] = Future()
     future.set_result(_RECTS)
     with rp._registry_lock:

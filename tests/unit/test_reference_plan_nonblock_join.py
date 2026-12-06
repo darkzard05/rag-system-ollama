@@ -32,6 +32,7 @@ def _cleanup(
     with rp_mod._registry_lock:
         rp_mod._ACTIVE_PLANS.pop((sid, msg_id), None)
         rp_mod._PREWARM_FUTURES.pop(sig, None)
+        rp_mod._PREWARM_FILE_HASH.pop(sig, None)
     if not fut.done():
         fut.cancel()
     SessionManager.delete("pdf_annotations", sid)
@@ -76,6 +77,9 @@ def test_pending_callback_hydrates_session_on_completion() -> None:
     rects = [{"page": 1, "x": 1.0, "y": 2.0}]
     with rp_mod._registry_lock:
         rp_mod._PREWARM_FUTURES[plan.docs_signature] = fut
+        # Real submission captures the file hash; the callback must use it
+        # verbatim instead of reading session state at completion time.
+        rp_mod._PREWARM_FILE_HASH[plan.docs_signature] = "hash-cb"
     try:
         got = rp_mod.adopt_prewarmed_annotations(sid, msg_id, docs, cits)
         assert got is None

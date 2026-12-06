@@ -210,6 +210,19 @@ def _finalize_pdf_side_effects(sid: str, msg_id: str) -> None:
     if has_error or not documents:
         return
 
+    # 최종 인용이 없으면 근거 하이라이트도 없다. 이전 턴이나 증분 단계의
+    # 낡은 스팬이 확정본으로 남지 않도록 비우고, 문서 스냅샷 재제출도 막는다.
+    if not citations:
+        SessionManager.set(
+            "pdf_annotations",
+            {
+                "file_hash": SessionManager.get("file_hash", None, sid),
+                "annotations": [],
+            },
+            sid,
+        )
+        return
+
     try:
         _t0 = time.perf_counter()
         # 문서 기준 prewarm 적중 시 재사용한다. 증분 인용 도착으로 citations
