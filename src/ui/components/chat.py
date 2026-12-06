@@ -169,8 +169,14 @@ def render_message(
             st.markdown(display_text, unsafe_allow_html=(role == "assistant"))
 
         # 중단 사실은 본문 바로 뒤에 알린다 (점프 버튼 목록 아래로 밀지 않는다).
+        # 빈 본문 턴에 부분 답변이 보존됐다고 말하지 말고, 오류 턴과 같은
+        # 재시도 버튼으로 데드엔드를 풀어준다.
         if role == "assistant" and cancelled and msg_type == "general":
-            st.caption(t("caption_stopped_partial"))
+            if content or processed_content:
+                st.caption(t("caption_stopped_partial"))
+            else:
+                st.caption(t("status_stopped"))
+            _render_error_retry(msg_id, None)
 
         # 문서별 한 줄 요약 참조 목록 (기존 [1][2] 배지 + 지표 캡션 대체).
         if role == "assistant" and (documents or citations):
