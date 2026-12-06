@@ -770,6 +770,8 @@ async def prepare_query_config_or_build(
         # coordinator.retrievers[file_hash] itself; return that registered
         # tuple so get_or_build stores the tuple, not build_pipeline's
         # message string (the [T18-회귀수정] hazard).
+        if build_fn is None:
+            raise VectorStoreError(details={"reason": "빌드 함수 없음"})
         await build_fn(
             file_path=pdf_file_path,
             file_name=SessionManager.get(
