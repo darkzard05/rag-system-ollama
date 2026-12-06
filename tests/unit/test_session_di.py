@@ -1,11 +1,13 @@
-from src.core.rag_core import RAGSystem
-from src.core.session import SessionManager
+from core.rag_core import RAGSystem
+from core.session import SessionManager
 
 
 def test_rag_system_di():
     """Verify that RAGSystem correctly interacts with the SessionManager."""
     sid = "test_rag_session"
     rag_system = RAGSystem(session_id=sid)
+    SessionManager.set("rag_engine", object(), session_id=sid)
+    assert SessionManager.get("rag_engine", session_id=sid) is not None
 
     # Verify that clear_session uses the session_id
     rag_system.clear_session()
@@ -22,6 +24,8 @@ def test_rag_system_session_id_consistency():
     # Set data in a DIFFERENT session
     other_sid = "other_session"
     SessionManager.set("key", "value", session_id=other_sid)
+    SessionManager.set("key", "mine", session_id=sid)
+    assert SessionManager.get("key", session_id=sid) == "mine"
 
     # Clear the RAGSystem's session
     rag_system.clear_session()
