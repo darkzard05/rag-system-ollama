@@ -75,6 +75,9 @@ def _warmup_faiss_import() -> None:
 _preload_lock: asyncio.Lock | None = None
 _preload_loop: asyncio.AbstractEventLoop | None = None
 _preload_scheduled: bool = False
+# 사용자 작업 중 프리로드 단계 진입 시 idle 대기 간격/전체 데드라인(초).
+_PRELOAD_IDLE_POLL_S = 0.5
+_PRELOAD_IDLE_WAIT_DEADLINE_S = 120.0
 
 
 async def _warmup_flashranker(ranker: Any) -> None:
@@ -104,15 +107,39 @@ async def _preload_model() -> None:
                 "is_generating_answer", "is_building_rag"
             )
 
-        def _yield_to_user(stage: str) -> bool:
+        async def _wait_until_idle(stage: str) -> bool:
+            """사용자 작업이 끝날 때까지 유계 대기 후 해당 단계부터 재개한다.
+
+            대기 중에는 어떤 락/컨텍스트매니저도 잡지 않으며 전체 데드라인을
+            초과해 연장되지 않는다. 테스트 환경에서는 즉시 포기한다(기존
+            yield 동작 유지). 데드라인 만료 시 False를 반환한다.
+            """
             if not _user_busy():
-                return False
+                return True
             logger.info(
-                "[RAG] [PRELOAD] 사용자 작업 우선 — %s 단계 전 프리로드 중단", stage
+                "[RAG] [PRELOAD] 사용자 작업 우선 — %s 단계 전 프리로드 대기", stage
             )
+            if is_test_env():
+                return False
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + _PRELOAD_IDLE_WAIT_DEADLINE_S
+            while _user_busy():
+                if loop.time() >= deadline:
+                    logger.info(
+                        "[RAG] [PRELOAD] %s 단계 대기 데드라인 만료 — 프리로드 포기",
+                        stage,
+                    )
+                    return False
+                await asyncio.sleep(_PRELOAD_IDLE_POLL_S)
             return True
 
-        if _yield_to_user("임베딩"):
+        def _abandon_preload() -> None:
+            """데드라인 만료로 포기할 때 다음 스케줄링에서 재시도하게 한다."""
+            global _preload_scheduled
+            _preload_scheduled = False
+
+        if not await _wait_until_idle("임베딩"):
+            _abandon_preload()
             return
 
         # 1) 임베더 워밍 — 첫 쿼리 시 임베딩 모델 콜드 스타트(~10s) 방지.
@@ -123,7 +150,8 @@ async def _preload_model() -> None:
             await asyncio.to_thread(embedder.embed_query, "warmup")
         logger.info("[RAG] [PRELOAD] 임베딩 워밍 완료")
 
-        if _yield_to_user("FlashRank"):
+        if not await _wait_until_idle("FlashRank"):
+            _abandon_preload()
             return
 
         # 2) FlashRank 워밍 — 첫 쿼리 시 리랭커 lazy 로드(~10s) 방지.
@@ -142,7 +170,8 @@ async def _preload_model() -> None:
                 exc_info=True,
             )
 
-        if _yield_to_user("LLM"):
+        if not await _wait_until_idle("LLM"):
+            _abandon_preload()
             return
 
         # 3) LLM 프리로드 — 클라이언트 생성만으로는 Ollama 콜드 모델 로드가 첫 쿼리
