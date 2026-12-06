@@ -558,6 +558,28 @@ def test_reset_conversation_clears_messages():
     assert messages == []
 
 
+def test_reset_conversation_clears_streaming_transients_but_keeps_document_state():
+    SessionManager.init_session()
+    sid = SessionManager.get_session_id()
+
+    SessionManager.add_message("msg1", "user")
+    SessionManager.set("active_stream_msg_id", "m-old", session_id=sid)
+    SessionManager.set("generation_cancel", True, session_id=sid)
+    SessionManager.set("streaming_buffer", "partial-", session_id=sid)
+    SessionManager.set("rebuild_error", "boom", session_id=sid)
+    SessionManager.set("pdf_processed", True, session_id=sid)
+
+    SessionManager.reset_conversation()
+
+    assert SessionManager.get("messages", session_id=sid) == []
+    assert SessionManager.get("active_stream_msg_id", "", sid) == ""
+    assert SessionManager.get("generation_cancel", False, sid) is False
+    assert SessionManager.get("streaming_buffer", "", sid) == ""
+    # Document/build state belongs to the kept document, not the conversation.
+    assert SessionManager.get("rebuild_error", session_id=sid) == "boom"
+    assert SessionManager.get("pdf_processed", session_id=sid) is True
+
+
 def test_delete_session_does_not_delete_shared_pdf_file(tmp_path: Path):
     SessionManager.reset()
     shared_pdf = tmp_path / "shared_doc.pdf"

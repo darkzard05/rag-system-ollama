@@ -808,12 +808,14 @@ class SessionManager:
 
     @classmethod
     def reset_conversation(cls, session_id: str | None = None):
-        """대화 상태(메시지 + chat_history 키)만 초기화합니다.
+        """대화 상태(메시지 + chat_history 키 + 스트리밍 과도 상태)만 초기화합니다.
 
         문서/파이프라인/캐시 상태는 유지하며 채팅 타임라인만 비웁니다.
         RAG 그래프의 chat_history는 SessionManager의 messages에서 파생되므로
         (rag_core._get_recent_history) messages를 비우는 것으로 충분하며,
-        만약 별도 chat_history 키가 남아 있으면 함께 제거합니다.
+        만약 별도 chat_history 키가 남아 있으면 함께 제거합니다. 스트리밍
+        과도 키(active_stream_msg_id/generation_cancel/streaming_buffer)는
+        대화 상태이므로 함께 닫지만, 빌드 오류 같은 문서 상태는 유지합니다.
         """
         sid = session_id or cls.get_session_id()
         with cls._session_lock_ctx(sid):
@@ -823,7 +825,19 @@ class SessionManager:
                 del state["chat_history"]
                 state.setdefault("_deleted_keys", set()).add("chat_history")
             state["pdf_annotations"] = []
-            cls._mark_dirty_locked(state, {"messages", "pdf_annotations"})
+            state["active_stream_msg_id"] = ""
+            state["generation_cancel"] = False
+            state["streaming_buffer"] = ""
+            cls._mark_dirty_locked(
+                state,
+                {
+                    "messages",
+                    "pdf_annotations",
+                    "active_stream_msg_id",
+                    "generation_cancel",
+                    "streaming_buffer",
+                },
+            )
 
     @classmethod
     def reset_for_new_file(cls, session_id: str | None = None):
