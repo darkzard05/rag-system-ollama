@@ -36,6 +36,8 @@ class PartialCitationScanner:
         self._array_start: int | None = None
         self._obj_start = 0
         self._depth = 0
+        self._array_depth = 0
+        self._skip_object = False
         self._string_return = _IN_OBJECT
         self._unicode_remaining = 0
         # ``_SEEK_KEY`` walks the stream as JSON, not as raw text. A
@@ -118,6 +120,7 @@ class PartialCitationScanner:
             elif self._state == _SEEK_ARRAY:
                 if ch == "[":
                     self._array_start = self._cursor
+                    self._array_depth = 1
                     self._cursor += 1
                     self._state = _IN_ARRAY
                 elif ch in " \t\r\n:":
@@ -129,12 +132,29 @@ class PartialCitationScanner:
             elif self._state == _IN_ARRAY:
                 if ch in " \t\r\n,":
                     self._cursor += 1
-                elif ch == "]":
-                    self._state = _DONE
+                elif ch == '"':
+                    # A string element is skipped as a whole: brackets and
+                    # braces inside it must not end the array or start an
+                    # object. Quotes/escapes reuse the _IN_STRING states.
+                    self._string_return = _IN_ARRAY
+                    self._state = _IN_STRING
                     self._cursor += 1
+                elif ch == "[":
+                    self._array_depth += 1
+                    self._cursor += 1
+                elif ch == "]":
+                    self._cursor += 1
+                    if self._array_depth <= 1:
+                        self._state = _DONE
+                    else:
+                        self._array_depth -= 1
                 elif ch == "{":
                     self._obj_start = self._cursor
                     self._depth = 1
+                    # Only a "{" at array depth 1 (outside strings) opens a
+                    # citation object; deeper objects belong to a nested
+                    # array element and are skipped without emitting.
+                    self._skip_object = self._array_depth > 1
                     self._cursor += 1
                     self._state = _IN_OBJECT
                 else:
@@ -151,14 +171,17 @@ class PartialCitationScanner:
                     self._depth -= 1
                     self._cursor += 1
                     if self._depth == 0:
-                        candidate = accumulated[self._obj_start : self._cursor]
-                        try:
-                            obj = json.loads(candidate)
-                        except (json.JSONDecodeError, ValueError):
-                            obj = None
-                        if isinstance(obj, dict):
-                            out.append((self._emitted, obj))
-                            self._emitted += 1
+                        if self._skip_object:
+                            self._skip_object = False
+                        else:
+                            candidate = accumulated[self._obj_start : self._cursor]
+                            try:
+                                obj = json.loads(candidate)
+                            except (json.JSONDecodeError, ValueError):
+                                obj = None
+                            if isinstance(obj, dict):
+                                out.append((self._emitted, obj))
+                                self._emitted += 1
                         self._state = _IN_ARRAY
                 else:
                     self._cursor += 1

@@ -563,6 +563,59 @@ def _find_json_array_end(blob: str, start: int) -> int:
     return -1
 
 
+def _find_unclosed_array_bound(blob: str, array_open: int) -> int:
+    """Bound for harvesting an array that is never closed.
+
+    Returns the first position that cannot be a citations-array element:
+    a string at array-element level (bracket depth 1, brace depth 0)
+    followed by ``:`` is a trailing field key, not an element; a ``}`` at
+    brace depth 0 closes the containing object; a ``]`` returning bracket
+    depth to 0 closes the array. Returns ``len(blob)`` when the stream
+    simply truncates inside the array, so complete objects before the
+    truncation are still harvested.
+    """
+    bracket_depth = 1
+    brace_depth = 0
+    in_string = False
+    escaped = False
+    token_start = -1
+    i = array_open + 1
+    while i < len(blob):
+        ch = blob[i]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+                if bracket_depth == 1 and brace_depth == 0:
+                    j = i + 1
+                    while j < len(blob) and blob[j] in " \t\r\n":
+                        j += 1
+                    if j < len(blob) and blob[j] == ":":
+                        return token_start
+            i += 1
+            continue
+        if ch == '"':
+            token_start = i
+            in_string = True
+        elif ch == "[":
+            bracket_depth += 1
+        elif ch == "]":
+            bracket_depth -= 1
+            if bracket_depth == 0:
+                return i
+        elif ch == "{":
+            brace_depth += 1
+        elif ch == "}":
+            if brace_depth == 0:
+                return i
+            brace_depth -= 1
+        i += 1
+    return len(blob)
+
+
 def _is_object_key(blob: str, key_start: int) -> bool:
     """``key_start`` 의 따옴표가 객체 항목 키인지 확인한다.
 
@@ -590,9 +643,17 @@ def _recover_citations(blob: str) -> list[dict[str, Any]]:
     # Only harvest objects inside the real citations array; a `"doc_id"` in a
     # trailing field or trailing garbage after the array must not be recovered.
     array_open = blob.find("[", search_from)
-    scan_end = _find_json_array_end(blob, array_open + 1) if array_open != -1 else -1
+    if array_open == -1:
+        scan_end = len(blob)
+    else:
+        scan_end = _find_json_array_end(blob, array_open + 1)
+        if scan_end == -1:
+            # Unclosed array: harvest only up to the first trailing field
+            # (or container close); treating -1 as unbounded would also
+            # recover objects from fields after the array.
+            scan_end = _find_unclosed_array_bound(blob, array_open)
     obj_start = blob.find('"doc_id"', search_from)
-    while obj_start != -1 and (scan_end == -1 or obj_start < scan_end):
+    while obj_start != -1 and obj_start < scan_end:
         if not _is_object_key(blob, obj_start):
             obj_start = blob.find('"doc_id"', obj_start + len('"doc_id"'))
             continue
