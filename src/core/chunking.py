@@ -519,6 +519,12 @@ async def split_documents(
     if not docs:
         return [], None
 
+    # B4: whitespace-only pages (blank scans) must never become chunks or
+    # vectors. Filter at entry so no embedder call ever receives them.
+    docs = [d for d in docs if (d.page_content or "").strip()]
+    if not docs:
+        return [], None
+
     is_already_chunked = docs[0].metadata.get("is_already_chunked", False)
     split_docs: list[Document] = []
     vectors: list[np.ndarray] | None = None
@@ -526,11 +532,41 @@ async def split_documents(
     async def _finalize() -> tuple[list[Document], list[np.ndarray] | None]:
         """토큰 상한 강제 + 메타데이터 후처리를 한 곳에서 수행한다."""
         nonlocal split_docs, vectors
+        # B4 (output invariant): drop whitespace-only chunks from any
+        # producer, keeping doc/vector pairs aligned, before enforcement.
+        if vectors is not None and len(vectors) == len(split_docs):
+            kept = [
+                (d, v)
+                for d, v in zip(split_docs, vectors, strict=True)
+                if (d.page_content or "").strip()
+            ]
+            split_docs = [d for d, _v in kept]
+            vectors = [v for _d, v in kept]
+        else:
+            split_docs = [d for d in split_docs if (d.page_content or "").strip()]
         split_docs, vectors = await _enforce_embedding_token_limit(
             split_docs, vectors, embedder
         )
         _postprocess_metadata(split_docs)
         return split_docs, vectors
+
+    async def _enforce_by_parent(
+        parent_docs: list[Document],
+    ) -> tuple[dict[int, list[Document]], list[Document]]:
+        """B5: split-only actual-token enforcement per parent doc.
+
+        Returns parts bucketed by parent id plus the flat part list, so
+        overflow merges can stay positional per parent even when one normal
+        (rough-under) doc expands into several enforced parts. Only
+        enforced parts are ever embedded by callers.
+        """
+        by_parent: dict[int, list[Document]] = {}
+        flat: list[Document] = []
+        for pd in parent_docs:
+            parts, _ = await _enforce_embedding_token_limit([pd], None, embedder)
+            by_parent[id(pd)] = parts
+            flat.extend(parts)
+        return by_parent, flat
 
     # [최적화] 페이지 단위로 이미 분할되었더라도 토큰 상한을 넘으면 재분할한다.
     # 문자 수 기준은 한국어에서 실제 토큰을 과소평가하므로 사용하지 않는다.
@@ -544,6 +580,10 @@ async def split_documents(
             f"기존 분할 구조 활용 ({len(docs)}개 섹션)", session_id=session_id
         )
         split_docs = docs
+        # B5: rough estimates undercount punctuation-dense text, so enforce
+        # the actual token limit (split-only pass: vectors stay None) BEFORE
+        # the first embedding. Only enforced chunks reach the embedder.
+        split_docs, _ = await _enforce_embedding_token_limit(split_docs, None, embedder)
         if embedder and vectors is None:
             SessionManager.add_status_log("지식 벡터화 중...", session_id=session_id)
             vectors = await _embed_documents_chunks(split_docs, embedder)
@@ -637,14 +677,40 @@ async def split_documents(
                                     for d in docs
                                     if count_tokens_rough(d.page_content) <= threshold
                                 ]
+                                # B5: enforce actual limit split-only before
+                                # embedding either group (parts keep their
+                                # _overflow_parent stamps for the merge below).
+                                chonk_docs, _ = await _enforce_embedding_token_limit(
+                                    chonk_docs, None, embedder
+                                )
+                                (
+                                    co_normal_by_parent,
+                                    co_normal_parts,
+                                ) = await _enforce_by_parent(normal_docs)
                                 chonk_vectors = await _embed_documents_chunks(
                                     chonk_docs, embedder
                                 )
                                 normal_vectors = (
-                                    await _embed_documents_chunks(normal_docs, embedder)
-                                    if normal_docs
+                                    await _embed_documents_chunks(
+                                        co_normal_parts, embedder
+                                    )
+                                    if co_normal_parts
                                     else []
                                 )
+                                co_normal_pairs: dict[
+                                    int, list[tuple[Document, np.ndarray]]
+                                ] = {}
+                                _nidx = 0
+                                for _pd in normal_docs:
+                                    _parts = co_normal_by_parent[id(_pd)]
+                                    co_normal_pairs[id(_pd)] = list(
+                                        zip(
+                                            _parts,
+                                            normal_vectors[_nidx : _nidx + len(_parts)],
+                                            strict=True,
+                                        )
+                                    )
+                                    _nidx += len(_parts)
                             # 순서 보존: 원본 페이지 위치에 끼워넣기.
                             # [PoC-1] page 키 단독 귀속은 동일 page 공유 시 첫 문서가
                             # 전부 소비한다. _overflow_parent 우선, page 폴백으로
@@ -666,9 +732,6 @@ async def split_documents(
                                     co_page_fallback.setdefault(
                                         od.metadata.get("page"), []
                                     ).append((od, ov))
-                            co_normal_iter = iter(
-                                zip(normal_docs, normal_vectors, strict=False)
-                            )
                             for d in docs:
                                 if id(d) in co_overflow_set:
                                     bucket = co_by_parent.pop(id(d), [])
@@ -680,9 +743,9 @@ async def split_documents(
                                         co_merged_docs.append(od)
                                         co_merged_vectors.append(ov)
                                 else:
-                                    nd, nv = next(co_normal_iter)
-                                    co_merged_docs.append(nd)
-                                    co_merged_vectors.append(nv)
+                                    for nd, nv in co_normal_pairs.get(id(d), []):
+                                        co_merged_docs.append(nd)
+                                        co_merged_vectors.append(nv)
                             for _key, rest in list(co_by_parent.items()) + list(
                                 co_page_fallback.items()
                             ):
@@ -711,11 +774,13 @@ async def split_documents(
                     semantic_chunker.prepare_overflow_texts(overflow_sections)
                 )
                 # 정상 페이지는 임베딩 1회로 벡터화 후 순서 보존 병합.
-                # 토큰 임계치 이하이므로 절삭(truncate) 없이 원문을 그대로 쓴다.
+                # B5: rough 임계치 이하라도 실제 토큰은 상한을 넘을 수 있어
+                # (구두점 밀집) 임베딩 전에 문서별로 실제 상한을 강제한다.
                 normal_docs = [
                     d for d in docs if count_tokens_rough(d.page_content) <= threshold
                 ]
-                normal_texts = [d.page_content for d in normal_docs]
+                normal_by_parent, normal_parts = await _enforce_by_parent(normal_docs)
+                normal_texts = [d.page_content for d in normal_parts]
                 combined_texts = [*sentence_texts, *normal_texts]
                 split_docs = []
                 vectors = []
@@ -737,7 +802,19 @@ async def split_documents(
                     # 원본 페이지 위치에 끼워넣는다 (기존: 정상 전부 + 초과
                     # append로 문서 순서 파괴). [PoC-1] _overflow_parent 우선
                     # 귀속으로 동일 page 공유 시 붕괴를 방지한다.
-                    normal_iter = iter(zip(normal_docs, normal_vectors, strict=False))
+                    # B5: 강제된 normal 파트는 부모별로 묶어 위치를 보존한다.
+                    normal_pairs: dict[int, list[tuple[Document, np.ndarray]]] = {}
+                    _nidx = 0
+                    for _pd in normal_docs:
+                        _parts = normal_by_parent[id(_pd)]
+                        normal_pairs[id(_pd)] = list(
+                            zip(
+                                _parts,
+                                normal_vectors[_nidx : _nidx + len(_parts)],
+                                strict=True,
+                            )
+                        )
+                        _nidx += len(_parts)
                     merged_docs: list[Document] = []
                     merged_vectors: list[np.ndarray] = []
                     overflow_set = {id(d) for d in overflow_docs}
@@ -760,9 +837,9 @@ async def split_documents(
                                 merged_docs.append(od)
                                 merged_vectors.append(ov)
                         else:
-                            nd, nv = next(normal_iter)
-                            merged_docs.append(nd)
-                            merged_vectors.append(nv)
+                            for nd, nv in normal_pairs.get(id(d), []):
+                                merged_docs.append(nd)
+                                merged_vectors.append(nv)
                     # 귀속 실패 잔여(페이지 미일치)는 말미에 보존 (유실 방지).
                     for _key, rest in list(by_parent.items()) + list(
                         page_fallback.items()
@@ -793,6 +870,11 @@ async def split_documents(
                 else:
                     split_docs.append(d)
             if embedder and vectors is None:
+                # B5: enforce the actual limit split-only before embedding
+                # (both rough-split overflow parts and rough-under normals).
+                split_docs, _ = await _enforce_embedding_token_limit(
+                    split_docs, None, embedder
+                )
                 vectors = await _embed_documents_chunks(split_docs, embedder)
             msg = f"오버플로우 표준분할 완료 ({len(split_docs)}개 청크 생성)"
             SessionManager.add_status_log(msg, session_id=session_id)

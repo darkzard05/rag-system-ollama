@@ -105,6 +105,83 @@ async def test_split_documents_already_chunked_with_overflow():
 
 
 @pytest.mark.asyncio
+async def test_split_documents_embed_never_receives_blank_pages():
+    """Whitespace-only pages must not become chunks, vectors, or embed inputs."""
+    docs = [
+        create_mock_document(
+            content="real content", metadata={"is_already_chunked": True, "page": 1}
+        ),
+        create_mock_document(
+            content="  \n\t ", metadata={"is_already_chunked": True, "page": 2}
+        ),
+        create_mock_document(
+            content="", metadata={"is_already_chunked": True, "page": 3}
+        ),
+    ]
+    embed_inputs: list[list[str]] = []
+
+    async def fake_embed(documents, embedder):
+        embed_inputs.append([d.page_content for d in documents])
+        return [np.array([0.1, 0.2, 0.3]) for _ in documents]
+
+    with patch("src.core.chunking._embed_documents_chunks", side_effect=fake_embed):
+        split_docs, vectors = await split_documents(
+            docs, embedder=create_mock_embedder()
+        )
+
+    assert [d.page_content for d in split_docs] == ["real content"]
+    assert vectors is not None
+    assert len(vectors) == 1
+    assert embed_inputs == [["real content"]]
+
+    # All-blank input short-circuits before any embedding.
+    with patch("src.core.chunking._embed_documents_chunks", side_effect=fake_embed):
+        blank_docs, blank_vectors = await split_documents(
+            [create_mock_document(content=" ", metadata={"is_already_chunked": True})],
+            embedder=create_mock_embedder(),
+        )
+    assert blank_docs == []
+    assert blank_vectors is None
+
+
+@pytest.mark.asyncio
+async def test_split_documents_enforces_actual_token_limit_before_embedding():
+    """Punctuation-dense text (rough-undercounted) must be split to the real
+    limit before the first embedder call, not embedded oversized first."""
+    from src.core.chunking import _embedding_token_counts, _embedding_token_limit
+
+    class RecordingEmbedder:
+        model = "fake-model"
+
+        def __init__(self) -> None:
+            self.call_max_actual: list[int] = []
+
+        def embed_documents(self, texts):
+            counts = _embedding_token_counts(list(texts))
+            self.call_max_actual.append(max(counts) if counts else 0)
+            return [[1.0, 0.0, 0.0, 0.0] for _ in texts]
+
+    text = "a! " * 300
+    assert _embedding_token_counts([text])[0] > _embedding_token_limit()
+
+    doc = create_mock_document(
+        content=text, metadata={"is_already_chunked": True, "page": 1}
+    )
+    embedder = RecordingEmbedder()
+    chunks, vectors = await split_documents([doc], embedder=embedder)
+
+    limit = _embedding_token_limit()
+    assert embedder.call_max_actual
+    assert max(embedder.call_max_actual) <= limit
+    assert chunks
+    assert len(chunks) >= 2
+    assert vectors is not None
+    assert len(vectors) == len(chunks)
+    final_counts = _embedding_token_counts([c.page_content for c in chunks])
+    assert max(final_counts) <= limit
+
+
+@pytest.mark.asyncio
 async def test_split_documents_standard_recursive():
     """Standard recursive splitting when not already chunked."""
     doc = create_mock_document(content="Standard text content")
