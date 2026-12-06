@@ -48,6 +48,15 @@ def _set_active_engine(engine: str) -> None:
     _rerank_engine_active = engine
 
 
+def _copy_document(doc: Document) -> Document:
+    """메타데이터 dict가 분리된 복사본. 원본(풀 공유 가능)을 변이하지 않는다."""
+    return Document(
+        page_content=doc.page_content,
+        metadata=dict(doc.metadata),
+        id=doc.id,
+    )
+
+
 def _text_hash(text: str) -> str:
     return hashlib.md5(
         " ".join(text.split()).encode("utf-8"), usedforsecurity=False
@@ -90,11 +99,16 @@ class AsyncSemanticReranker:
         query: str,
         top_k: int = 10,
     ) -> tuple[list[Document], list[float]]:
-        """문서들을 쿼리와의 의미적 유사도로 재순위화합니다."""
+        """문서들을 쿼리와의 의미적 유사도로 재순위화합니다.
+
+        입력 Document를 변이하지 않는다 — 복사본에 embedding/rerank 태그를
+        쓰고 복사본을 반환한다 (풀 공유 Document 보호).
+        """
         _set_active_engine("semantic")
         if not documents:
             return [], []
 
+        documents = [_copy_document(doc) for doc in documents]
         query_vec = await self._get_query_embedding(query)
         doc_vecs = await self._get_doc_embeddings(
             documents, dim=int(query_vec.shape[0])
@@ -267,9 +281,12 @@ class AsyncCrossEncoderReranker:
     def _rank_and_tag(
         pairs: list[tuple[Document, float]], top_k: int
     ) -> tuple[list[Document], list[float]]:
-        """미스 경로와 동일한 안정 정렬 + rerank_score 메타데이터 부여."""
+        """미스 경로와 동일한 안정 정렬 + rerank_score 메타데이터 부여.
+
+        입력 Document를 변이하지 않는다 — 태그는 복사본에만 쓴다.
+        """
         ranked = sorted(pairs, key=lambda item: item[1], reverse=True)[:top_k]
-        ranked_docs = [doc for doc, _ in ranked]
+        ranked_docs = [_copy_document(doc) for doc, _ in ranked]
         ranked_scores = [score for _, score in ranked]
         for doc, score in zip(ranked_docs, ranked_scores, strict=False):
             doc.metadata["rerank_score"] = score
@@ -358,13 +375,27 @@ _semantic_fallback_reranker: AsyncSemanticReranker | None = None
 
 
 async def _get_semantic_fallback_reranker() -> AsyncSemanticReranker:
-    global _semantic_fallback_reranker
-    if _semantic_fallback_reranker is None:
-        from core.model_loader import ModelManager
+    """현재 임베더에 묶인 폴백 싱글턴을 반환한다.
 
+    임베더 정체성(``is``)으로 키잉한다 — 임베딩 모델을 바꾸면 폴백도
+    새 임베더로 재생성된다 (첫 임베더를 영원히 붙잡지 않음). 초기화는
+    ``get_async_reranker``와 같은 루프별 double-checked lock으로 직렬화한다.
+    """
+    global _semantic_fallback_reranker
+    from core.model_loader import ModelManager
+
+    embedder = await ModelManager.get_embedder()
+    current = _semantic_fallback_reranker
+    if current is not None and current.embedder is embedder:
+        return current
+    async with _get_reranker_init_lock():
+        # 락 대기 중 다른 코루틴이 재생성했을 수 있으므로 최신 임베더로 재검사.
         embedder = await ModelManager.get_embedder()
+        current = _semantic_fallback_reranker
+        if current is not None and current.embedder is embedder:
+            return current
         _semantic_fallback_reranker = AsyncSemanticReranker(embedder)
-    return _semantic_fallback_reranker
+        return _semantic_fallback_reranker
 
 
 # 전역 인스턴스 (지연 초기화)

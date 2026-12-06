@@ -146,7 +146,7 @@ class SearchResultAggregator:
             aggregated_score=score if score is not None else result.score,
             source_nodes=[getattr(result, "node_id", "unknown")],
             original_scores=[result.score],
-            metadata=result.metadata or {},
+            metadata=dict(result.metadata or {}),
         )
         if self.dedup_strategy == DuplicateStrategy.KEEP_LATEST:
             # 비교 기준은 생성 시각이 아니라 첫 결과의 타임스탬프여야 한다.
