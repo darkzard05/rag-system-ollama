@@ -221,3 +221,46 @@ async def test_preload_flashrank_failure_still_warms_llm(monkeypatch):
 
     assert len(failing_ranker.rerank_calls) == 1
     assert len(recording_llm.invoke_calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_preload_resumes_flashrank_and_llm_after_user_busy_clears(monkeypatch):
+    """FlashRank 단계에서 사용자가 바쁘면 대기하다 idle이 되면 해당 단계부터 재개한다.
+
+    회귀 배경: yield-abort가 early return으로 LLM 워밍까지 건너뛰고 one-shot
+    플래그가 소진되어, 첫 실제 리랭킹이 콜드 스타트(약 5s)를 지불했다.
+    """
+    _install_fake_flashrank(monkeypatch)
+    recording_ranker = _RecordingReranker()
+    recording_llm = _RecordingLLM()
+    _patch_model_manager(monkeypatch, llm_fake=recording_llm, reranker=recording_ranker)
+    monkeypatch.setattr(pb, "is_test_env", lambda: False)
+    monkeypatch.setattr(pb, "_PRELOAD_IDLE_POLL_S", 0.01)
+    monkeypatch.setattr(pb, "_PRELOAD_IDLE_WAIT_DEADLINE_S", 5.0)
+    busy_sequence = iter([False, True, True])
+
+    def _busy(*flags):
+        return next(busy_sequence, False)
+
+    monkeypatch.setattr(pb.SessionManager, "any_session_flag", _busy)
+
+    await pb._preload_model()
+
+    assert len(recording_ranker.rerank_calls) == 1
+    assert len(recording_llm.invoke_calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_preload_deadline_abandon_resets_scheduled_flag(monkeypatch):
+    """대기 데드라인 만료로 포기하면 다음 스케줄링에서 재시도할 수 있어야 한다."""
+    _patch_model_manager(monkeypatch, llm_fake=MagicMock())
+    monkeypatch.setattr(pb, "is_test_env", lambda: False)
+    monkeypatch.setattr(pb, "_PRELOAD_IDLE_POLL_S", 0.01)
+    monkeypatch.setattr(pb, "_PRELOAD_IDLE_WAIT_DEADLINE_S", 0.05)
+    monkeypatch.setattr(pb, "_preload_scheduled", True)
+    monkeypatch.setattr(pb.SessionManager, "any_session_flag", lambda *flags: True)
+
+    await pb._preload_model()
+
+    ModelManager.get_embedder.assert_not_awaited()
+    assert pb._preload_scheduled is False
