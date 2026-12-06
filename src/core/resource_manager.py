@@ -190,6 +190,8 @@ class BaseResourcePool(Generic[T]):
         self.byte_limit = byte_limit
         self._pool: OrderedDict[str, T] = OrderedDict()
         self._pinned_keys: dict[str, int] = {}
+        # pinned 키 교체 요청 보류분: 마지막 unpin에서 적용한다 (S5).
+        self._pending_replacements: dict[str, T] = {}
         self._current_bytes = 0
         self._lock = threading.Lock()
 
@@ -199,13 +201,29 @@ class BaseResourcePool(Generic[T]):
             self._pinned_keys[key] = self._pinned_keys.get(key, 0) + 1
 
     def unpin(self, key: str):
-        """리소스 사용 완료를 표시하여 퇴출 가능하게 합니다 (참조 카운트)."""
+        """리소스 사용 완료를 표시하여 퇴출 가능하게 합니다 (참조 카운트).
+
+        카운트가 1→0으로 전이하면 보류 중인 교체(``put``이 pinned 키에서
+        거부한 새 리소스)를 같은 락 안에서 적용한다. 키가 없던 unpin은
+        보류를 적용하지 않는다 (여분의 unpin이 교체를 앞당기지 않음).
+        """
         with self._lock:
             count = self._pinned_keys.get(key, 0) - 1
             if count <= 0:
                 self._pinned_keys.pop(key, None)
             else:
                 self._pinned_keys[key] = count
+            if count == 0 and key in self._pending_replacements:
+                new_res = self._pending_replacements.pop(key)
+                new_size = self._get_resource_size(new_res)
+                if key in self._pool:
+                    self._current_bytes -= self._get_resource_size(self._pool[key])
+                    self._pool.move_to_end(key)
+                while self._current_bytes + new_size > self.byte_limit:
+                    if not self._evict_one_locked():
+                        break
+                self._pool[key] = new_res
+                self._current_bytes += new_size
 
     def is_pinned(self, key: str) -> bool:
         """해당 키가 현재 사용 중(pin 카운트 > 0)인지 반환합니다."""
@@ -289,19 +307,28 @@ class BaseResourcePool(Generic[T]):
                 return self._pool[key]
             return None
 
-    async def put(self, key: str, resource: T):
+    async def put(self, key: str, resource: T) -> bool:
         """리소스 등록 및 용량 초과 시 퇴출 수행.
 
         용량 체크→퇴출→삽입 전체를 단일 임계구역에서 수행합니다. 이전 구현은
         용량 초과 판정과 실제 삽입 사이에 ``_lock``을 해제(``await _evict_one``
         대기)하여, 동시 ``put`` 다수가 동시에 한도를 통과해 용량 보장 계약을
         위반(초과 적재 → VRAM OOM)하는 경쟁 상태가 있었습니다.
+
+        pinned 키의 *교체*는 거부하되 ``False``를 반환하고 새 리소스를
+        보류한다 — 마지막 ``unpin``(1→0 전이)에서 적용된다. 진행 중 쿼리는
+        캡처한 구 객체를 계속 사용하고, 재빌드 등록은 유실되지 않는다.
+        반환값: True=즉시 등록, False=pinned라 보류됨.
         """
         resource_size = self._get_resource_size(resource)
 
         # pinned 리소스는 퇴출 대상이 아니므로, 퇴출로 확보 가능한 용량만 따진다.
         with self._lock:
             replacing = key in self._pool
+            if replacing and key in self._pinned_keys:
+                self._pending_replacements[key] = resource
+                logger.warning(f"[{self.name}Pool] put 교체 보류 (사용 중 pin): {key}")
+                return False
             if replacing:
                 old_res = self._pool[key]
                 self._current_bytes -= self._get_resource_size(old_res)
@@ -318,6 +345,7 @@ class BaseResourcePool(Generic[T]):
 
             self._pool[key] = resource
             self._current_bytes += resource_size
+            return True
 
     async def remove(self, key: str) -> bool:
         """리소스 즉시 제거. pin 중인 키는 삭제하지 않고 False를 반환합니다.
@@ -330,6 +358,8 @@ class BaseResourcePool(Generic[T]):
             if key in self._pinned_keys:
                 logger.warning(f"[{self.name}Pool] remove 스킵 (사용 중 pin): {key}")
                 return False
+            # 보류 교체도 함께 폐기한다 (삭제 후 unpin이 되살리지 않음).
+            self._pending_replacements.pop(key, None)
             if key in self._pool:
                 res = self._pool.pop(key)
                 self._current_bytes -= self._get_resource_size(res)
@@ -339,9 +369,11 @@ class BaseResourcePool(Generic[T]):
             return True
 
     def clear(self):
-        """풀 전체 초기화."""
+        """풀 전체 초기화. pin 레지스트리와 보류 교체도 함께 비운다."""
         with self._lock:
             self._pool.clear()
+            self._pinned_keys.clear()
+            self._pending_replacements.clear()
             self._current_bytes = 0
 
 
@@ -365,6 +397,8 @@ class ModelPool(BaseResourcePool[Any]):
                 )
                 reserved = torch.cuda.memory_reserved(device) / (1024**2)
                 if (reserved / total) * 100 > 90:
+                    if not eviction_allowed(self.name):
+                        return False
                     logger.warning(
                         "[ModelPool] VRAM pressure detected. Triggering eviction."
                     )
@@ -444,8 +478,27 @@ class RetrieverPool(BaseResourcePool[Any]):
         return False
 
 
+class _LoopClientEntry:
+    """루프당 하나의 async 클라이언트 슬롯 (락/클라이언트/호스트)."""
+
+    __slots__ = ("client", "host", "lock")
+
+    def __init__(self) -> None:
+        self.lock = asyncio.Lock()
+        self.client: Any = None
+        self.host: str = ""
+
+
 class ClientPool:
-    """Ollama API 클라이언트 관리 풀. 이벤트 루프별 캐싱을 지원합니다."""
+    """Ollama API 클라이언트 관리 풀. 이벤트 루프별 캐싱을 지원합니다.
+
+    async 클라이언트는 루프별로 슬롯을 나눈다 — 단일 슬롯 + 루프 태그는
+    두 루프가 동시에 들어오면 서로 다른 ``asyncio.Lock``으로 진입해
+    클라이언트를 두 번 만들고 하나를 고아로 남긴다 (S6). 루프를 넘나드는
+    공유는 ``_async_guard``(dict 조회/생성 전용, await를 잡지 않음)뿐이다.
+    ``_async_client``/``_async_host``/``_client_loop``는 호환용 정보성 미러
+    (마지막으로 만든 항목)이며 판정에 사용하지 않는다.
+    """
 
     def __init__(self):
         self._sync_client = None
@@ -454,8 +507,8 @@ class ClientPool:
         self._lock = threading.Lock()
         self._sync_host: str = ""
         self._async_host: str = ""
-        self._async_lock: asyncio.Lock | None = None
-        self._async_lock_loop: Any = None
+        self._async_by_loop: dict[Any, _LoopClientEntry] = {}
+        self._async_guard = threading.Lock()
 
     def get_sync_client(self, host: str):
         with self._lock:
@@ -474,40 +527,33 @@ class ClientPool:
         except RuntimeError:
             return ollama.AsyncClient(host=host)
 
-        # Fast path: 재생성이 필요 없으면 락 없이 반환 (await 없음 → 경합 없음).
-        if (
-            self._async_client is not None
-            and self._client_loop is current_loop
-            and self._async_host == host
-        ):
-            return self._async_client
+        with self._async_guard:
+            # 닫힌 루프 항목은 정리한다 (그 루프에서는 close를 await할 수 없음).
+            for dead_loop in [loop for loop in self._async_by_loop if loop.is_closed()]:
+                del self._async_by_loop[dead_loop]
+            entry = self._async_by_loop.get(current_loop)
+            if entry is None:
+                entry = _LoopClientEntry()
+                self._async_by_loop[current_loop] = entry
 
-        # Slow path: asyncio.Lock으로 직렬화 (threading.Lock은 await 구간 보호 불가).
-        # Lock은 실행 중인 루프 안에서 생성해야 하므로 루프 변경 시 재생성한다.
-        lock = self._async_lock
-        if lock is None or self._async_lock_loop is not current_loop:
-            lock = asyncio.Lock()
-            self._async_lock = lock
-            self._async_lock_loop = current_loop
+        # Fast path: 이 루프의 항목만 읽으므로 락 없이 반환 가능.
+        if entry.client is not None and entry.host == host:
+            return entry.client
 
-        async with lock:
+        async with entry.lock:
             # Double-checked: 대기 중 다른 코루틴이 이미 재생성했을 수 있다.
-            if (
-                self._async_client is None
-                or self._client_loop is not current_loop
-                or self._async_host != host
-            ):
-                if self._async_client:
+            if entry.client is None or entry.host != host:
+                if entry.client:
                     with contextlib.suppress(Exception):
-                        await getattr(
-                            self._async_client, "close", lambda: asyncio.sleep(0)
-                        )()
+                        await getattr(entry.client, "close", lambda: asyncio.sleep(0))()
 
-                self._async_client = ollama.AsyncClient(host=host)
-                self._client_loop = current_loop
+                entry.client = ollama.AsyncClient(host=host)
+                entry.host = host
+                # 정보성 미러 (마지막 생성 항목)
+                self._async_client = entry.client
                 self._async_host = host
-
-        return self._async_client
+                self._client_loop = current_loop
+            return entry.client
 
 
 def _build_flashranker(name: str) -> Any:
@@ -918,12 +964,10 @@ class ResourceCoordinator:
         원자적으로 ``pool.pin(key)``을 수행해 acquire↔pin 사이의 use-after-free
         퇴출 경쟁을 막는다. 모든 반환은 ``(resource, key)``.
         """
-        # [Proactive Eviction] Models: check VRAM pressure before acquisition.
-        # Retrievers: defer the memory-pressure check until AFTER a missing
-        # get (see below) — a present doc must never be evicted just to be
-        # immediately rebuilt.
-        if pool is self.models:
-            await self.models.check_vram_pressure()
+        # 캐시 히트/회로/압력 순서 (S3+S4): 히트는 압력·회로 검사 없이 반환한다.
+        # 회로 차단과 압력 퇴출은 모두 *미스*일 때만 적용한다 — 풀에 있는
+        # 리소스를 요청해 놓고 회로로 거부하거나, 압력 검사로 그 항목을
+        # 퇴출한 뒤 즉시 재빌드하는 churn (퇴출→재로드 무한 반복)을 막는다.
 
         # ``pin``은 선택적 기능이다: FakePool 등 pin이 없는 duck-typed 풀도
         # 허용한다(단위 테스트 호환). pin이 없으면 핀 없이 그대로 진행한다.
@@ -942,19 +986,26 @@ class ResourceCoordinator:
                     if should_cleanup:
                         self._cleanup_build_locks()
 
-                    # [R3b-03] 실패 네거티브 캐시 — 회로 차단 상태면 재빌드를 시도하지 않고 즉시 실패.
-                    self._check_build_circuit(key)
-
                     res = pool.get(key)
                     if res is not None:
+                        # 히트는 성공으로 간주해 실패 기록을 지운다 (풀 밖 등록
+                        # 경로 register_retrievers 성공분도 회로에서 풀어준다).
+                        with self._build_locks_guard:
+                            self._build_failures.pop(key, None)
                         if can_pin:
                             pool.pin(key)
                         return res, key
 
-                    # [Proactive Eviction] Only trigger retriever eviction when the
-                    # resource is actually missing and must be rebuilt. A present doc
-                    # is never evicted just to be immediately rebuilt (churn loop).
-                    if pool is self.retrievers:
+                    # [R3b-03] 실패 네거티브 캐시 — 미스에서만, 빌드 직전에 검사.
+                    # 회로가 열려 있으면 빌드할 일이 없으므로 압력 퇴출도 하지 않는다.
+                    self._check_build_circuit(key)
+
+                    # [Proactive Eviction] Only on a miss that will actually
+                    # build. A present entry is never evicted just to be
+                    # immediately rebuilt (churn loop).
+                    if pool is self.models:
+                        await self.models.check_vram_pressure()
+                    elif pool is self.retrievers:
                         await self.retrievers.check_memory_pressure()
 
                     if build_fn is None:
@@ -1181,10 +1232,11 @@ class ResourceCoordinator:
 
     async def register_retrievers(
         self, file_hash: str, vector_store: Any, bm25_retriever: Any
-    ):
+    ) -> bool:
         # 새로 빌드된 리트리버를 등록 단계에서 자체 퇴출하지 않는다.
         # 호스트 압력은 get_or_build 에서 부재 시에만 처리한다.
-        await self.retrievers.put(file_hash, (vector_store, bm25_retriever))
+        # pinned 키 교체면 False(보류) — 마지막 unpin에서 적용된다.
+        return await self.retrievers.put(file_hash, (vector_store, bm25_retriever))
 
     async def unregister_retrievers(self, file_hash: str) -> bool:
         return await self.retrievers.remove(file_hash)
