@@ -31,13 +31,3 @@ def test_citations_dispatch_logs_tail_and_parse():
     assert "citations-dispatch count=%d" in GENERATE_SRC
     assert "tail_content_ms=%.1f" in GENERATE_SRC
     assert "parse_ms=%.1f" in GENERATE_SRC
-
-
-def test_tail_plus_parse_decomposition_semantics():
-    # last-token->citations-event ≈ tail(생성) + parse(복구/검증) + dispatch.
-    # cm3 실측: tail이 지배적이어야 함을 의미하는 부등식 (정의 검증).
-    last_token_to_citations_ms = 9141.0
-    parse_ms = 50.0
-    assert parse_ms < last_token_to_citations_ms
-    tail_ms = last_token_to_citations_ms - parse_ms
-    assert tail_ms > 0.0

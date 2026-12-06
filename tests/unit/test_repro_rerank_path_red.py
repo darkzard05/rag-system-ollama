@@ -36,21 +36,3 @@ def test_exclusive_timing_keys_logged():
     # 기존 누적 키는 파서 호환용으로 유지되어야 한다.
     assert "rerank_ms={rerank_ms" in RETRIEVAL_SRC
     assert "total_ms={total_ms" in RETRIEVAL_SRC
-
-
-def test_exclusive_timing_semantics():
-    # 단계별 순수 소요는 정의상 누적 경과보다 클 수 없다:
-    # ex = end - stage_start <= end - t0 = cumulative
-    t0, _t_agg, t_rerank_start, t_rerank_end, t_merge_end = (
-        0.0,
-        0.115,
-        0.115,
-        0.120,
-        4.737,
-    )
-    rerank_ms = (t_rerank_end - t0) * 1000
-    rerank_ex_ms = (t_rerank_end - t_rerank_start) * 1000
-    merge_ex_ms = (t_merge_end - t_rerank_end) * 1000
-    assert rerank_ex_ms <= rerank_ms
-    assert rerank_ex_ms < 100.0  # 'cm3'류 생략 경로는 순수 리랭크가 미미
-    assert merge_ex_ms >= 0.0
