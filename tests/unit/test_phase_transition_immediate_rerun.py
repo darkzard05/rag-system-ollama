@@ -73,8 +73,12 @@ def test_phase_transition_reruns_after_initial_paint_window():
         assert main_module._BUILD_RERUN_LAST[SID][1] == "extracting"
 
 
-def test_same_phase_progress_never_triggers_global_rerun():
-    """동일 위상(EXTRACTING) 내 진행률 갱신은 시간이 지나도 Rerun을 유발하지 않는다."""
+def test_same_phase_progress_reruns_after_min_interval():
+    """동일 위상(EXTRACTING) 내 진행률 갱신은 최소 간격(2.0초)이 지나면 Rerun을 유발한다.
+
+    긴 추출 구간에서 화면이 첫 스냅샷에 고정되면 안 되므로, 동일 위상
+    차단은 없다. 폭주 방지는 최소 간격 쓰로틀이 단독으로 맡는다.
+    """
     start_time = time.monotonic()
     main_module._BUILD_RERUN_LAST[SID] = (start_time, "extracting")
 
@@ -89,8 +93,8 @@ def test_same_phase_progress_never_triggers_global_rerun():
         with patch("time.monotonic", return_value=start_time + 1.0):
             main_module._request_build_progress_rerun(SID, "extracting")
 
-        # 2초가 지나도 동일 위상 내 세부 % 갱신은 전역 Rerun을 유발하지 않는다.
+        # 최소 간격 경과 후 동일 위상 세부 % 갱신은 화면을 다시 그린다.
         with patch("time.monotonic", return_value=start_time + 2.1):
             main_module._request_build_progress_rerun(SID, "extracting")
 
-        mock_rerun.assert_not_called()
+        mock_rerun.assert_called_once_with(SID)

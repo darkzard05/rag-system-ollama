@@ -1364,14 +1364,14 @@ _BUILD_START_DELAY_S = 1.2
 
 
 def _request_build_progress_rerun(session_id: str, phase_name: str) -> None:
-    """메이저 위상 전이 시에만 전역 Rerun을 트리거합니다.
+    """전역 Rerun을 최소 간격 쓰로틀로 제한해 트리거합니다.
 
-    동일 위상 내의 세부 진행률(%) 갱신은 무시하여 CSS 주입·사이드바·메인
-    레이아웃 전체를 다시 평가하는 Full Rerun 폭사를 차단합니다. 단, 업로드
-    직후 첫 페인트 보호 윈도우(_INITIAL_PAINT_WINDOW_S) 동안에는 모든
-    비-terminal 위상 전이를 억제하고, 이후에도 _MIN_BUILD_RERUN_INTERVAL_S
-    미만 간격의 전이는 건너뛰어 브라우저가 좌측 1페이지를 그릴 시간을
-    보장합니다.
+    위상 전이와 동일 위상 내 세부 진행률 갱신을 모두 같은 최소 간격
+    (_MIN_BUILD_RERUN_INTERVAL_S)으로 제한합니다. 동일 위상을 영원히
+    차단하면 긴 추출 구간에서 화면이 첫 스냅샷에 고정되므로, 최소 간격
+    쓰로틀이 폭주 방지를 단독으로 맡습니다. 업로드 직후 첫 페인트 보호
+    윈도우(_INITIAL_PAINT_WINDOW_S) 동안에는 모든 비-terminal 이벤트를
+    억제합니다.
     """
     from core.build_state import BuildPhase, is_terminal
     from core.session import SessionManager
@@ -1403,10 +1403,6 @@ def _request_build_progress_rerun(session_id: str, phase_name: str) -> None:
     # pdf_viewer 재전송까지 포함하는 전역 리런 폭주를 막아 첫 페이지 렌더를
     # 보호한다. 터미널 상태는 _on_complete/완료 로직이 즉시 반영한다.
     if last is not None and (now - last[0] < _MIN_BUILD_RERUN_INTERVAL_S):
-        return
-
-    # 동일 위상 내 세부 진행률(%) 갱신은 전역 Rerun을 유발하지 않는다.
-    if last is not None and last[1] == phase_name:
         return
 
     _BUILD_RERUN_LAST[session_id] = (now, phase_name)
@@ -1616,8 +1612,9 @@ async def _bg_rebuild_task(
         if is_terminal(event.phase) or event.phase == BuildPhase.DONE:
             _BUILD_RERUN_LAST.pop(session_id, None)
         else:
-            # [FIX] 진행 중 화면 전파: 메이저 위상 전이일 때만 rerun을 유발한다.
-            # 동일 위상 내 세부 % 갱신은 전역 main() 리런을 만들지 않는다.
+            # [FIX] 진행 중 화면 전파: 최소 간격으로 제한된 rerun을 유발한다.
+            # 동일 위상 내 세부 % 갱신도 간격이 지나면 다시 그려 긴 추출
+            # 구간에서 진행 표시가 멈추지 않는다.
             # Core(SessionManager)는 UI를 모르므로 호출은 여기서 수행한다.
             _request_build_progress_rerun(session_id, event.phase.value)
 
