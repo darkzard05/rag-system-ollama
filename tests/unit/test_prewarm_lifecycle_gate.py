@@ -104,9 +104,13 @@ def _hydrate_prefers_submitted_hash(source: str) -> bool:
     body = _function_source(source, "_make_prewarm_done_callback")
     if body is None:
         return False
-    # Must use the callback argument before falling back to session state.
+    # Must stamp with the submission-time hash and refuse to hydrate when
+    # none was captured; reading the session hash at completion time can
+    # stamp the previous document's coordinates with the new document.
     return (
-        "resolved_hash = file_hash" in body and 'SessionManager.get("file_hash"' in body
+        "resolved_hash = file_hash" in body
+        and "resolved_hash is None" in body
+        and 'SessionManager.get("file_hash"' not in body
     )
 
 
@@ -136,7 +140,7 @@ def test_hydration_prefers_submission_time_file_hash() -> None:
     source = (_SRC_ROOT / _OWNER).read_text(encoding="utf-8")
     assert _hydrate_prefers_submitted_hash(source), (
         "_make_prewarm_done_callback must stamp annotations with the submission-time "
-        "file_hash before falling back to SessionManager state"
+        "file_hash and skip hydration when none was captured"
     )
 
 

@@ -57,3 +57,20 @@ def test_adopted_annotations_are_not_stamped_with_the_current_hash() -> None:
             rp._ACTIVE_PLANS.pop((_SID, _MSG), None)
             rp._PREWARM_FUTURES.pop(plan.docs_signature, None)
             rp._PREWARM_FILE_HASH.pop(plan.docs_signature, None)
+
+
+def test_done_callback_without_captured_hash_never_stamps_current_hash() -> None:
+    sid = "prewarm-hash-fallback"
+    SessionManager.reset_all_state(sid)
+    SessionManager.set("file_hash", _NEW, sid)
+
+    callback = rp._make_prewarm_done_callback(sid, "sig-old-doc", None)
+    future: Future[list[dict[str, Any]]] = Future()
+    future.set_result([{"page": 4, "origin": "DOC-A"}])
+    callback(future)
+
+    assert resolve_pdf_annotations(sid, _NEW) == []
+    stored = SessionManager.get("pdf_annotations", None, sid)
+    assert not (isinstance(stored, dict) and stored.get("annotations")), (
+        "uncaptured-hash annotations must not be stored under any hash"
+    )

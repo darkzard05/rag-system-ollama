@@ -482,9 +482,12 @@ def _make_prewarm_done_callback(
         try:
             # 제출 시점의 해시를 사용한다. 완료 시점의 세션 해시는 그 사이
             # 새 문서가 업로드됐을 수 있어 이전 좌표를 잘못 스탬프한다.
+            # 캡처된 해시가 없으면 어느 문서의 좌표인지 알 수 없으므로
+            # 현재 해시로 폴백하지 않고 하이드레이션을 건너뛴다.
             resolved_hash = file_hash
             if resolved_hash is None:
-                resolved_hash = SessionManager.get("file_hash", None, sid)
+                logger.debug("[PREFETCH] 제출 해시 없음으로 prewarm 하이드레이션 생략")
+                return
             existing = SessionManager.get("pdf_annotations", None, sid)
             if isinstance(existing, dict):
                 had_annotations = bool(existing.get("annotations"))
