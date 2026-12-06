@@ -248,6 +248,44 @@ def inject_custom_css() -> None:
                 }}
             }};
 
+            // Submit hook (Enter/send) must survive Streamlit rebuilding the
+            // chat input node: setup runs once per rerun payload, and an
+            // unchanged payload never re-executes this script, so a hook
+            // missed at setup time (input not in DOM yet, or node replaced
+            // later) would be lost for the whole session. Re-ensure it from
+            // the MutationObserver callback, reusing connected nodes like
+            // applyA11yLabel does; per-node flags prevent duplicate hooks.
+            const ensureSubmitHook = () => {{
+                const chatInputArea = scrollState.chatInputArea && scrollState.chatInputArea.isConnected
+                    ? scrollState.chatInputArea
+                    : doc.querySelector('[data-testid="stChatInput"]');
+                if (!chatInputArea) return;
+                scrollState.chatInputArea = chatInputArea;
+                if (!chatInputArea.__hasSubmitHook) {{
+                    chatInputArea.__hasSubmitHook = true;
+                    chatInputArea.addEventListener('keydown', (e) => {{
+                        if (e.key === 'Enter' && !e.shiftKey) {{
+                            scrollState.userScrolledUp = false;
+                            setTimeout(() => scrollToBottom(true), 50);
+                        }}
+                    }});
+                }}
+                const sendBtn = scrollState.sendBtn && scrollState.sendBtn.isConnected
+                    && chatInputArea.contains(scrollState.sendBtn)
+                    ? scrollState.sendBtn
+                    : chatInputArea.querySelector('button');
+                if (sendBtn) {{
+                    scrollState.sendBtn = sendBtn;
+                    if (!sendBtn.__hasSubmitHookBtn) {{
+                        sendBtn.__hasSubmitHookBtn = true;
+                        sendBtn.addEventListener('click', () => {{
+                            scrollState.userScrolledUp = false;
+                            setTimeout(() => scrollToBottom(true), 50);
+                        }});
+                    }}
+                }}
+            }};
+
             const setupChatObserver = () => {{
                 const container = getChatContainer();
                 if (!container) {{
@@ -319,6 +357,7 @@ def inject_custom_css() -> None:
                 scrollState.observer = new MutationObserver(() => {{
                     scrollToBottom(false);
                     applyA11yLabel();
+                    ensureSubmitHook();
                 }});
 
                 scrollState.observer.observe(container, {{
@@ -328,23 +367,7 @@ def inject_custom_css() -> None:
                 }});
 
                 // 3. 입력창 엔터 키/전송 버튼 클릭 시 무조건 락 해제 및 최하단 스크롤
-                const chatInputArea = doc.querySelector('[data-testid="stChatInput"]');
-                if (chatInputArea && !chatInputArea.__hasSubmitHook) {{
-                    chatInputArea.__hasSubmitHook = true;
-                    chatInputArea.addEventListener('keydown', (e) => {{
-                        if (e.key === 'Enter' && !e.shiftKey) {{
-                            scrollState.userScrolledUp = false;
-                            setTimeout(() => scrollToBottom(true), 50);
-                        }}
-                    }});
-                    const sendBtn = chatInputArea.querySelector('button');
-                    if (sendBtn) {{
-                        sendBtn.addEventListener('click', () => {{
-                            scrollState.userScrolledUp = false;
-                            setTimeout(() => scrollToBottom(true), 50);
-                        }});
-                    }}
-                }}
+                ensureSubmitHook();
 
                 // 초기 진입 1회만 강제 하단 이동한다. 매 rerun 강제 yank는
                 // 과거 대화를 읽던 사용자를 바닥으로 끌어내리므로, 이후에는
