@@ -459,6 +459,9 @@ class PipelineBuilder:
             logger.info("[RAG] [INDEX] 벡터 캐시 비활성화 — 신규 인덱싱 강제")
         if ENABLE_VECTOR_CACHE:
             cache_data = await asyncio.to_thread(cache.load, embedder)
+            # A cancel may land while the cache loads from disk; the hit path
+            # must honor it before registering the engine as DONE.
+            _check()
             if cache_data and all(x is not None for x in cache_data):
                 doc_splits, vector_store, bm25_retriever = cache_data
                 if doc_splits is not None:
