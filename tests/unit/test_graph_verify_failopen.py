@@ -135,3 +135,43 @@ async def test_verify_normal_pass_still_returns_end(
         state_under_cap, config_with_ok_llm, writer=_NullWriter()
     )
     assert result["verification_route"] == "end"
+
+
+def _config_with_content(content: str):
+    cfg = {"configurable": {"llm": MagicMock()}}
+    cfg["configurable"]["llm"].ainvoke = AsyncMock(
+        return_value=SimpleNamespace(content=content)
+    )
+    return cfg
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "content",
+    [
+        '{"faithful": "false", "issues": ["bad"]}',
+        '{"issues": ["hallucinated"]}',
+        "{}",
+    ],
+)
+async def test_verify_unusable_faithful_verdict_fails_closed(
+    monkeypatch, state_under_cap, content
+):
+    """Missing or non-boolean faithful must regenerate, never pass."""
+    _enable_verification(monkeypatch)
+    result = await verify_answer(
+        state_under_cap, _config_with_content(content), writer=_NullWriter()
+    )
+    assert result["verification_route"] == "regenerate"
+    assert result["regeneration_count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_verify_string_true_verdict_passes(monkeypatch, state_under_cap):
+    _enable_verification(monkeypatch)
+    result = await verify_answer(
+        state_under_cap,
+        _config_with_content('{"faithful": "true", "issues": []}'),
+        writer=_NullWriter(),
+    )
+    assert result["verification_route"] == "end"

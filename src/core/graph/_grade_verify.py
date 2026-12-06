@@ -729,8 +729,24 @@ async def verify_answer(
         json_str = _strip_json_fence(content)
 
         result = loads_with_repair(json_str)
-        faithful = result.get("faithful", True)
-        issues = result.get("issues", [])
+        if not isinstance(result, dict):
+            raise ValueError(
+                f"verify response is not a JSON object: {type(result).__name__}"
+            )
+        raw_faithful = result.get("faithful")
+        if isinstance(raw_faithful, bool):
+            faithful = raw_faithful
+        elif isinstance(raw_faithful, str) and raw_faithful.strip().lower() in (
+            "true",
+            "false",
+        ):
+            faithful = raw_faithful.strip().lower() == "true"
+        else:
+            raise ValueError(f"unusable faithful verdict: {raw_faithful!r}")
+        raw_issues = result.get("issues", [])
+        issues = (
+            [str(item) for item in raw_issues] if isinstance(raw_issues, list) else []
+        )
 
         if not faithful or invalid_citations:
             all_issues = issues + (
