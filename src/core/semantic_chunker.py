@@ -343,6 +343,114 @@ class EmbeddingBasedSemanticChunker:
         }
         return sentences, header_indices
 
+    def _split_sentences_by_token_budget(
+        self, sentences: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """토큰 예산을 초과하는 문장을 토큰 기준으로 분할한다.
+
+        ``_split_sentences``의 문자 기준 하드 스플릿은 토큰/자 비율이 텍스트마다
+        달라 토큰 상한을 보장하지 못한다. 병합이 끝난 문장 단위에서 예산 이하
+        조각으로 나누면 이후 모든 경로(그룹핑·enforce·early-return)가 예산
+        이하를 유지한다. 조각은 전부 ``is_hard_split=True``이다.
+        """
+        if (
+            self.max_chunk_tokens is None
+            or self._token_count_fn is None
+            or not sentences
+        ):
+            return sentences
+        budget = max(1, self.max_chunk_tokens - self.TOKEN_GROUP_MARGIN)
+        counts = self._token_count_fn([str(s["text"]) for s in sentences])
+        if not counts or len(counts) != len(sentences):
+            return sentences
+        out: list[dict[str, Any]] = []
+        for sentence, count in zip(sentences, counts, strict=True):
+            if count <= budget:
+                out.append(sentence)
+            else:
+                out.extend(self._split_one_sentence_by_tokens(sentence, budget))
+        return out
+
+    def _split_one_sentence_by_tokens(
+        self, sentence: dict[str, Any], budget: int
+    ) -> list[dict[str, Any]]:
+        """단일 초과 문장을 단어 경계(없으면 문자 이진 탐색)로 분할한다."""
+        token_count_fn = self._token_count_fn
+        if token_count_fn is None:
+            return [sentence]
+        text = str(sentence["text"])
+        base_start = int(sentence.get("start", 0))
+        word_spans = [(m.start(), m.end()) for m in re.finditer(r"\S+", text)]
+        if not word_spans:
+            return [sentence]
+
+        word_counts = token_count_fn([text[s:e] for s, e in word_spans])
+        ranges: list[tuple[int, int]] = []
+        range_start = 0
+        used = 0
+        for idx, word_count in enumerate(word_counts):
+            if idx > range_start and used + word_count > budget:
+                ranges.append((range_start, idx))
+                range_start = idx
+                used = word_count
+            else:
+                used += word_count
+        ranges.append((range_start, len(word_spans)))
+
+        spans: list[tuple[int, int]] = []
+        for start_idx, end_idx in ranges:
+            # per-word 합은 경계 병합으로 과소/과대 추정될 수 있어 실제 토큰 수로 검증한다.
+            while (
+                end_idx - start_idx > 1
+                and token_count_fn(
+                    [text[word_spans[start_idx][0] : word_spans[end_idx - 1][1]]]
+                )[0]
+                > budget
+            ):
+                end_idx -= 1
+            span = (word_spans[start_idx][0], word_spans[end_idx - 1][1])
+            if token_count_fn([text[span[0] : span[1]]])[0] <= budget:
+                spans.append(span)
+            else:
+                spans.extend(self._char_split_span(text, span[0], span[1], budget))
+        if len(spans) <= 1:
+            return [sentence]
+
+        pieces: list[dict[str, Any]] = []
+        for piece_idx, (span_start, span_end) in enumerate(spans):
+            piece = dict(sentence)
+            piece["text"] = text[span_start:span_end]
+            piece["start"] = base_start + span_start
+            piece["end"] = base_start + span_end
+            piece["is_hard_split"] = True
+            piece["is_header"] = (
+                bool(sentence.get("is_header", False)) if piece_idx == 0 else False
+            )
+            pieces.append(piece)
+        return pieces
+
+    def _char_split_span(
+        self, text: str, start: int, end: int, budget: int
+    ) -> list[tuple[int, int]]:
+        """공백 없는 구간을 문자 이진 탐색으로 예산 이하 조각으로 나눈다."""
+        token_count_fn = self._token_count_fn
+        if token_count_fn is None:
+            return [(start, end)]
+        spans: list[tuple[int, int]] = []
+        pos = start
+        while pos < end:
+            lo, hi, best = 1, end - pos, 1
+            while lo <= hi:
+                mid = (lo + hi) // 2
+                if token_count_fn([text[pos : pos + mid]])[0] <= budget:
+                    best = mid
+                    lo = mid + 1
+                else:
+                    hi = mid - 1
+            spans.append((pos, pos + best))
+            pos += best
+        return spans
+
     async def _get_embeddings(
         self, texts: list[str], normalize: bool = False
     ) -> np.ndarray:
@@ -958,14 +1066,16 @@ class EmbeddingBasedSemanticChunker:
             if final_counts:
                 for chunk, count in zip(out, final_counts, strict=True):
                     chunk["_token_count"] = count
-            logger.info(
+            max_after = max(final_counts) if final_counts else 0
+            log = logger.warning if max_after > limit else logger.info
+            log(
                 "[Chunker] 토큰 예산 적용 | limit=%d | chunks=%d→%d | "
                 "max_before=%d | max_after=%d",
                 limit,
                 len(chunks),
                 len(out),
                 max(exact_counts) if exact_counts else 0,
-                max(final_counts) if final_counts else 0,
+                max_after,
             )
         return out
 
@@ -1116,7 +1226,12 @@ class EmbeddingBasedSemanticChunker:
         raw_sentences = self._split_sentences(text)
         if not raw_sentences:
             return [], set()
-        return self._merge_short_sentences(raw_sentences)
+        sentences, _header_indices = self._merge_short_sentences(raw_sentences)
+        sentences = self._split_sentences_by_token_budget(sentences)
+        header_indices = {
+            idx for idx, s in enumerate(sentences) if s.get("is_header", False)
+        }
+        return sentences, header_indices
 
     async def split_text(
         self, text: str, precomputed_embeddings: np.ndarray | None = None
