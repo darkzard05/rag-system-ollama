@@ -591,7 +591,10 @@ header[data-testid="stHeader"] {
         display: flex !important;
         flex-direction: column !important;
         flex: 1 !important;
-        height: auto !important;
+        /* Bound the column like the tablet rule: height:auto here made the
+           column (and its direct stVerticalBlock scroller at height:100%)
+           grow with content, so long conversations could not scroll. */
+        height: calc(100% - 35vh - 0.25rem) !important;
         /* MOBILE-INPUT-RESERVE: fixed chat input overlays the column end.
            Reserve its height + safe-area so the last message stays visible.
            Plain declarations only (hygiene priority-declaration budget is at cap). */
