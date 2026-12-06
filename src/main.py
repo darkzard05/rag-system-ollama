@@ -1472,91 +1472,130 @@ async def _bg_rebuild_task(
         )
         return
 
+    def _fail_setup_before_main_try(exc: Exception) -> None:
+        """Terminalize a failure in the setup segment before the main try.
+
+        The main except/finally only guards build_pipeline. An exception in
+        the flush/init segment used to escape the worker and strand the
+        session in PREPARING with is_building_rag stuck True, locking the
+        uploader until a manual refresh. Only the worker that still owns
+        this file hash may terminalize the state.
+        """
+        logger.error(f"Background RAG rebuild setup error: {exc}", exc_info=True)
+        error_msg = _build_failure_message(exc)
+        current = SessionManager.get_build_state(session_id=session_id)
+        if current is not None and current.file_hash == worker_file_hash:
+            if not is_terminal(current.phase):
+                SessionManager.finalize_build_state(
+                    fail_build(current, error_msg), session_id=session_id
+                )
+                try:
+                    SessionManager.add_message(
+                        "assistant",
+                        error_msg,
+                        msg_type="build_error",
+                        msg_id=f"build_{session_id}",
+                        session_id=session_id,
+                    )
+                except Exception as msg_exc:
+                    logger.warning(f"[MAIN] setup failure message skipped: {msg_exc}")
+            SessionManager.set("is_building_rag", False, session_id=session_id)
+            SessionManager.set("rebuild_error", error_msg, session_id=session_id)
+            SessionManager.set("pdf_processing_error", error_msg, session_id=session_id)
+            SessionManager.set("pdf_processed", False, session_id=session_id)
+            _BUILD_RERUN_LAST.pop(session_id, None)
+
     # [DEFER-PERSIST] 지연된 업로드 쓰기를 메인 스크립트 스레드 밖에서 완료한
     # 뒤에만 build_pipeline 으로 진입한다. bytes/hash 는 pending SSoT 에 있으므로
     # worker 에 ScriptRunContext 가 없어도 된다.
-    flush_outcome = await asyncio.to_thread(
-        _flush_pending_upload,
-        session_id,
-        expected_file_hash=expected_file_hash or None,
-    )
-    if flush_outcome in (
-        FlushOutcome.STALE,
-        FlushOutcome.MISSING_BYTES,
-        FlushOutcome.IO_ERROR,
-        FlushOutcome.INVALID_PENDING,
-    ):
-        if flush_outcome is FlushOutcome.STALE:
+    try:
+        flush_outcome = await asyncio.to_thread(
+            _flush_pending_upload,
+            session_id,
+            expected_file_hash=expected_file_hash or None,
+        )
+        if flush_outcome in (
+            FlushOutcome.STALE,
+            FlushOutcome.MISSING_BYTES,
+            FlushOutcome.IO_ERROR,
+            FlushOutcome.INVALID_PENDING,
+        ):
+            if flush_outcome is FlushOutcome.STALE:
+                logger.info(
+                    "[UPLOAD] stale pending flush ignored (session=%s expected=%s)",
+                    session_id,
+                    expected_file_hash,
+                )
+            # rollback already cleared the build state for missing bytes/IO errors.
+            return
+
+        _after_flush_state = SessionManager.get_build_state(session_id=session_id)
+        if expected_file_hash is not None and (
+            _after_flush_state is None
+            or _after_flush_state.file_hash != expected_file_hash
+        ):
             logger.info(
-                "[UPLOAD] stale pending flush ignored (session=%s expected=%s)",
+                "[MAIN] stale build worker ignored after flush "
+                "(session=%s expected=%s current=%s)",
                 session_id,
                 expected_file_hash,
+                None if _after_flush_state is None else _after_flush_state.file_hash,
             )
-        # rollback already cleared the build state for missing bytes/IO errors.
-        return
+            return
 
-    _after_flush_state = SessionManager.get_build_state(session_id=session_id)
-    if expected_file_hash is not None and (
-        _after_flush_state is None or _after_flush_state.file_hash != expected_file_hash
-    ):
-        logger.info(
-            "[MAIN] stale build worker ignored after flush "
-            "(session=%s expected=%s current=%s)",
-            session_id,
-            expected_file_hash,
-            None if _after_flush_state is None else _after_flush_state.file_hash,
-        )
-        return
+        SessionManager.set("rebuild_error", None, session_id=session_id)
+        SessionManager.set("rebuild_start_time", time.time(), session_id=session_id)
+        # 단일 상태 객체 초기화 (3B: 평탄 레거시 이중기록 폐지).
+        # 업로드 콜백에서 이미 동기 init한 동일 파일의 비터미널 상태가 있으면
+        # 재사용한다 (started_at 보존, 첫 페인트의 running 카드와 연속성 유지).
+        _existing = SessionManager.get_build_state(session_id=session_id)
+        if (
+            _existing is None
+            or _existing.file_name != file_name
+            or _existing.file_hash != worker_file_hash
+            or is_terminal(_existing.phase)
+        ):
+            SessionManager.init_build_state(
+                file_name,
+                worker_file_hash,
+                session_id=session_id,
+            )
+        else:
+            SessionManager.set("is_building_rag", True, session_id=session_id)
+            SessionManager.set("rebuild_cancelled", False, session_id=session_id)
 
-    SessionManager.set("rebuild_error", None, session_id=session_id)
-    SessionManager.set("rebuild_start_time", time.time(), session_id=session_id)
-    # 단일 상태 객체 초기화 (3B: 평탄 레거시 이중기록 폐지).
-    # 업로드 콜백에서 이미 동기 init한 동일 파일의 비터미널 상태가 있으면
-    # 재사용한다 (started_at 보존, 첫 페인트의 running 카드와 연속성 유지).
-    _existing = SessionManager.get_build_state(session_id=session_id)
-    if (
-        _existing is None
-        or _existing.file_name != file_name
-        or _existing.file_hash != worker_file_hash
-        or is_terminal(_existing.phase)
-    ):
-        SessionManager.init_build_state(
-            file_name,
-            worker_file_hash,
+        _started_state = SessionManager.get_build_state(session_id=session_id)
+        build_token = _started_state.started_at if _started_state is not None else None
+
+        def _is_current_build() -> bool:
+            """True only while this worker's BuildState is still the session's own."""
+            current = SessionManager.get_build_state(session_id=session_id)
+            if current is None or build_token is None:
+                return False
+            return (
+                current.started_at == build_token
+                and current.file_hash == worker_file_hash
+            )
+
+        # 타임라인에 분석 시작 메시지 추가 (하나의 메시지를 업데이트)
+        # on_file_upload가 만든 자리표시자(msg_id=build_{session_id})를 재사용하여
+        # 빈 대화 깜빡임 없이 진행 상황이 그 위에 업데이트된다.
+        build_msg_id = f"build_{session_id}"
+        SessionManager.set("build_msg_id", build_msg_id, session_id=session_id)
+        SessionManager.add_message(
+            "system",
+            f"Analysis started for '{file_name}'",
+            msg_type="build_progress",
+            msg_id=build_msg_id,
+            progress=0,
+            status="Preparing analysis...",
+            cancelable=True,
+            logs=[],
             session_id=session_id,
         )
-    else:
-        SessionManager.set("is_building_rag", True, session_id=session_id)
-        SessionManager.set("rebuild_cancelled", False, session_id=session_id)
-
-    _started_state = SessionManager.get_build_state(session_id=session_id)
-    build_token = _started_state.started_at if _started_state is not None else None
-
-    def _is_current_build() -> bool:
-        """True only while this worker's BuildState is still the session's own."""
-        current = SessionManager.get_build_state(session_id=session_id)
-        if current is None or build_token is None:
-            return False
-        return (
-            current.started_at == build_token and current.file_hash == worker_file_hash
-        )
-
-    # 타임라인에 분석 시작 메시지 추가 (하나의 메시지를 업데이트)
-    # on_file_upload가 만든 자리표시자(msg_id=build_{session_id})를 재사용하여
-    # 빈 대화 깜빡임 없이 진행 상황이 그 위에 업데이트된다.
-    build_msg_id = f"build_{session_id}"
-    SessionManager.set("build_msg_id", build_msg_id, session_id=session_id)
-    SessionManager.add_message(
-        "system",
-        f"Analysis started for '{file_name}'",
-        msg_type="build_progress",
-        msg_id=build_msg_id,
-        progress=0,
-        status="Preparing analysis...",
-        cancelable=True,
-        logs=[],
-        session_id=session_id,
-    )
+    except Exception as exc:
+        _fail_setup_before_main_try(exc)
+        return
 
     def _report_progress(pct: int, msg: str = "", detail: str = ""):
         # 3B: 평탄 레거시 키 갱신 폐지. 진행률은 BuildEvent 경로(_report_event)

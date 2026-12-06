@@ -95,6 +95,35 @@ class TestMainBackgroundTasks(unittest.TestCase):
         messages = SessionManager.get_messages(session_id="test_session")
         assert any("문서 분석 중 오류가 발생했습니다" in m["content"] for m in messages)
 
+    def test_bg_rebuild_setup_exception_terminalizes_instead_of_stranding(self):
+        """Flush machinery exploding before the main try must not strand the panel."""
+        from core.build_state import BuildPhase
+
+        SessionManager.init_build_state(
+            "test.pdf", "hash-setup", session_id="test_session"
+        )
+        assert SessionManager.get("is_building_rag", session_id="test_session")
+
+        with patch(
+            "src.main._flush_pending_upload",
+            side_effect=RuntimeError("flush machinery exploded"),
+        ):
+            asyncio.run(
+                _bg_rebuild_task(
+                    session_id="test_session",
+                    file_path="test.pdf",
+                    file_name="test.pdf",
+                    embedder_name="test-embedder",
+                    expected_file_hash="hash-setup",
+                )
+            )
+
+        state = SessionManager.get_build_state(session_id="test_session")
+        assert state is not None
+        assert state.phase == BuildPhase.ERROR
+        assert not SessionManager.get("is_building_rag", session_id="test_session")
+        assert not SessionManager.get("pdf_processed", session_id="test_session")
+
     def test_on_file_upload_same_name_different_hash_triggers_new_analysis(self):
         old_bytes = _make_test_pdf("old")
         new_bytes = _make_test_pdf("new")
