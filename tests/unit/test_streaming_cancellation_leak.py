@@ -14,11 +14,15 @@ from ui.components.streaming_core import _acquire_slot_async
 
 @pytest.mark.asyncio
 async def test_acquire_slot_async_normal():
-    """정상 획득 테스트."""
+    """정상 획득 테스트: 슬롯이 실제로 잡히고 반납 시 원복되어야 한다."""
+    initial_slots = active_stream_count()
+
     ok = await _acquire_slot_async(timeout=0.1)
-    if ok:
-        release_stream_slot()
-    assert isinstance(ok, bool)
+
+    assert ok is True
+    assert active_stream_count() == initial_slots + 1
+    release_stream_slot()
+    assert active_stream_count() == initial_slots
 
 
 @pytest.mark.asyncio
