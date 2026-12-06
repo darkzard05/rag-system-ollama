@@ -358,3 +358,45 @@ async def test_split_text_respects_max_chunk_tokens():
     assert len(chunks) > 1
     assert all(len(chunk["text"].split()) <= 20 for chunk in chunks)
     assert all(chunk["_sentence_start"] <= chunk["_sentence_end"] for chunk in chunks)
+
+
+@pytest.mark.asyncio
+async def test_single_oversized_sentence_respects_max_chunk_tokens():
+    """구두점 없는 단일 문장도 토큰 예산 이하로 분할되어야 한다 (early-return 경로 포함)."""
+    chunker = EmbeddingBasedSemanticChunker(
+        embedder=MockEmbeddings(dimension=32),
+        min_chunk_size=0,
+        max_chunk_size=10000,
+        chunk_overlap=0,
+        breakpoint_threshold_type="percentile",
+        breakpoint_threshold_value=99.9,
+        max_chunk_tokens=20,
+        token_count_fn=lambda texts: [len(text.split()) for text in texts],
+    )
+
+    text = " ".join(f"word{idx}" for idx in range(40))
+    chunks = await chunker.split_text(text)
+
+    assert len(chunks) > 1
+    assert all(len(chunk["text"].split()) <= 20 for chunk in chunks)
+
+
+@pytest.mark.asyncio
+async def test_oversized_sentence_pieces_do_not_remerge_with_tail():
+    """토큰 분할 조각이 뒤의 짧은 문장과 재병합되어 예산을 초과해서는 안 된다."""
+    chunker = EmbeddingBasedSemanticChunker(
+        embedder=MockEmbeddings(dimension=32),
+        min_chunk_size=0,
+        max_chunk_size=10000,
+        chunk_overlap=0,
+        breakpoint_threshold_type="percentile",
+        breakpoint_threshold_value=99.9,
+        max_chunk_tokens=20,
+        token_count_fn=lambda texts: [len(text.split()) for text in texts],
+    )
+
+    text = " ".join(f"word{idx}" for idx in range(37)) + ". tiny tail."
+    chunks = await chunker.split_text(text)
+
+    assert len(chunks) > 1
+    assert all(len(chunk["text"].split()) <= 20 for chunk in chunks)
