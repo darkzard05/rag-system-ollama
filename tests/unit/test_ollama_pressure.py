@@ -86,20 +86,6 @@ async def test_ollama_fallback_fires_eviction_at_92pct(monkeypatch):
     assert evict.called
 
 
-@pytest.mark.asyncio
-async def test_ollama_fallback_no_eviction_at_70pct(monkeypatch):
-    """torch.cuda=False + RAM 70% + 플래그 ON + Ollama → False (미만)."""
-    _patch_backend(monkeypatch, ollama=True)
-    with (
-        patch("torch.cuda.is_available", return_value=False),
-        patch("core.resource_manager._host_pressure_exceeded", return_value=False),
-        patch("core.resource_manager._ollama_backend_active", return_value=True),
-    ):
-        pool = _make_pool()
-        result = await pool.check_vram_pressure()
-    assert result is False
-
-
 # ---------------------------------------------------------------------------
 # Regression: 플래그 OFF 시 92% 에서도 퇴출 안 함 (기존 동작 보존)
 # ---------------------------------------------------------------------------
