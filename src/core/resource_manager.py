@@ -192,6 +192,8 @@ class BaseResourcePool(Generic[T]):
         self._pinned_keys: dict[str, int] = {}
         # pinned 키 교체 요청 보류분: 마지막 unpin에서 적용한다 (S5).
         self._pending_replacements: dict[str, T] = {}
+        # pinned 키 제거 요청 보류분: 마지막 unpin에서 적용한다.
+        self._pending_removals: set[str] = set()
         self._current_bytes = 0
         self._lock = threading.Lock()
 
@@ -213,6 +215,17 @@ class BaseResourcePool(Generic[T]):
                 self._pinned_keys.pop(key, None)
             else:
                 self._pinned_keys[key] = count
+            if count == 0 and key in self._pending_removals:
+                # Deferred retire wins over any deferred replacement: the
+                # caller asked for this key gone (e.g. clear_session), so
+                # serving a pending replacement after unpin would resurrect it.
+                self._pending_removals.discard(key)
+                self._pending_replacements.pop(key, None)
+                if key in self._pool:
+                    retired = self._pool.pop(key)
+                    self._current_bytes -= self._get_resource_size(retired)
+                    del retired
+                return
             if count == 0 and key in self._pending_replacements:
                 new_res = self._pending_replacements.pop(key)
                 new_size = self._get_resource_size(new_res)
@@ -324,6 +337,9 @@ class BaseResourcePool(Generic[T]):
 
         # pinned 리소스는 퇴출 대상이 아니므로, 퇴출로 확보 가능한 용량만 따진다.
         with self._lock:
+            # A fresh put is the latest intent for this key: it supersedes a
+            # deferred retire recorded while the key was pinned.
+            self._pending_removals.discard(key)
             replacing = key in self._pool
             if replacing and key in self._pinned_keys:
                 self._pending_replacements[key] = resource
@@ -348,17 +364,28 @@ class BaseResourcePool(Generic[T]):
             return True
 
     async def remove(self, key: str) -> bool:
-        """리소스 즉시 제거. pin 중인 키는 삭제하지 않고 False를 반환합니다.
+        """리소스 즉시 제거. pin 중인 키는 삭제를 보류하고 False를 반환합니다.
 
-        ``_evict_one_locked``는 pin을 존중하지만 ``remove``는 검사 없이
-        ``pop``하여 쿼리 중 pin된 리트리버가 삭제되는 use-after-free가
-        가능했습니다. 명시적 제거 경로도 동일한 계약을 따릅니다.
+        보류된 제거는 마지막 ``unpin``에서 적용되며, 보류 중인 교체보다
+        우선합니다. ``_evict_one_locked``는 pin을 존중하지만 ``remove``는
+        검사 없이 ``pop``하여 쿼리 중 pin된 리트리버가 삭제되는
+        use-after-free가 가능했습니다. 명시적 제거 경로도 동일한 계약을
+        따릅니다.
         """
         with self._lock:
             if key in self._pinned_keys:
-                logger.warning(f"[{self.name}Pool] remove 스킵 (사용 중 pin): {key}")
+                # Defer the retire to the last unpin instead of dropping it:
+                # callers (clear_session unregister) do not retry, so a
+                # dropped request would serve the retired key forever. The
+                # retire also supersedes any deferred replacement.
+                self._pending_removals.add(key)
+                self._pending_replacements.pop(key, None)
+                logger.warning(
+                    f"[{self.name}Pool] remove 보류 (사용 중 pin, unpin 시 적용): {key}"
+                )
                 return False
             # 보류 교체도 함께 폐기한다 (삭제 후 unpin이 되살리지 않음).
+            self._pending_removals.discard(key)
             self._pending_replacements.pop(key, None)
             if key in self._pool:
                 res = self._pool.pop(key)
@@ -369,11 +396,12 @@ class BaseResourcePool(Generic[T]):
             return True
 
     def clear(self):
-        """풀 전체 초기화. pin 레지스트리와 보류 교체도 함께 비운다."""
+        """풀 전체 초기화. pin 레지스트리와 보류 교체/제거도 함께 비운다."""
         with self._lock:
             self._pool.clear()
             self._pinned_keys.clear()
             self._pending_replacements.clear()
+            self._pending_removals.clear()
             self._current_bytes = 0
 
 

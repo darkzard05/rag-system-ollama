@@ -124,6 +124,48 @@ async def test_remove_refuses_pinned_key():
     assert "k" not in pool._pool
 
 
+@pytest.mark.asyncio
+async def test_remove_while_pinned_applies_on_last_unpin():
+    """A remove() refused by an active pin is deferred, not dropped.
+
+    ``clear_session`` unregisters the document retriever while a query may
+    still hold it pinned; the removal used to vanish and the retired key was
+    served forever after the pin released.
+    """
+    pool = BaseResourcePool("Test", item_limit=10, byte_limit=10**9)
+    await pool.put("k", _Obj("old"))
+    pool.pin("k")
+    assert await pool.remove("k") is False
+    assert pool.get("k") is not None  # still serving the pinned query
+    pool.unpin("k")
+    assert pool.get("k") is None
+
+
+@pytest.mark.asyncio
+async def test_remove_while_pinned_wins_over_pending_replacement():
+    """Retire intent beats a deferred replacement for the same key."""
+    pool = BaseResourcePool("Test", item_limit=10, byte_limit=10**9)
+    await pool.put("k", _Obj("old"))
+    pool.pin("k")
+    assert await pool.put("k", _Obj("new")) is False  # replacement deferred
+    assert await pool.remove("k") is False  # retire deferred, wins
+    pool.unpin("k")
+    assert pool.get("k") is None
+
+
+@pytest.mark.asyncio
+async def test_put_after_pending_remove_supersedes_it():
+    """A re-register after a deferred remove is the latest intent and wins."""
+    pool = BaseResourcePool("Test", item_limit=10, byte_limit=10**9)
+    await pool.put("k", _Obj("old"))
+    pool.pin("k")
+    assert await pool.remove("k") is False
+    new = _Obj("new")
+    assert await pool.put("k", new) is False
+    pool.unpin("k")
+    assert pool.get("k") is new
+
+
 # --- Atomic acquire+pin via get_or_pin (integration) ---
 
 
