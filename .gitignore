@@ -172,6 +172,12 @@ config.yml.s4-on-*
 # Exception: visual QA screenshot dumps are binary, machine-generated and not a
 # decision record, so they stay local.
 reports/visual_qa_*
+reports/ui-layout-*/
+reports/completion_dom_measurements_*_shots/
+# Completed local audit scratch (interrogate TSVs); summaries land in docs/redteam/.
+.audit/
+# Local stash patch backups. Multi-MB patches stay local; never commit them.
+reports/stash_backups/
 # Raw Streamlit process logs (stdout/stderr captures), not decision evidence.
 reports/streamlit_*.txt
 # Misplaced duplicate output tree: the eval harness writes to reports/. Its
