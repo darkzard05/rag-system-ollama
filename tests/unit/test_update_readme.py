@@ -194,7 +194,7 @@ def test_generated_values_come_from_sources(repo: Path) -> None:
     assert "**1 unit test files** (plus 1 integration test files)" in text
     assert "unit coverage ≥70%" in text
     assert "| `models.thinking` | false |" in text
-    assert "| `rag.retriever.rerank_top_k` | 10 |" in text
+    assert "| `rag.prompts.grading.top_k` | 10 |" in text
     assert (
         "| `rag.prompts.grading.min_score_to_skip` | "
         "0.70 (FlashRank) / 0.45 (semantic) | Skip the LLM grade when"
