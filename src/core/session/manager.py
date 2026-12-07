@@ -744,7 +744,29 @@ class SessionManager:
 
     @classmethod
     def get_messages(cls, session_id: str | None = None) -> list[dict[str, Any]]:
-        return cls.get("messages", [], session_id=session_id)
+        messages = cls.get("messages", [], session_id=session_id)
+        if type(messages) is not list:
+            return messages
+        # ``get`` copies only the top-level list; the message dicts inside
+        # stayed aliased, so caller-side edits (outside the session lock)
+        # rewrote stored state. Copy each plain message dict plus its plain
+        # list/dict values one level deep — opaque values (Document 등)는
+        # 그대로 둔다. This stays O(messages) shallow work; the recursive
+        # plain-container copy _copy_value deliberately removed for perf
+        # (page_coords 등 거대 구조) is not reintroduced.
+        copied: list[Any] = []
+        for message in messages:
+            if type(message) is dict:
+                item = dict(message)
+                for key, value in item.items():
+                    if type(value) is list:
+                        item[key] = value[:]
+                    elif type(value) is dict:
+                        item[key] = dict(value)
+                copied.append(item)
+            else:
+                copied.append(message)
+        return copied
 
     @classmethod
     def add_message(

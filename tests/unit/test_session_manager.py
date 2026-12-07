@@ -300,6 +300,26 @@ def test_get_messages_returns_copy_not_shared_reference():
     assert snapshot is not stored
 
 
+def test_get_messages_nested_mutation_does_not_leak():
+    """Mutating a returned message dict must not rewrite stored state.
+
+    The list copy alone left each message dict aliased, so a caller editing
+    ``snapshot[0]["content"]`` (or injecting keys) outside the session lock
+    silently changed the stored conversation.
+    """
+    sid = "copy_nested_sid"
+    SessionManager.init_session(sid)
+    SessionManager.add_message("user", "hello", session_id=sid)
+
+    snapshot = SessionManager.get_messages(session_id=sid)
+    snapshot[0]["content"] = "MUTATED"
+    snapshot[0]["injected"] = True
+
+    stored = SessionManager.get_messages(session_id=sid)
+    assert stored[0]["content"] == "hello"
+    assert "injected" not in stored[0]
+
+
 # --- Lifecycle & Utility Tests ---
 
 
