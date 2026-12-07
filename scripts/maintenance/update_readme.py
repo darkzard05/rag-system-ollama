@@ -99,9 +99,9 @@ SETTING_ROWS: tuple[SettingRow, ...] = (
         "Queries shorter than this skip FlashRank and use RRF scores",
     ),
     SettingRow(
-        "rag.retriever.rerank_top_k",
         "rag.prompts.grading.top_k",
-        "Final rerank selection pool",
+        "rag.prompts.grading.top_k",
+        "Final rerank selection pool (code default 5 if unset)",
     ),
     SettingRow(
         "rag.prompts.grading.grade_top_n",
@@ -131,10 +131,10 @@ SETTING_ROWS: tuple[SettingRow, ...] = (
         "(per-engine thresholds)",
     ),
     SettingRow(
-        "rag.prompt_templates.citations.text_span",
-        "=<=200 chars (advisory)",
-        "Keep `text_span` under 200 chars; `maxLength: 200` is advisory only in "
-        "`json_object` mode (not enforced by a validator)",
+        "rag.prompt_templates.citations schema",
+        "=doc_id + anchor only",
+        "`anchor` maxLength 40 is advisory in `json_object` mode; "
+        "`text_span`/`section`/`page`/`score` are system-filled and must not be model-emitted",
     ),
     SettingRow(
         "rag.prompts.generate.generation_validation",

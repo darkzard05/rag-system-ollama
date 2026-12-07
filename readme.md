@@ -155,7 +155,7 @@ Each run writes `reports/eval_quality_<tag>_<ts>.json` and `.md` with per-questi
 | `rag.reranker.engine` | auto | Reranker engine: `auto` / `flashrank` / `semantic` (code default) |
 | `rag.reranker.max_length` | 384 | FlashRank max sequence length (512 default; 384 cuts CPU rerank latency at equal golden-set context recall) |
 | `rag.prompts.grading.min_score_to_skip` | 0.70 (FlashRank) / 0.45 (semantic) | Skip the LLM grade when the max rerank score reaches this (per-engine thresholds) |
-| `rag.prompt_templates.citations` schema | `doc_id` + `anchor` only | `anchor` `maxLength: 40` is advisory in `json_object` mode; `text_span`/`section`/`page`/`score` are filled by the system and must not be model-emitted |
+| `rag.prompt_templates.citations schema` | doc_id + anchor only | `anchor` maxLength 40 is advisory in `json_object` mode; `text_span`/`section`/`page`/`score` are system-filled and must not be model-emitted |
 | `rag.prompts.generate.generation_validation` | regen_on_short=true | S1 telemetry flags (over_budget_chars: 1400, regen_floor_chars: 700) |
 | `global_cache.enable_vector_cache` | true | Enable vector store (indexing results) caching (code default) |
 <!-- SETTINGS_END -->
