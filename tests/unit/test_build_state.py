@@ -168,6 +168,32 @@ def test_finalize_build_state_ignores_stale_same_file_rebuild() -> None:
     SessionManager.reset_all_state(sid)
 
 
+def test_finalize_build_state_ignored_after_reset_for_new_file() -> None:
+    """A stale finalize must not resurrect a build after a reset cleared it.
+
+    ``reset_for_new_file`` (new upload / clear) sets the stored build state to
+    ``None``. A late worker finalizing its old snapshot into that ``None``
+    slot must be ignored exactly like the stale-terminal and stale-newer-build
+    cases above — otherwise the panel shows the old file as DONE in a session
+    that has already moved on.
+    """
+    sid = "test-build-state-finalize-after-reset"
+    SessionManager.reset_all_state(sid)
+    SessionManager.init_build_state("A.pdf", "hashA", session_id=sid)
+    snapshot_a = SessionManager.get_build_state(session_id=sid)
+    assert snapshot_a is not None
+
+    SessionManager.reset_for_new_file(session_id=sid)
+    assert SessionManager.get_build_state(session_id=sid) is None
+
+    SessionManager.finalize_build_state(
+        complete_build(snapshot_a, cache_used=True), session_id=sid
+    )
+
+    assert SessionManager.get_build_state(session_id=sid) is None
+    SessionManager.reset_all_state(sid)
+
+
 def test_build_state_accessors_return_copies_not_live_ssot() -> None:
     """Mutating an init/update/finalize return must not tear the stored state."""
     sid = "test-build-state-alias"

@@ -1028,6 +1028,12 @@ class SessionManager:
             # cancel_build. A late completion or cancellation built from an
             # older snapshot must not overwrite the outcome already stored.
             current = st.get("build_state")
+            if current is None:
+                # No build owns this session (reset/clear already ran).
+                # A late finalize built from an older snapshot must not
+                # resurrect it — same contract as the stale guards below,
+                # applied to the empty slot instead of a replaced build.
+                return copy.copy(build)
             if isinstance(current, BuildState) and current is not build:
                 if is_terminal(current.phase):
                     return copy.copy(current)

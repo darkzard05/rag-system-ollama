@@ -40,6 +40,33 @@ async def test_clear_session_does_not_clear_other_sessions(monkeypatch):
     assert SessionManager.get("file_hash", session_id="sid_b") == "hash123"
 
 
+async def test_clear_session_defers_while_building(monkeypatch):
+    """Mid-build clear_session must defer like the generation guard does.
+
+    Resetting under an in-flight build strands the worker: its late finalize
+    lands in a freshly cleared session. The generation flag already defers
+    the clear; the build flag must do the same.
+    """
+    SessionManager.reset()
+    SessionManager.init_session("sid_building")
+    SessionManager.init_build_state(
+        "doc.pdf", "hash_building", session_id="sid_building"
+    )
+    assert (
+        SessionManager.get("is_building_rag", False, session_id="sid_building") is True
+    )
+
+    fake_rm = _build_fake_resource_manager()
+    monkeypatch.setattr("core.rag_core.get_resource_manager", lambda: fake_rm)
+
+    RAGSystem(session_id="sid_building").clear_session()
+
+    assert SessionManager.get_build_state(session_id="sid_building") is not None
+    assert (
+        SessionManager.get("is_building_rag", False, session_id="sid_building") is True
+    )
+
+
 async def test_clear_session_unregisters_orphan_document(monkeypatch):
     SessionManager.reset()
     SessionManager.init_session("sid_c")

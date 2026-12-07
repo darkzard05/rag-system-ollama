@@ -615,9 +615,10 @@ class RAGSystem:
         캐시를 파괴하므로 수행하지 않습니다. 현재 세션의 문서를 참조하는
         세션이 없을 때에만 해당 문서의 리트리버를 풀에서 제거합니다.
 
-        답변 생성/스트리밍 중에는 초기화를 연기합니다. 도중에 삭제하면
-        백그라운드 스트림 컨슈머의 청크가 새 세션 상태로 섞여 들어갑니다
-        (교차 턴 오염).
+        답변 생성/스트리밍 또는 문서 분석(빌드) 중에는 초기화를 연기합니다.
+        도중에 삭제하면 백그라운드 스트림 컨슈머의 청크가 새 세션 상태로
+        섞여 들어가고(교차 턴 오염), 늦게 끝나는 빌드 워커의 finalize가
+        비워진 세션에 옛 빌드 상태를 부활시킵니다.
         """
         self._ensure_session_context()
         if SessionManager.get(
@@ -625,6 +626,11 @@ class RAGSystem:
         ):
             logger.warning(
                 "[RAG] 답변 생성 중 세션 초기화 요청 — 스트림 종료 후 재시도하세요."
+            )
+            return
+        if SessionManager.get("is_building_rag", False, session_id=self.session_id):
+            logger.warning(
+                "[RAG] 문서 분석 중 세션 초기화 요청 — 분석 완료 후 재시도하세요."
             )
             return
 
