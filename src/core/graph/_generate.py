@@ -42,6 +42,7 @@ from common.query_signals import is_term_lookup_query
 from common.utils import coerce_citation_mapping, count_tokens_rough
 from core.graph._graph_core import (
     _QUERY_CACHE_VALUE_VERSION,
+    _config_file_hash,
     _dispatch_event,
     _doc_stable_id,
     _emit_query_timing,
@@ -1379,6 +1380,14 @@ async def generate(
                 if isinstance(stored_citations, list)
                 else []
             )
+            if docs:
+                # Replay only citations that belong to the current corpus.
+                # Legacy cache entries written under a superseded build's hash
+                # can carry foreign doc_ids; the pinned-hash key fixes new
+                # writes, membership filtering drops the old poisoned ones
+                # whenever the corpus is known at replay time.
+                valid_doc_ids = {_doc_stable_id(d) for d in docs}
+                citations = [c for c in citations if c.get("doc_id") in valid_doc_ids]
             if writer is not None:
                 if citations:
                     await _dispatch_event(
@@ -1750,7 +1759,11 @@ async def generate(
         and bool(str(result["response"]).strip())
     ):
         sid = _get_session_id(config)
-        file_hash = SessionManager.get("file_hash", session_id=sid, default=None)
+        # Bind the write to the build this query ran against, not the
+        # session hash a concurrent upload may have swapped in meanwhile.
+        file_hash = _config_file_hash(config) or SessionManager.get(
+            "file_hash", session_id=sid, default=None
+        )
         _schedule_query_cache_set(
             query=get_state_attr(state, "input", "") or "",
             response=result["response"],

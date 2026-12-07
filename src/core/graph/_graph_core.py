@@ -964,6 +964,23 @@ def _emit_query_timing(timings: dict[str, float]) -> None:
 # _generate 지연 import(함수 내부)는 순환 회피를 위해 유지한다.
 
 
+def _config_file_hash(config: RunnableConfig | None) -> str | None:
+    """prepare가 이 질의를 위해 고정(pin)한 file_hash를 config에서 꺼낸다.
+
+    prepare_query_config_or_build는 실제로 pin한 경우에만 configurable에
+    file_hash를 실어 보낸다. 세션 해시는 동시 업로드로 질의 도중 교체될 수
+    있으므로, 캐시 조회/쓰기처럼 빌드에 묶인 키는 세션 재독 대신 이 고정값을
+    우선해야 한다.
+    """
+    if config:
+        configurable = config.get("configurable")
+        if isinstance(configurable, dict):
+            fh = configurable.get("file_hash")
+            if isinstance(fh, str) and fh:
+                return fh
+    return None
+
+
 def _get_session_id(config: RunnableConfig | None = None) -> str:
     """Extract session_id from RunnableConfig or fall back to current context."""
     if config and "configurable" in config:

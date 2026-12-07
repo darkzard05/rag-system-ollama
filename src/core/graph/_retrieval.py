@@ -25,6 +25,7 @@ from common.query_signals import is_keyword_heavy_query, is_semantic_heavy_query
 from common.utils import doc_stable_id
 from core.graph._graph_core import (
     _add_stage_ms,
+    _config_file_hash,
     _ensure_query_cache_embedder,
     _enter_stage,
     _get_session_id,
@@ -150,7 +151,11 @@ async def preprocess(
     query_embedding: list[float] | None = None
 
     sid = _get_session_id(config)
-    file_hash = SessionManager.get("file_hash", session_id=sid, default=None)
+    # Prefer the hash this query was pinned to (config carrier); the session
+    # hash may already belong to a newer upload by the time we look up.
+    file_hash = _config_file_hash(config) or SessionManager.get(
+        "file_hash", session_id=sid, default=None
+    )
     has_doc = bool(file_hash)
 
     if has_doc and intent != "general":

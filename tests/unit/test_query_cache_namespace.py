@@ -205,6 +205,118 @@ async def test_different_file_hashes_do_not_collide(monkeypatch):
 
 
 # ----------------------------------------------------------------------------
+# (c2) 세션 해시가 중간에 교체돼도 고정(pinned) 빌드 해시로 조회해야 한다
+# ----------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_get_uses_pinned_config_hash_not_session(monkeypatch):
+    """prepare가 config에 실은 file_hash가 세션 해시보다 우선한다.
+
+    동시 업로드로 세션 file_hash가 NEWBUILDHASH로 교체된 뒤에도, 이 질의는
+    OLD 빌드에 고정돼 있으므로 캐시 조회는 OLD 네임스페이스에서 해야 한다.
+    """
+    monkeypatch.setattr("core.graph._preprocess.QUERY_CACHE_ENABLED", True)
+    monkeypatch.setattr("core.graph._preprocess.QUERY_CACHE_MIN_CONF", 0.85)
+
+    sid = "ns-session-pinned-get"
+    SessionManager.set("file_hash", "NEWBUILDHASH", session_id=sid)
+
+    fake_cm = _make_cache_manager(
+        {
+            "response": "cached answer",
+            "confidence": 0.99,
+            "version": _QUERY_CACHE_VALUE_VERSION,
+        }
+    )
+    config = _base_config(sid)
+    config["configurable"]["file_hash"] = "OLDBUILDHASH"
+    try:
+        with (
+            patch("core.graph._preprocess.get_cache_manager", return_value=fake_cm),
+            patch(
+                "core.graph._preprocess._ensure_query_cache_embedder",
+                new=AsyncMock(),
+            ),
+        ):
+            await preprocess(_base_state("pinned query"), config, writer=None)
+        assert fake_cm.get.call_args.args[0].startswith("OLDBUILDHASH~")
+    finally:
+        SessionManager.delete("file_hash", session_id=sid)
+
+
+@pytest.mark.asyncio
+async def test_set_uses_pinned_config_hash_not_session(monkeypatch):
+    """생성 도중 세션 해시가 교체돼도 캐시 쓰기는 질의의 빌드 해시에 묶인다."""
+    monkeypatch.setattr("core.graph._generate.QUERY_CACHE_ENABLED", True)
+    monkeypatch.setattr("core.graph._generate.QUERY_CACHE_MIN_CONF", 0.0)
+
+    sid = "ns-session-pinned-set"
+    SessionManager.set("file_hash", "NEWBUILDHASH", session_id=sid)
+
+    llm = MagicMock()
+    llm.bind.return_value = llm
+
+    async def fake_astream(*args, **kwargs):
+        # Concurrent upload replaces the session hash mid-generation.
+        SessionManager.set("file_hash", "NEWBUILDHASH", session_id=sid)
+        yield SimpleNamespace(content="hello there", response_metadata={})
+
+    llm.astream = fake_astream
+    llm._convert_chunk_to_thought_and_content = lambda chunk: (chunk.content, None)
+
+    state = _base_state("pinned query", intent="general", relevant_docs=[])
+    config = _base_config(sid)
+    config["configurable"]["llm"] = llm
+    config["configurable"]["file_hash"] = "OLDBUILDHASH"
+
+    fake_cm = _make_cache_manager(None)
+    try:
+        with (
+            patch("core.graph._generate.get_cache_manager", return_value=fake_cm),
+            patch(
+                "core.graph._generate._ensure_query_cache_embedder",
+                new=AsyncMock(),
+            ),
+        ):
+            await generate(state, config, writer=None)
+            for _ in range(200):
+                if fake_cm.set.call_count:
+                    break
+                await asyncio.sleep(0.01)
+        assert fake_cm.set.call_args.args[0].startswith("OLDBUILDHASH~")
+    finally:
+        SessionManager.delete("file_hash", session_id=sid)
+
+
+@pytest.mark.asyncio
+async def test_cached_replay_drops_citations_absent_from_docs():
+    """캐시 인용은 현재 문서 멤버십을 통과한 것만 재생한다 (docs가 있을 때)."""
+    from langchain_core.documents import Document
+
+    from core.graph._graph_core import _doc_stable_id
+
+    doc = Document(
+        page_content="real content alpha beta",
+        metadata={"page": 1, "source": "doc.pdf"},
+    )
+    real_id = _doc_stable_id(doc)
+    state = _base_state(
+        "cached query",
+        relevant_docs=[doc],
+        intent="general",
+        is_cached=True,
+        cached_response="cached old answer",
+        cached_citations=[
+            {"doc_id": real_id, "text_span": "real", "section": "S", "page": 1},
+            {"doc_id": "STALE999", "text_span": "x", "section": "s", "page": 1},
+        ],
+    )
+    config = _base_config("ns-session-replay")
+    config["configurable"]["llm"] = MagicMock()
+    result = await generate(state, config, writer=None)
+    assert [c.get("doc_id") for c in result["citations"]] == [real_id]
+
+
+# ----------------------------------------------------------------------------
 # (d) 같은 문서·질의라도 LLM 모델이 바뀌면 캐시를 공유하지 않는다
 # ----------------------------------------------------------------------------
 @pytest.mark.asyncio
