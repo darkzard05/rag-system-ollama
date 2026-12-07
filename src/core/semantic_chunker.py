@@ -590,7 +590,7 @@ class EmbeddingBasedSemanticChunker:
                     ),
                     timeout=10.0,
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 logger.error("[Chunker] 캐시 저장 타임아웃 (일부 항목 미저장 가능)")
                 raise
 

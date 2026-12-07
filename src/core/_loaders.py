@@ -208,7 +208,7 @@ async def _aembed_retry_loop(
     for attempt in range(_EMBED_RETRY_MAX_ATTEMPTS):
         try:
             return await attempt_fn()
-        except asyncio.TimeoutError as exc:
+        except TimeoutError as exc:
             last_exc = exc
         except Exception as exc:
             last_exc = exc
@@ -506,7 +506,7 @@ async def _warmup_models() -> None:
             warm_llm = bind_warmup_llm(llm)
             await warm_llm.ainvoke("warmup")
         logger.info("[WARMUP] LLM+임베더 프리웜 정상 완료")
-    except (asyncio.TimeoutError, TimeoutError) as e:
+    except TimeoutError as e:
         logger.debug(f"[WARMUP] LLM 프리웜 건너뜀 (타임아웃 또는 양보): {e}")
     except Exception as e:
         logger.debug(f"[WARMUP] LLM 프리웜 실패: {e}")

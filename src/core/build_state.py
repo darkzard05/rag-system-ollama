@@ -10,10 +10,10 @@ from __future__ import annotations
 import time
 import uuid
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 
 
-class BuildPhase(str, Enum):
+class BuildPhase(StrEnum):
     """빌드 파이프라인 위상. 터미널은 DONE/ERROR/CANCELLED."""
 
     IDLE = "idle"

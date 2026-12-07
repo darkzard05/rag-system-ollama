@@ -856,7 +856,7 @@ class ResourceCoordinator:
                             asyncio.shield(acquire_task), timeout=wait_seconds
                         )
                         acquired = True
-                    except (asyncio.TimeoutError, asyncio.CancelledError):
+                    except (TimeoutError, asyncio.CancelledError):
                         if (
                             acquire_task.done()
                             and not acquire_task.cancelled()
@@ -872,7 +872,7 @@ class ResourceCoordinator:
 
                             acquire_task.add_done_callback(_cleanup_late_acquire)
                         raise
-            except asyncio.TimeoutError as e:
+            except TimeoutError as e:
                 raise LLMInferenceError(
                     reason="timeout",
                     details={
