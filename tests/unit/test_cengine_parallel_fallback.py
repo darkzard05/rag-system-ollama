@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, patch
 import fitz  # pymupdf
 import pytest
 
+from common.exceptions import PDFProcessingError
 from core.document_processor import load_pdf_docs, open_pdf_document
 
 
@@ -94,3 +95,49 @@ async def test_cengine_fallback_parallel_matches_sequential(tmp_path):
     # 4) 텍스트 내용이 순차 추출과 일치
     texts = [d.page_content.strip() for d in docs]
     assert texts == [expected[i]["text"] for i in range(1, len(page_texts) + 1)]
+
+
+@pytest.mark.asyncio
+async def test_cengine_page_failure_fails_the_build(tmp_path):
+    """A page the C-Engine cannot extract must fail the load, not vanish.
+
+    The C-Engine is the last fallback in the parallel → sequential →
+    C-Engine chain, so there is no further retry: substituting an empty
+    placeholder page silently indexes a partial document and reports DONE.
+    The build must fail with PDFProcessingError instead.
+    """
+    pdf_path = tmp_path / "doc.pdf"
+    doc = fitz.open()
+    for text in ("alpha page one content", "bravo page two content"):
+        page = doc.new_page()
+        page.insert_text((72, 72), text)
+    doc.save(str(pdf_path))
+    doc.close()
+
+    def failing_page(file_path, page_idx, do_extract_words):
+        if page_idx == 1:
+            raise RuntimeError("page 2 extraction exploded")
+        return {
+            "text": "alpha page one content",
+            "metadata": {"page": page_idx + 1},
+            "words": [],
+            "tables": [],
+        }
+
+    _coord_cache_module = importlib.import_module("cache.coord_cache")
+    with (
+        patch(
+            "pymupdf4llm.to_markdown",
+            side_effect=RuntimeError("ONNXRuntimeError forced fallback"),
+        ),
+        patch(
+            "core.document_processor._extract_page_c_engine",
+            side_effect=failing_page,
+        ),
+        patch("core.document_processor.compute_file_hash", return_value="testhash"),
+        patch("core.document_processor.SessionManager"),
+        patch.object(_coord_cache_module, "coord_cache") as cc,
+    ):
+        cc.save_coords = AsyncMock(side_effect=lambda *a, **k: None)
+        with pytest.raises(PDFProcessingError):
+            await load_pdf_docs(str(pdf_path), "doc.pdf")

@@ -549,6 +549,7 @@ async def load_pdf_docs(
                     max_workers = min(total_pages, os.cpu_count() or 4) or 1
                     # C-Engine 폴백은 자체 리스트를 채운 뒤 accumulator에 넘긴다.
                     c_engine_chunks: list[Any] = [None] * total_pages
+                    failed_pages: list[int] = []
                     with ThreadPoolExecutor(max_workers=max_workers) as executor:
                         future_to_idx = {
                             executor.submit(
@@ -571,12 +572,12 @@ async def load_pdf_docs(
                                     f"[RAG] [PDF] C-Engine 페이지 {page_idx + 1} 추출 실패: "
                                     f"{page_e}"
                                 )
-                                c_engine_chunks[page_idx] = {
-                                    "text": "",
-                                    "metadata": {"page": page_idx + 1},
-                                    "words": [],
-                                    "tables": [],
-                                }
+                                # C-Engine is the last fallback in the chain —
+                                # no further extractor retries this page. Record
+                                # the failure and fail the load below instead of
+                                # substituting an empty placeholder page, which
+                                # silently indexes a partial document as DONE.
+                                failed_pages.append(page_idx)
                             # 진행률 콜백은 메인 스레드에서만 호출(스레드 안전).
                             # 완료 건수 기준이라 완료 순서와 무관하게 단조 증가한다.
                             emit_progress(
@@ -584,6 +585,12 @@ async def load_pdf_docs(
                                 _extraction_progress_pct(completed, total_pages),
                                 detail=f"Page {page_idx + 1}/{total_pages}",
                             )
+                    if failed_pages:
+                        failed_page_nums = sorted(p + 1 for p in failed_pages)
+                        raise RuntimeError(
+                            "C-Engine 페이지 추출 실패: "
+                            f"{failed_page_nums} (총 {total_pages}페이지 중)"
+                        ) from None
                     page_chunks = c_engine_chunks
 
                 emit_progress(
