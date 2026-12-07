@@ -218,6 +218,21 @@ def _pinned_file_hash(config: Any) -> str | None:
     return None
 
 
+def _pinned_retriever_embedder_key(config: Any) -> str | None:
+    """prepare가 함께 고정한 리트리버 풀의 임베더 구분자를 꺼낸다.
+
+    file_hash와 대를 이뤄 질의가 pin한 (문서, 임베더) 변형을 정확히 해제하기
+    위한 운반체다. 없으면 None — unpin은 구 키(file_hash만)로 폴백한다.
+    """
+    if isinstance(config, dict):
+        configurable = config.get("configurable")
+        if isinstance(configurable, dict):
+            ek = configurable.get("retriever_embedder_key")
+            if isinstance(ek, str) and ek:
+                return ek
+    return None
+
+
 def _dedup_docs(docs: list, seen: set[str]) -> list:
     """rewrite 루프 재실행 시 중복 도착 문서를 제거합니다.
 
@@ -290,6 +305,7 @@ class RAGSystem:
         # O2: unpin exactly the hash prepare pinned (carried in config), not
         # a session hash a concurrent upload may have replaced meanwhile.
         file_hash = _pinned_file_hash(config)
+        retriever_embedder_key = _pinned_retriever_embedder_key(config)
         # The UI sets this flag before streaming. The API calls aquery directly,
         # so mark the turn here too. clear_session() uses the flag to defer a
         # reset until the in-flight answer stops writing into the session.
@@ -371,7 +387,9 @@ class RAGSystem:
             # 여기서 조건부로 유지하면 pin refcount가 쿼리 수만큼 누적되어
             # clear_session의 unregister가 영원히 실패한다.
             if file_hash:
-                get_resource_manager().unpin_retrievers(file_hash)
+                get_resource_manager().unpin_retrievers(
+                    file_hash, embedder_key=retriever_embedder_key
+                )
 
     async def astream(self, query: str, model_name: str | None = None):
         self._ensure_session_context()
@@ -381,6 +399,7 @@ class RAGSystem:
         # O2: same pinned-hash carrier as aquery — _safe_unpin releases
         # exactly the hash prepare pinned for this stream.
         file_hash = _pinned_file_hash(config)
+        retriever_embedder_key = _pinned_retriever_embedder_key(config)
         unpinned = False
 
         # aquery와 동일하게 이 스트림이 is_generating_answer를 소유한다.
@@ -406,7 +425,9 @@ class RAGSystem:
             nonlocal unpinned
             if not unpinned and file_hash:
                 unpinned = True
-                get_resource_manager().unpin_retrievers(file_hash)
+                get_resource_manager().unpin_retrievers(
+                    file_hash, embedder_key=retriever_embedder_key
+                )
 
         try:
             rag_engine = await self._get_rag_engine()

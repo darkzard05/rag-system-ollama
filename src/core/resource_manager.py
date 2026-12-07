@@ -1241,33 +1241,69 @@ class ResourceCoordinator:
             if k2 is not None:
                 self.models.unpin(k2)
 
+    @staticmethod
+    def retriever_pool_key(file_hash: str, embedder_key: str | None = None) -> str:
+        """Pool key for one (document, embedder) retriever variant.
+
+        The disk vector cache already namespaces by embedding model; the
+        in-memory pool must too, or an embedding-model swap silently serves
+        vectors built by the previous embedder. ``embedder_key=None`` keeps
+        the legacy bare file_hash key for direct pool callers.
+        """
+        if embedder_key:
+            return f"{file_hash}::{embedder_key}"
+        return file_hash
+
     async def get_retrievers(
         self,
         file_hash: str,
         build_fn: Callable[..., Any] | None,
         *args: Any,
+        embedder_key: str | None = None,
         **kwargs: Any,
     ) -> tuple[Any, Any]:
-        res = await self.get_or_build(
-            self.retrievers, file_hash, build_fn, *args, **kwargs
-        )
-        self.retrievers.pin(file_hash)
+        key = self.retriever_pool_key(file_hash, embedder_key)
+        res = await self.get_or_build(self.retrievers, key, build_fn, *args, **kwargs)
+        self.retrievers.pin(key)
         return res
 
-    def unpin_retrievers(self, file_hash: str):
+    def unpin_retrievers(self, file_hash: str, embedder_key: str | None = None):
         """사용이 끝난 리트리버의 핀을 해제하여 퇴출 가능하게 합니다."""
-        self.retrievers.unpin(file_hash)
+        self.retrievers.unpin(self.retriever_pool_key(file_hash, embedder_key))
 
     async def register_retrievers(
-        self, file_hash: str, vector_store: Any, bm25_retriever: Any
+        self,
+        file_hash: str,
+        vector_store: Any,
+        bm25_retriever: Any,
+        embedder_key: str | None = None,
     ) -> bool:
         # 새로 빌드된 리트리버를 등록 단계에서 자체 퇴출하지 않는다.
         # 호스트 압력은 get_or_build 에서 부재 시에만 처리한다.
         # pinned 키 교체면 False(보류) — 마지막 unpin에서 적용된다.
-        return await self.retrievers.put(file_hash, (vector_store, bm25_retriever))
+        key = self.retriever_pool_key(file_hash, embedder_key)
+        return await self.retrievers.put(key, (vector_store, bm25_retriever))
 
-    async def unregister_retrievers(self, file_hash: str) -> bool:
-        return await self.retrievers.remove(file_hash)
+    async def unregister_retrievers(
+        self, file_hash: str, embedder_key: str | None = None
+    ) -> bool:
+        if embedder_key:
+            return await self.retrievers.remove(
+                self.retriever_pool_key(file_hash, embedder_key)
+            )
+        # No embedder named: retire every variant of this document (clear /
+        # new-upload cleanup owns the whole file_hash, not one embedder).
+        with self.retrievers._lock:
+            keys = [
+                k
+                for k in self.retrievers._pool
+                if k == file_hash or k.startswith(f"{file_hash}::")
+            ]
+        removed_all = True
+        for key in keys:
+            if not await self.retrievers.remove(key):
+                removed_all = False
+        return removed_all
 
     def get_client(self, host: str):
         return self.clients.get_sync_client(host)

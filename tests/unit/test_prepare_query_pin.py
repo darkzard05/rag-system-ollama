@@ -71,7 +71,10 @@ async def test_concurrent_prepare_builds_hash_once():
             await asyncio.sleep(0.2)
             vector_store = MagicMock()
             vector_store.as_retriever.return_value = MagicMock()
-            await coordinator.retrievers.put(file_hash, (vector_store, MagicMock()))
+            # Mirror the real build contract: registration lands under the
+            # (file_hash, embedder) pool key prepare looks up.
+            pool_key = coordinator.retriever_pool_key(file_hash, "emb-model")
+            await coordinator.retrievers.put(pool_key, (vector_store, MagicMock()))
             return "built"
 
         results = await asyncio.gather(
@@ -83,6 +86,7 @@ async def test_concurrent_prepare_builds_hash_once():
         assert len(results) == 2
         for cfg in results:
             assert cfg["configurable"]["file_hash"] == file_hash
+            assert cfg["configurable"]["retriever_embedder_key"] == "emb-model"
     finally:
         coordinator.reset()
         SessionManager.reset_all_state(sid)

@@ -50,6 +50,20 @@ class _CommittedFile(NamedTuple):
     file_name: str | None
 
 
+def _embedder_identity(embedder: Any) -> str:
+    """Embedder 신원 문자열 — 리트리버 풀 키의 임베더 구분자.
+
+    prepare(조회)와 build(등록)가 반드시 같은 규칙으로 계산해야 같은 풀 키에
+    만나므로 한 곳에서만 파생한다. 문자열 속성이 없는 임베더는 ``unknown``
+    버킷을 공유한다 (기존 벡터 캐시 신원의 폴백과 동일).
+    """
+    for attr in ("model", "model_name"):
+        value = getattr(embedder, attr, None)
+        if isinstance(value, str) and value:
+            return value
+    return "unknown"
+
+
 def _warmup_faiss_import() -> None:
     """FAISS/torch 첫회 import 비용을 선행 로드한다 (P3 cold 5s 회피).
 
@@ -452,6 +466,9 @@ class PipelineBuilder:
             or getattr(embedder, "model_name", None)
             or "unknown"
         )
+        # Retriever pool identity must match prepare_query_config_or_build's
+        # derivation for the same embedder object.
+        embedder_key = _embedder_identity(embedder)
         cache = VectorStoreCache(file_path, emb_model_name, file_hash=file_hash)
 
         # 1. 캐시 시도 (동기 파일/FAISS/BM25 I/O이므로 이벤트 루프 offload)
@@ -482,6 +499,7 @@ class PipelineBuilder:
                         on_event=on_event,
                         check_cancelled=check_cancelled,
                         cancel=cancel,
+                        embedder_key=embedder_key,
                     )
                     _check()
                     return f"'{file_name}' 캐시 데이터 로드 완료", True
@@ -610,6 +628,7 @@ class PipelineBuilder:
             on_event=on_event,
             check_cancelled=check_cancelled,
             cancel=cancel,
+            embedder_key=embedder_key,
         )
         _t_register_ms = (time.perf_counter() - _t0) * 1000.0
 
@@ -650,6 +669,7 @@ class PipelineBuilder:
         on_event: Callable[[BuildEvent], Any] | None = None,
         check_cancelled: Callable[[], bool] | None = None,
         cancel: asyncio.Event | None = None,
+        embedder_key: str | None = None,
     ) -> None:
         """생성된 리소스를 전역 풀에 등록하고 세션을 초기화합니다.
 
@@ -668,7 +688,7 @@ class PipelineBuilder:
             invalidate_graph_cache()
         _, workflow = await asyncio.gather(
             get_resource_manager().register_retrievers(
-                file_hash, vector_store, bm25_retriever
+                file_hash, vector_store, bm25_retriever, embedder_key=embedder_key
             ),
             build_graph(),
         )
@@ -787,6 +807,10 @@ async def prepare_query_config_or_build(
 
     pdf_file_path = SessionManager.get("pdf_file_path", session_id=session_id)
     coordinator = get_resource_manager()
+    # Same derivation _build_impl uses when registering, so the pool lookup
+    # and the post-build fetch below land on the same (hash, embedder) key.
+    embedder_key = _embedder_identity(embedder)
+    retriever_pool_key = coordinator.retriever_pool_key(file_hash, embedder_key)
 
     async def _build_and_fetch_retrievers() -> Any:
         # B3: route the self-heal rebuild through the coordinator build lock
@@ -804,7 +828,7 @@ async def prepare_query_config_or_build(
             ),
             embedder=embedder,
         )
-        built = coordinator.retrievers.get(file_hash)
+        built = coordinator.retrievers.get(retriever_pool_key)
         if built is None:
             raise VectorStoreError(
                 details={"reason": "빌드 후 리트리버 미등록", "file_hash": file_hash}
@@ -823,10 +847,12 @@ async def prepare_query_config_or_build(
     try:
         if pdf_file_path and build_fn is not None:
             result = await coordinator.get_retrievers(
-                file_hash, _build_and_fetch_retrievers
+                file_hash, _build_and_fetch_retrievers, embedder_key=embedder_key
             )
         else:
-            result = await coordinator.get_retrievers(file_hash, None)
+            result = await coordinator.get_retrievers(
+                file_hash, None, embedder_key=embedder_key
+            )
         pinned = True
     except ValueError:
         if pdf_file_path and build_fn is not None:
@@ -874,7 +900,7 @@ async def prepare_query_config_or_build(
         # finally가 실행되지 않을 수 있으므로 여기서 선해제해 누수를 방지한다.
         # (이중 unpin은 BaseResourcePool.unpin이 흡수하므로 안전.)
         if pinned:
-            coordinator.retrievers.unpin(file_hash)
+            coordinator.unpin_retrievers(file_hash, embedder_key=embedder_key)
         raise
 
     # Tier1.5: 체크포인터 thread 등록 — thread 생성 단일 주입점. 상한(128)
@@ -901,4 +927,7 @@ async def prepare_query_config_or_build(
     # must not unpin a hash they do not own.
     if pinned:
         configurable["file_hash"] = file_hash
+        # Same pinning contract for the embedder half of the pool key, so the
+        # query finally unpins exactly the variant prepare pinned.
+        configurable["retriever_embedder_key"] = embedder_key
     return {"configurable": configurable}
