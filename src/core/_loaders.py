@@ -243,6 +243,21 @@ class _PayloadCappedEmbeddings(Embeddings):
     def __init__(self, delegate: Embeddings) -> None:
         self._delegate = delegate
 
+    @property
+    def model(self) -> Any:
+        """내부 임베더의 모델 식별자를 위임합니다.
+
+        위임이 없으면 ``MemoizingEmbedding.model``도 None이 되어 파이프라인의
+        임베더 신원이 ``unknown``으로 붕괴하고, 서로 다른 HF 모델이 하나의
+        벡터 캐시 디렉터리를 공유합니다 (MemoizingEmbedding과 동일 계약).
+        """
+        return getattr(self._delegate, "model", None)
+
+    @property
+    def model_name(self) -> Any:
+        """내부 임베더의 모델명을 위임합니다 (``model`` 미보유 임베더 대비)."""
+        return getattr(self._delegate, "model_name", None)
+
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         return self._embed_groups(_split_by_payload_size(texts))
 

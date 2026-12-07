@@ -198,3 +198,39 @@ class TestResolveEmbeddingBatchSize:
         ):
             assert _resolve_embedding_batch_size("cuda") == 16
         mock_logger.warning.assert_called()
+
+
+# ---------------------------------------------------------------------------
+# _PayloadCappedEmbeddings 모델 식별 위임 (HF 체인)
+# ---------------------------------------------------------------------------
+
+
+class TestPayloadCappedModelIdentity:
+    def test_delegates_model_and_model_name(self) -> None:
+        """HF 체인 Memoizing→Capped→HF 에서 모델명이 'unknown'으로 붕괴하면
+        서로 다른 HF 임베더가 하나의 벡터 캐시 신원을 공유한다."""
+        from langchain_core.embeddings import Embeddings
+
+        from core._loaders import _PayloadCappedEmbeddings
+        from core.model_loader import MemoizingEmbedding
+
+        class FakeHF(Embeddings):
+            model_name = "org/model-A"
+
+            def embed_documents(self, texts: list[str]) -> list[list[float]]:
+                return [[0.0] for _ in texts]
+
+            def embed_query(self, text: str) -> list[float]:
+                return [0.0]
+
+        capped = _PayloadCappedEmbeddings(FakeHF())
+        assert capped.model_name == "org/model-A"
+
+        memo = MemoizingEmbedding(capped)
+        assert memo.model_name == "org/model-A"
+        # pipeline_builder 의 신원 해석과 동일한 순서로도 읽혀야 한다.
+        assert (
+            getattr(memo, "model", None)
+            or getattr(memo, "model_name", None)
+            or "unknown"
+        ) == "org/model-A"
