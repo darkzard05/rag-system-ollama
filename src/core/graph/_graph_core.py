@@ -720,7 +720,14 @@ def _recover_citations(blob: str) -> list[dict[str, Any]]:
 
     # `[doc:<id>]` 토큰이 객체 키로 승격된 형태({"doc:<id>": "<anchor>"})를
     # 복구한다. 소형 모델이 스키마 대신 doc 토큰을 키로 쓰는 이탈 케이스.
+    # 1차 경로와 동일하게 실제 citations 배열 범위 안에서만 찾는다 — 범위 밖
+    # (final_answer 에코, 중첩 meta 등)의 토큰을 인용으로 승격하면 가짜
+    # 인용이 멤버십 검증을 통과해 사용자에게 도달한다.
     for key_m in re.finditer(r'"\s*doc\s*:\s*([^"\\]+?)\s*"\s*:\s*', blob):
+        if not (search_from <= key_m.start() < scan_end):
+            continue
+        if not _is_object_key(blob, key_m.start()):
+            continue
         token = key_m.group(1).strip().rstrip("”’")
         if not token:
             continue

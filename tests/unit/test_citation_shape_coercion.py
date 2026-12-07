@@ -153,6 +153,29 @@ def test_recover_citations_mapping_form() -> None:
     ]
 
 
+def test_recover_citations_mapping_fallback_ignores_answer_echo() -> None:
+    """An unescaped doc-token echoed in final_answer is not a citation.
+
+    The citations array is explicitly empty; the mapping-form fallback must
+    stay inside the real array range (like the primary doc_id path) instead
+    of promoting tokens found anywhere in the blob.
+    """
+    blob = (
+        '{"final_answer": "참고 "doc:docA": "echo-anchor" 입니다", '
+        '"citations": [], "confidence": 0.9,}'
+    )
+    assert _recover_citations(blob) == []
+
+
+def test_recover_citations_mapping_fallback_ignores_nested_meta() -> None:
+    """A doc-token in a nested meta object after the empty array is not a citation."""
+    blob = (
+        '{"final_answer":"real answer","citations":[],'
+        '"meta":{"doc:docA":"nested-anchor"},"confidence":0.9,}'
+    )
+    assert _recover_citations(blob) == []
+
+
 def test_recover_citations_preserves_brace_inside_anchor() -> None:
     blob = (
         '{"final_answer": "ans", "citations": ['
