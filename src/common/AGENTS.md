@@ -10,7 +10,7 @@ Shared utilities, configuration management, and resilience patterns for the RAG 
 - `utils.py`: General purpose utility functions (hashing, background workers, cache helpers).
 - `constants.py`: Global constants.
 - `logging_config.py`: Standardized logging configuration.
-- `circuit_breaker.py`: Resilience patterns for external calls.
+- `resilience.py`: Resilience patterns for external calls (`CircuitBreaker`).
 - `async_worker.py`: Async task executor replacing `nest_asyncio`.
 
 ## WHERE TO LOOK
@@ -21,7 +21,7 @@ Shared utilities, configuration management, and resilience patterns for the RAG 
 | Add text processing utility | `src/common/text_utils.py` | Consider tokenization impact |
 | Update global constants | `src/common/constants.py` | |
 | Modify logging behavior | `src/common/logging_config.py` | |
-| Add resilience pattern | `src/common/circuit_breaker.py` | |
+| Add resilience pattern | `src/common/resilience.py` | |
 | Run async background work | `src/common/async_worker.py` | Prefer `AsyncWorker` over raw threads |
 
 ## CONVENTIONS

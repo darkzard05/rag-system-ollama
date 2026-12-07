@@ -1,24 +1,19 @@
 # Infrastructure Agents
 
 ## OVERVIEW
-Infrastructure management including deployment, error recovery, and system rollback.
+This package is currently empty of implementation. It holds only `__init__.py`.
+Deployment, rollback, migration, and task-execution modules do not exist here.
 
 ## WHERE TO LOOK
 | Task | File | Role |
 | :--- | :--- | :--- |
-| Deployment | `deployment_manager.py` | Manages versioning, environments, and artifact deployment |
-| Rollback | `rollback_system.py` | Handles checkpoints and recovery plans |
-| Error Recovery | `error_recovery.py` | Implements retry policies and timeout management |
-| Migrations | `migration_system.py` | Manages database and schema migrations |
-| Notifications | `notification_system.py` *(deleted — consolidated into `services/monitoring/notification_system.py`)* | Centralized system status and error alerting |
-| Task Execution | `task_service.py` | Manages background infrastructure tasks |
+| Notifications | `src/services/monitoring/notification_system.py` | `SystemNotifier` for system status and error alerting |
+| Resource pooling | `src/core/resource_manager.py` | Model and retriever pools with VRAM pressure eviction |
 
 ## CONVENTIONS
-- Use `DeploymentStatus`, `RollbackStatus`, and `MigrationStatus` enums for state tracking.
-- All infrastructure operations must be thread-safe (use `RLock`).
-- Errors must be reported via `SystemNotifier`.
+- Report errors via `SystemNotifier`.
+- Never use bare `except: pass` in recovery logic.
 
 ## ANTI-PATTERNS
-- Do not bypass `DeploymentManager` when deploying new versions.
-- Avoid manual file manipulation; use `RollbackSystem` for state changes.
-- Never use bare `except: pass` in recovery logic.
+- Do not document modules that are not in this package.
+- Do not add deployment or rollback logic here without a concrete caller.

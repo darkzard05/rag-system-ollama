@@ -42,8 +42,8 @@
 - **Faster first query:** embedding model, FlashRank ONNX, and the default LLM are preloaded at build time (silently skipped on failure); `num_ctx` raised to 10240.
 - **GPU batch embedding:** the Ollama embedder now picks batch size from available VRAM (`embedding_batch_size: auto`), cutting embedding HTTP round-trips.
 - **Non-blocking cache I/O:** DiskCache operations run on a worker thread (`asyncio.to_thread`) with an incremental size counter and an optional `persist_to_disk=False` fast path.
-- **Streamlit 1.60:** upgrade fixes a pdf-viewer scroll regression; hash-based PDF serving (`/api/v1/pdf/{hash}`) is path-injection-safe with multi-page highlight coordinates.
-- **Eval harness:** `scripts/eval_quality.py` measures P@1/MRR@5/TTFT/tokens-per-sec + LLM judge score per run into `reports/`.
+- **Streamlit 1.66.1:** current pin; hash-based PDF serving (`/api/v1/pdf/{hash}`) is path-injection-safe with multi-page highlight coordinates.
+- **Eval harness:** `scripts/evaluation/eval_quality.py` measures P@1/MRR@5/TTFT/tokens-per-sec + LLM judge score per run into `reports/`.
 - **Incremental citations (2026-09 → 10):** streaming now emits `citations_add` events as citations are confirmed mid-stream (`PartialCitationScanner`), merged client-side without waiting for the final answer.
 - **Lean retrieval + coord memo (2026-09 → 10):** FAISS stores lean metadata (coordinates stripped to `CoordCacheManager` + TTL `annotation_memo`); retriever restored to `k=18`, rerank pool `top_k=10`, grading window `grade_top_n=5` (F3 rank-drop fix: citations observed at rank 4–5).
 - **BuildState SSoT + reference prewarm (2026-10):** document analysis panel unified on `BuildState`; reference list prefetches/hydrates non-blocking with order preservation and session-copy isolation.
@@ -113,14 +113,11 @@ python scripts/measure_tail.py
 python scripts/verify_citation_tail.py
 python scripts/gate_tail.py
 
-# Verify section metadata extraction
-python scripts/verify_section_metadata.py
-
 # Integrity check (style, typing, RAG logic)
 python scripts/maintenance/verify_integrity.py
 ```
 
-CI enforces unit coverage ≥70% (`--cov-fail-under=70`) and additionally runs `bandit`, `pip-audit`, and the integration tests: `test_rag_integration`, `test_streamlit_ui_lifecycle`, `test_streaming_response`, `test_caching_system`, `test_api_auth_login`, `test_api_pdf_serving`, `test_global_exception_handler`, `test_ownership_hardening`, `test_pdf_library_retention`, `test_stream_error_isolation`, `test_api_endpoints`, `test_incremental_citation_dispatch` (32 integration tests total).
+CI enforces unit coverage ≥70% (`--cov-fail-under=70`) and additionally runs `bandit`, `pip-audit`, and the integration tests under `tests/integration/` (32 files).
 
 ---
 
@@ -130,10 +127,10 @@ Evaluate retrieval and answer quality end to end with the built-in harness:
 
 ```bash
 # Full run: retrieval + generation + judge scoring
-python scripts/eval_quality.py --tag <tag> --testset_n 3
+python scripts/evaluation/eval_quality.py --tag <tag> --testset_n 3
 
 # Retrieval-only: skip the LLM judge for faster iteration
-python scripts/eval_quality.py --tag <tag> --no-llm
+python scripts/evaluation/eval_quality.py --tag <tag> --no-llm
 ```
 
 Each run writes `reports/eval_quality_<tag>_<ts>.json` and `.md` with per-question metrics (P@1, MRR@5, TTFT, tokens/sec) plus an average judge score.
@@ -152,13 +149,13 @@ Each run writes `reports/eval_quality_<tag>_<ts>.json` and `.md` with per-questi
 | `models.allow_concurrent_inference` | false | T2 load-test gate: effective inference bound stays 1 until load gate passes |
 | `rag.retriever.search_kwargs.k` | 18 | Stage-1 candidate pool (matches `dynamic_top_k.max_candidates`) |
 | `rag.retriever.min_rerank_chars` | 6 | Queries shorter than this skip FlashRank and use RRF scores |
-| `rag.retriever.rerank_top_k` | 10 | Final rerank selection pool |
+| `rag.prompts.grading.top_k` | 10 | Final rerank selection pool (code default 5 if unset) |
 | `rag.prompts.grading.grade_top_n` | 5 | Docs passed to grading (widened 3→5: citations observed at rank 4–5) |
 | `rag.parsing.hydration_mode` | precision_clip | PDF coordinate extraction mode for highlighting |
 | `rag.reranker.engine` | auto | Reranker engine: `auto` / `flashrank` / `semantic` (code default) |
 | `rag.reranker.max_length` | 384 | FlashRank max sequence length (512 default; 384 cuts CPU rerank latency at equal golden-set context recall) |
 | `rag.prompts.grading.min_score_to_skip` | 0.70 (FlashRank) / 0.45 (semantic) | Skip the LLM grade when the max rerank score reaches this (per-engine thresholds) |
-| `rag.prompt_templates.citations.text_span` | <=200 chars (advisory) | Keep `text_span` under 200 chars; `maxLength: 200` is advisory only in `json_object` mode (not enforced by a validator) |
+| `rag.prompt_templates.citations` schema | `doc_id` + `anchor` only | `anchor` `maxLength: 40` is advisory in `json_object` mode; `text_span`/`section`/`page`/`score` are filled by the system and must not be model-emitted |
 | `rag.prompts.generate.generation_validation` | regen_on_short=true | S1 telemetry flags (over_budget_chars: 1400, regen_floor_chars: 700) |
 | `global_cache.enable_vector_cache` | true | Enable vector store (indexing results) caching (code default) |
 <!-- SETTINGS_END -->

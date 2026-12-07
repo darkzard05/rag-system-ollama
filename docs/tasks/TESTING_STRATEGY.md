@@ -10,11 +10,11 @@ We implement a deep unit testing strategy to ensure each core component function
 *   **RAG Orchestration (`test_rag_pipeline.py`)**: Tests the `RAGSystem` class lifecycle including pipeline building, indexing coordination, and query routing.
 *   **Document Processor (`test_document_processor.py`)**: Validates PDF layout diagnosis (1-column vs. 2-column) and intelligent section filtering (TOC/Reference removal).
 *   **Advanced Citations (`test_citation_advanced.py`)**: Ensures citation normalization and section-aware matching work across complex patterns like `[섹션: ..., p.X]`.
-*   **Semantic Chunking (`test_semantic_chunking.py`)**: Verifies that Markdown headers are preserved and not merged into body text.
+*   **Semantic Chunking (`test_semantic_chunker.py`)**: Verifies that Markdown headers are preserved and not merged into body text.
 
 ### 1.2 Integration & API Tests
 *   **E2E Integration (`tests/integration/`)**: Subsystem interaction tests using local model mocks.
-*   **Async API Tests (`tests/test_api_modern.py`)**: FastAPI endpoint verification using `httpx`.
+*   **Async API Tests (`tests/integration/test_api_endpoints.py`)**: FastAPI endpoint verification using `httpx`.
 
 ### 1.3 Live E2E & Benchmarks
 Dedicated scripts to validate the real pipeline and measure optimization effectiveness:

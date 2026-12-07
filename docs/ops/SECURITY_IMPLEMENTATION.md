@@ -72,7 +72,7 @@ VectorStoreCache.load():
   6. Pickle 역직렬화      (safe load)
   
   검증 실패 시 동작:
-  └─ regenerate (자동 재생성) / fail (오류 발생) / warn (경고)
+  └─ fail-closed (캐시 무효화 후 재구축 유도)
 
 VectorStoreCache.save():
   1. 파일 저장 (pickle.dump)
@@ -100,9 +100,6 @@ cache_security:
   trusted_paths:
     - ".model_cache"
   
-  # 검증 실패 시: regenerate / fail / warn
-  on_validation_failure: "regenerate"
-  
   # 파일 권한 검사 활성화
   check_permissions: true
   
@@ -124,9 +121,6 @@ CACHE_HMAC_SECRET=your-secret-key-here-min-32-chars
 # 신뢰 경로 (쉼표 구분)
 TRUSTED_CACHE_PATHS=.model_cache,/var/cache/rag
 
-# 검증 실패 시 동작
-CACHE_VALIDATION_ON_FAILURE=regenerate
-
 # 파일 권한 검사
 CACHE_CHECK_PERMISSIONS=true
 ```
@@ -137,7 +131,7 @@ CACHE_CHECK_PERMISSIONS=true
 
 ### 테스트 파일: `tests/security/test_cache_security.py`
 
-총 **45개 테스트** (600+ 줄):
+총 **34개 테스트** (600+ 줄). `tests/security/` 전체는 45개다:
 
 #### 테스트 범주
 
@@ -173,7 +167,7 @@ pytest tests/security/test_cache_security.py -v -k performance
 
 #### 예상 결과
 ```
-45 passed in 1.23s
+34 passed in 1.23s
 ```
 
 ---
@@ -324,7 +318,7 @@ python scripts/maintenance/migrate_cache_v1_to_v2.py --cache-dir .model_cache --
 - [x] 커스텀 예외 클래스 정의
 
 ### 테스트
-- [x] 단위 테스트 작성 (45개 테스트)
+- [x] 단위 테스트 작성 (이 파일 34개, tests/security 전체 45개)
 - [x] 통합 테스트 작성
 - [x] 성능 테스트 작성
 - [x] 보안 테스트 작성
@@ -381,7 +375,7 @@ python scripts/maintenance/migrate_cache_v1_to_v2.py --cache-dir .model_cache --
 A: 다음을 확인하세요:
    1. 파일이 수동으로 변조되지 않았는지
    2. config.yml의 security_level 설정
-   3. 캐시 디렉터리 권한 (on_validation_failure=regenerate 설정)
+   3. 캐시 디렉터리 권한 (검증 실패 시 fail-closed로 무효화됨)
 ```
 
 **Q: HMAC 비밀은 어떻게 생성하나요?**

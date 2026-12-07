@@ -13,5 +13,11 @@ This directory contains detailed technical documentation for the RAG System.
 - [**Testing Strategy**](./tasks/TESTING_STRATEGY.md): Test hierarchy, execution guide, and benchmarks.
 - [**API Reference**](./api/)
   - [OpenAPI JSON](./api/openapi.json): Raw API schema.
+  - [Citation Schema Snapshot](./citation_schema_snapshot.json): Frozen citation JSON schema.
+- [**Red Team**](./redteam/)
+  - [Audit Log](./redteam/audit_log.md): Dated adversarial audit history.
+- [**UI/UX Review**](./uiux/)
+  - [UIUX Review](./uiux/UIUX_REVIEW.md): Dated review snapshot (2026-08-12).
+- [**Plans and Specs**](./superpowers/): Dated plan and spec history under `plans/` and `specs/`.
 - [**Historical Reports**](../reports/)
   - Performance audits, Ragas evaluations, and quality reviews.

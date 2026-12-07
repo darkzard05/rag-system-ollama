@@ -17,10 +17,10 @@ Rules:
 
 ## graphify
 
-This project has a graphify knowledge graph at graphify-out/.
+A graphify knowledge graph may exist locally at graphify-out/ (gitignored, not tracked). Check for it before relying on it.
 
 Rules:
-- Before answering architecture or codebase questions, read graphify-out/GRAPH_REPORT.md for god nodes and community structure
+- If graphify-out/GRAPH_REPORT.md exists, read it before answering architecture or codebase questions
 - If graphify-out/wiki/index.md exists, navigate it instead of reading raw files
-- For cross-module "how does X relate to Y" questions, prefer `graphify query "<question>"`, `graphify path "<A>" "<B>"`, or `graphify explain "<concept>"` over grep — these traverse the graph's EXTRACTED + INFERRED edges instead of scanning files
-- After modifying code files in this session, run `graphify update .` to keep the graph current (AST-only, no API cost)
+- If the graph exists, prefer `graphify query "<question>"`, `graphify path "<A>" "<B>"`, or `graphify explain "<concept>"` over grep for cross-module questions
+- After modifying code files in this session, run `graphify update .` only if graphify-out/ already exists locally

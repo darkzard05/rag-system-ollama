@@ -26,13 +26,13 @@
 - 정규 SSE 순서는 7종입니다: `status / message / thought / sources / citations_add / citations / metrics` (`src/api/routes_chat.py`, `src/api/stream_pipeline.py: StreamChunk`).
 - **이유**: 노드 내부 루프에서 직접 이벤트를 쏘면 노드 종료를 기다리지 않고 상위 루프로 즉시 전파됩니다 (실시간성 확보).
 
-### 규칙 2: UI는 전용 이벤트만 수신한다
-- `src/ui/ui.py`의 수신 루프는 오직 `on_custom_event` 중 이름이 `response_chunk`인 것만 필터링하여 `full_response`에 더합니다.
+### 규칙 2: 전용 이벤트만 수신한다
+- `src/core/rag_core.py`의 `astream` 래퍼는 `astream_events`의 `on_custom_event`를 `("custom", data)`로 전달하고, `answer_replace` 이름의 이벤트는 별도로 처리합니다. `generate`, `grade_documents`, `verify_answer` 노드의 `on_chat_model_stream` 토큰은 버립니다.
 - `citations_add`는 `src/ui/components/streaming_core.py`의 `merge_citations_add`로 병합되어 `streaming.py`에서 점진 렌더됩니다.
-- **이유**: 표준 이벤트(`on_chat_model_stream` 등)를 의도적으로 무시함으로써 중복 발생 가능성을 0%로 차단합니다.
+- **이유**: 내부 노드의 표준 모델 스트림 토큰을 의도적으로 버림으로써 중복 발생 가능성을 차단합니다.
 
 ### 규칙 3: 비동기 하이드레이션 (Streaming Hydration)
-- `src/core/rag_core.py`의 `astream` 및 `astream_events` 래퍼는 스트리밍 중 발생하는 `retrieve` 노드의 결과(relevant_docs)를 가로채서 즉시 `_hydrate_docs`를 수행합니다.
+- `src/core/rag_core.py`의 `astream` 래퍼는 스트리밍 중 발생하는 `retrieve` 노드의 결과(relevant_docs)를 가로채 dedup한 뒤 `_spawn_hydration_task`로 비동기 하이드레이션을 시작합니다.
 - **이유**: 좌표 정보(`word_coords`)는 메모리 절감을 위해 인덱스 외부 캐시에 저장되어 있으므로, UI에 검색 결과가 전달되기 직전에 반드시 캐시에서 복구되어야 하이라이트 기능이 작동합니다.
 
 ---
@@ -46,7 +46,9 @@ async def _stream_wrapper():
         # 상태 업데이트 청크에서 검색 결과를 찾아 좌표 복구
         if isinstance(chunk, dict) and "retrieve" in chunk:
             docs = chunk["retrieve"].get("relevant_docs", [])
-            self._hydrate_docs(docs)
+            new_docs = _dedup_docs(docs, seen_doc_keys)
+            if new_docs:
+                _spawn_hydration_task(new_docs, hydration_tasks)
         yield chunk
 ```
 
@@ -66,15 +68,16 @@ async for chunk in llm.astream(messages, config=config):
         )
 ```
 
-### UI (수신부: `src/ui/ui.py`)
+### Core (수신부 래퍼: `src/core/rag_core.py`)
 ```python
-# 다른 이벤트는 무시하고 오직 response_chunk만 수집함
-if kind == "on_custom_event" and name == "response_chunk":
-    chunk_text = data.get("chunk")
-    
-if chunk_text:
-    full_response += chunk_text
-    # 이후 렌더링 로직 수행
+# on_custom_event는 ("custom", data)로 전달한다. answer_replace만 별도 처리한다.
+if kind == "on_custom_event":
+    data = event["data"]
+    if event.get("name") == "answer_replace":
+        replace_data = data
+        yield ("replace", data)
+    else:
+        yield ("custom", data)
 ```
 
 ---

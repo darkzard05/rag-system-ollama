@@ -22,8 +22,8 @@ GraphRAG-Ollama is a high-performance, local RAG system designed for precision a
 
 ### 1. Unified Resource Management (`ResourceManager`)
 To prevent VRAM exhaustion and reduce loading latency, the system uses a centralized resource pool:
-- **LRU Caching**: Models (LLM, Embedders, Rerankers) are stored in an `OrderedDict` via `ResourcePool`. Least recently used models are evicted first.
-- **Active Pressure Detection**: The manager monitors GPU VRAM and System RAM. If usage exceeds 90%, it proactively triggers eviction to prevent `OutOfMemory` crashes.
+- **LRU Caching**: Models (LLM, Embedders, Rerankers) are stored in an `OrderedDict` via `BaseResourcePool` (`src/core/resource_manager.py`). Least recently used models are evicted first.
+- **Active Pressure Detection**: The manager monitors GPU VRAM and System RAM. It proactively triggers eviction to prevent `OutOfMemory` crashes. The host RAM pressure threshold is 85% (`host_pressure_threshold` in `config.yml`).
 - **Model Facade**: `ModelManager` (`src/core/model_loader.py`) is the loading facade on top of `ResourceManager`, providing LLM/embedding/FlashRank access with lazy heavy imports.
 
 ### 2. Session Decoupling & SSoT
@@ -31,7 +31,7 @@ To solve the "State Fragmentation" problem inherent in Streamlit, the system dec
 - **SessionManager (Single Source of Truth)**: A pure Python, thread-safe store (`src/core/session/manager.py`) that maintains session state independent of the UI framework. Includes build-state SSoT, doc-pool copy isolation, and tombstone deletes for safe PDF updates.
 - **UIBridge**: A framework-specific observer (`src/ui/bridge.py`) that syncs the `SessionManager` to `st.session_state` using a version-based heartbeat mechanism (`session_version`).
 - **Document Analysis SSoT**: The doc-analysis panel (`src/ui/components/doc_analysis/`) is unified on `BuildState` (`src/core/build_state.py`: `initial_build_state`/`apply_event`), surfaced via `st.status` with throttled progress reruns.
-- **Thread-Safe Propagation**: Uses a `ContextManager` (`src/core/session/context.py`) to safely propagate `session_id` across background worker threads.
+- **Thread-Safe Propagation**: Uses a `ContextVar` (`src/core/session/manager.py`) to safely propagate `session_id` across background worker threads.
 
 ### 3. Optimized RAG Pipeline
 The pipeline is engineered for "Extreme Speed" without sacrificing precision:

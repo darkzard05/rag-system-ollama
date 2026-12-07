@@ -32,7 +32,7 @@
 ### V1. UI 타이밍 버그는 코드만으론 불충분 — 실제 DOM 캡처로 증명
 - "깜빡임/레이아웃 붕괴" 류는 추론만으로 확정 못 함. Playwright 로 업로드 전/직후/후
   3시점의 컨테이너 높이(`stLayoutWrapper`, `stHorizontalBlock`, `stColumn`)를 캡처해
-  수치로 증명한다 (`scripts/capture_flash.py` 패턴).
+  수치로 증명한다 (Playwright로 컨테이너 높이를 캡처하는 패턴).
 - 앱은 detached(`Start-Process`)로 띄우고, 수정 후 반드시 프로세스 재기동 후 재캡처.
 
 ### V2. 수정 후 곧바로 검증 단계로 (중간 멈춤 금지)

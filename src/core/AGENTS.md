@@ -7,7 +7,7 @@ Core RAG engine orchestrating document processing, semantic chunking, hybrid ret
 | Component | Location | Role |
 |-----------|----------|------|
 | RAG Orchestrator | `src/core/rag_core.py` | Main `RAGSystem` interface and lifecycle management |
-| LangGraph Workflow | `src/core/graph/` | Self-correcting RAG graph (preprocess, retrieve, grade, rewrite, generate); `graph_builder.py` wires `_preprocess.py`/`_verify.py`/`_generate.py` modules |
+| LangGraph Workflow | `src/core/graph/` | Self-correcting RAG graph (preprocess, retrieve, grade, rewrite, generate); `graph_builder.py` wires `_retrieval`/`_grade_verify`/`_generate`/`_graph_core`/`_speculative_gen` modules |
 | Semantic Chunking | `src/core/semantic_chunker.py` | Embedding-based semantic text splitting |
 | Hybrid Retrieval | `src/core/retriever_factory.py` | BM25 + Vector (FAISS) hybrid search logic |
 | Session Management | `src/core/session/` | Thread-safe `SessionManager` |

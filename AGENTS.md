@@ -1,7 +1,6 @@
 # PROJECT KNOWLEDGE BASE
 
-**Generated:** 2026-10-11
-**Commit:** 1a7d3e6
+**Generated:** 2026-12-07
 **Branch:** main
 
 ## OVERVIEW
@@ -50,7 +49,7 @@ rag-system-ollama/
 | `PipelineBuilder` | Class | `src/core/pipeline_builder.py` | Pipeline build/caching service |
 | `EmbeddingBasedSemanticChunker` | Class | `src/core/semantic_chunker.py` | Header-aware document splitter |
 | `split_documents` | Function | `src/core/chunking.py` | Chunking orchestration entry |
-| `build_graph` | Function | `src/core/graph_builder.py` | LangGraph state graph construction |
+| `build_graph` | Function | `src/core/graph/graph_builder.py` | LangGraph state graph construction |
 | `CoordCacheManager` | Class | `src/cache/coord_cache.py` | Manages PDF coordinate caching + `annotation_memo` TTL table |
 | `BuildState` | Dataclass | `src/core/build_state.py` | Document analysis panel SSoT (`apply_event`, `initial_build_state`) |
 | `PartialCitationScanner` | Class | `src/core/graph/_partial_citations.py` | Mid-stream citation detection for `citations_add` |
@@ -60,7 +59,7 @@ rag-system-ollama/
 | `ModelManager` | Class | `src/core/model_loader.py` | LLM/embedding/flashrank facade |
 
 ## CONVENTIONS
-- **Python 3.11+**: Use `X | Y` for unions. (3.11 is required by the pillow 13 / filelock 4.2 security floors.)
+- **Python 3.11+**: Use `X | Y` for unions. (3.11 is required by the pillow 13 / filelock 4.2 security floors; ruff `target-version` and mypy `python_version` in `pyproject.toml` target py311/3.11.)
 - **Formatting**: Strictly `ruff` (Double quotes, 88 chars).
 - **Typing**: Mandatory type annotations for all signatures (`mypy`).
 - **Imports**: Sorted via `ruff`. Lazy imports for heavy modules (`torch`, `fitz`).
@@ -120,7 +119,7 @@ python -m pytest tests/integration/test_pipeline_build_once.py
 # CI also enforces (see .github/workflows/ci.yml)
 bandit -r src/ -ll
 pip-audit -r requirements.txt --skip-editable
-pytest --cov=src --cov-fail-under=55 tests/unit
+pytest --cov=src --cov-fail-under=70 tests/unit
 ```
 
 ### Background server startup
@@ -161,7 +160,7 @@ done
 
 ## NOTES
 - The system is optimized for local execution via Ollama.
-- Pull the configured models before running: `qwen3:4b-instruct-2507-q4_K_M` (LLM) and `nomic-embed-text-v2-moe` (default embedding) — both set in `config.yml`.
+- Pull the configured models before running: `qwen3:4b-instruct-2507-q4_K_M` (LLM, set in `config.yml`) and `nomic-embed-text-v2-moe` (default embedding, code default in `src/common/config.py`).
 - Test coverage gate is ≥70%; `scripts/maintenance/verify_integrity.py` runs a full style/typing/RAG-logic check.
 
 ## RULES / ENFORCEMENT

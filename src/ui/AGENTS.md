@@ -5,7 +5,7 @@ Streamlit-based frontend orchestration for the RAG system, managing the two-colu
 
 ## STRUCTURE
 - `ui.py`: Main layout orchestration and global CSS injection.
-- `bridge.py`: Real-time synchronization between `SessionStore` and `st.session_state` (with interactive key preservation).
+- `bridge.py`: Real-time synchronization between `SessionManager` and `st.session_state` (with interactive key preservation).
 - `components/`: Modular UI elements.
     - `chat.py`: Unified conversational timeline (single-pass render, no polling fragment), streaming message rendering, native status/expander components. Live streaming uses `_render_streaming_with_write_stream` (st.write_stream + expander-above aux_ph slot) inside `_render_unified_timeline`.
     - `streaming.py`: Async stream consumption bridge (`stream_chunks`, background worker inside) and `consume_stream_into_message` pure helper that persists the assistant message (content/thought/docs/metrics/citations, cancel detection, PDF side-effects) without a background thread.
