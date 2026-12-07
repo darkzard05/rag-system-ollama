@@ -1,0 +1,19 @@
+{
+  "generated_at": "2026-11-29T15:40:25",
+  "label": "now_cold_2",
+  "pdf": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+  "embedder": "nomic-embed-text-v2-moe",
+  "vector_cache_enabled": false,
+  "wall_s": 13.305,
+  "tokenizer_warmup_ms": 846.8,
+  "stages": {
+    "extract_ms": 6144.0,
+    "chunk_ms": 7034.0,
+    "faiss_ms": 61.3,
+    "bm25_ms": 38.2,
+    "register_ms": 49.0,
+    "total_s": 13.3
+  },
+  "chunks": 68,
+  "errors": 0
+}

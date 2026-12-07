@@ -1,0 +1,49 @@
+{
+  "generated_at": "2026-11-28T23:15:42",
+  "config": {
+    "llm": "qwen3:4b-instruct-2507-q4_K_M",
+    "embedder": "nomic-embed-text-v2-moe",
+    "pdf": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+    "repeat": 1,
+    "n_questions": 5,
+    "query_cache_enabled": true
+  },
+  "s1_cold_ttft_p95": 3039.2,
+  "s2_warm_ttft_p95": 2747.5,
+  "s3_first_ttft_p95": 3969.1,
+  "s3_repeat_ttft_p95": 64.3,
+  "s3_repeat_llm_calls": 1,
+  "per_stage_ms": {
+    "preprocess_ms": 0.42,
+    "retrieve_ms": 1019.2,
+    "grade_ms": 0.17,
+    "generate_total_ms": 6053.48,
+    "ttft_ms": 1007.43
+  },
+  "scenarios": {
+    "s1_cold_ttft_ms": [
+      3039.2
+    ],
+    "s2_warm_ttft_ms": [
+      74.9,
+      1918.2,
+      1932.4,
+      2373.2,
+      2747.5
+    ],
+    "s3_first_ttft_ms": [
+      3969.1,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "s3_repeat_ttft_ms": [
+      64.3,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  }
+}

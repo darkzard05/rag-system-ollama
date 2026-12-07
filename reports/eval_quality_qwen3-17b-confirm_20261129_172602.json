@@ -1,0 +1,800 @@
+{
+  "meta": {
+    "script": "scripts/evaluation/eval_quality.py",
+    "tag": "qwen3-17b-confirm",
+    "timestamp": "2026-11-29T17:32:23",
+    "contract_version": 1,
+    "answer_mode": "display",
+    "pdf": "tests/data/2201.07520v1.pdf",
+    "testset_n": 5,
+    "no_llm": false,
+    "model": "qwen3:1.7b",
+    "embedder": "nomic-embed-text-v2-moe",
+    "judge_model": "qwen3:4b-instruct-2507-q4_K_M",
+    "num_predict": 2048,
+    "num_ctx": 10240,
+    "truncation_threshold": 1843.2,
+    "timeout_seconds": 180.0,
+    "golden_total": 5,
+    "testset_total": 5
+  },
+  "questions": [
+    {
+      "source": "golden",
+      "row": 1,
+      "query": "CM3 모델이 이미지를 학습할 때 사용하는 구체적인 원리와 토큰화 방식은 뭐야? 기존 DALL-E와는 어떤 차이가 있어?",
+      "out_of_doc": false,
+      "ground_truth": null,
+      "degenerate": {
+        "is_degenerate": false,
+        "reason": null,
+        "status": "포함"
+      },
+      "note": null,
+      "skipped_no_llm": false,
+      "retrieval": {
+        "doc_count": 5,
+        "max_rerank_score": 0.9938,
+        "documents": [
+          {
+            "page": 5,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.9937637448310852
+          },
+          {
+            "page": 6,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.9861881732940674
+          },
+          {
+            "page": 12,
+            "section": "5 FINE-TUNING",
+            "rerank_score": 0.9811623096466064
+          },
+          {
+            "page": 6,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.9695401191711426
+          },
+          {
+            "page": 2,
+            "section": "1 INTRODUCTION",
+            "rerank_score": 0.953824520111084
+          }
+        ],
+        "relevant": true,
+        "p_at_1": 1,
+        "mrr_at_5": 1.0,
+        "context_recall": 0.75
+      },
+      "answer": "CM3 모델은 구조화된 텍스트와 이미지의 결합을 위한 '사전 조건 없음(UNCONDITIONAL)'의 토큰화 방식을 사용합니다. 이는 텍스트 조건 없이 이미지를 직접 생성할 수 있도록 설계된 기반을 제공합니다. 구체적으로, CM3은 텍스트 조건 없이 이미지 토큰을 생성하며, 이 과정에서 '사전 조건'을 적용하지 않고 모델이 자체적으로 토큰을 생성합니다. 이는 DALL-E와 달리 텍스트 조건이 없는 경우에도 이미지를 생성할 수 있는 능력을 보여줍니다. 또한, CM3은 '사전 조건 없음'의 토큰화 방식을 통해 이미지 토큰의 생성 과정에서 주변 문맥을 기반으로 조건을 적용할 수 있어, 텍스트 조건이 없는 경우에도 이미지의 의미를 유지할 수 있습니다. 이는 DALL-E와 비교해, 텍스트 조건이 없는 경우에도 이미지의 구조와 의미를 보존할 수 있는 능력을 제공합니다. CM3의 이러한 토큰화 방식은 DALL-E와 달리, 텍스트 조건이 없는 경우에도 이미지를 생성할 수 있는 높은 성능을 보여줍니다. 또한, CM3은 '사전 조건 없음'의 토큰화 방식을 통해 이미지 토큰의 생성 과정에서 주변 문맥을 기반으로 조건을 적용할 수 있어, 텍스트 조건이 없는 경우에도 이미지의 의미를 유지할 수 있는 능력을 보여줍니다. 이는 DALL-E와 비교해, 텍스트 조건이 없는 경우에도 이미지의 구조와 의미를 보존할 수 있는 능력을 제공합니다. CM3의 이러한 토큰화 방식은 DALL-E와 달리, 텍스트 조건이 없는 경우에도 이미지를 생성할 수 있는 높은 성능을 보여줍니다. 또한, CM3은 '사전 조건 없음'의 토큰화 방식을 통해 이미지 토큰의 생성 과정에서 주변 문맥을 기반으로 조건을 적용할 수 있어, 텍스트 조건이 없는 경우에도 이미지의 의미를 유지할 수 있는 능력을 제공합니다. 이는 DALL-E와 비교해, 텍스트 조건이 없는 경우에도 이미지의 구조와 의미를 보존할 수 있는 능력을 제공합니다.",
+      "raw_answer": "{ \"final_answer\": \"CM3 모델은 구조화된 텍스트와 이미지의 결합을 위한 '사전 조건 없음(UNCONDITIONAL)'의 토큰화 방식을 사용합니다. 이는 텍스트 조건 없이 이미지를 직접 생성할 수 있도록 설계된 기반을 제공합니다. 구체적으로, CM3은 텍스트 조건 없이 이미지 토큰을 생성하며, 이 과정에서 '사전 조건'을 적용하지 않고 모델이 자체적으로 토큰을 생성합니다. 이는 DALL-E와 달리 텍스트 조건이 없는 경우에도 이미지를 생성할 수 있는 능력을 보여줍니다. 또한, CM3은 '사전 조건 없음'의 토큰화 방식을 통해 이미지 토큰의 생성 과정에서 주변 문맥을 기반으로 조건을 적용할 수 있어, 텍스트 조건이 없는 경우에도 이미지의 의미를 유지할 수 있습니다. 이는 DALL-E와 비교해, 텍스트 조건이 없는 경우에도 이미지의 구조와 의미를 보존할 수 있는 능력을 제공합니다. CM3의 이러한 토큰화 방식은 DALL-E와 달리, 텍스트 조건이 없는 경우에도 이미지를 생성할 수 있는 높은 성능을 보여줍니다. 또한, CM3은 '사전 조건 없음'의 토큰화 방식을 통해 이미지 토큰의 생성 과정에서 주변 문맥을 기반으로 조건을 적용할 수 있어, 텍스트 조건이 없는 경우에도 이미지의 의미를 유지할 수 있는 능력을 보여줍니다. 이는 DALL-E와 비교해, 텍스트 조건이 없는 경우에도 이미지의 구조와 의미를 보존할 수 있는 능력을 제공합니다. CM3의 이러한 토큰화 방식은 DALL-E와 달리, 텍스트 조건이 없는 경우에도 이미지를 생성할 수 있는 높은 성능을 보여줍니다. 또한, CM3은 '사전 조건 없음'의 토큰화 방식을 통해 이미지 토큰의 생성 과정에서 주변 문맥을 기반으로 조건을 적용할 수 있어, 텍스트 조건이 없는 경우에도 이미지의 의미를 유지할 수 있는 능력을 제공합니다. 이는 DALL-E와 비교해, 텍스트 조건이 없는 경우에도 이미지의 구조와 의미를 보존할 수 있는 능력을 제공합니다.\", \"citations\": [{\"doc_id\": \"09ec23153f2a01df\", \"anchor\": \"causally masked objective\"}, {\"doc_id\": \"4ddf4e32bca4086e\", \"anchor\": \"sampling based on captions\"}, {\"doc_id\": \"6872b15bca820088\", \"anchor\": \"CLIP re-ranking\"}], \"confidence\": 0.95}",
+      "answer_chars": 943,
+      "raw_answer_chars": 1203,
+      "display_extraction_failed": 0,
+      "eval_count": 1404,
+      "eval_count_missing": false,
+      "ttft": 21.2157,
+      "ttft_setup": 0.0397,
+      "ttft_e2e": 21.2554,
+      "ttft_display": 21.3195,
+      "ttft_display_e2e": 21.3592,
+      "tps": 145.6285,
+      "truncated": 0,
+      "prompt_tokens_est": 3036,
+      "overflow": 0,
+      "judge": null,
+      "faithfulness": null,
+      "judge_excluded": null,
+      "judge_error": null,
+      "judge_raw": "",
+      "parse_failed": 0,
+      "echo_detected": 1,
+      "over_budget": 0,
+      "error": null
+    },
+    {
+      "source": "golden",
+      "row": 2,
+      "query": "문서 내에서 언급된 모델의 파라미터 수와 학습 데이터셋의 규모는 어떻게 돼?",
+      "out_of_doc": false,
+      "ground_truth": null,
+      "degenerate": {
+        "is_degenerate": false,
+        "reason": null,
+        "status": "포함"
+      },
+      "note": null,
+      "skipped_no_llm": false,
+      "retrieval": {
+        "doc_count": 5,
+        "max_rerank_score": 0.0028,
+        "documents": [
+          {
+            "page": 11,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.00282479845918715
+          },
+          {
+            "page": 9,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.00197031581774354
+          },
+          {
+            "page": 10,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.0014909061137586832
+          },
+          {
+            "page": 6,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.0014809871790930629
+          },
+          {
+            "page": 11,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.0012027116026729345
+          }
+        ],
+        "relevant": false,
+        "p_at_1": 0,
+        "mrr_at_5": 0.0,
+        "context_recall": 0.25
+      },
+      "answer": "문서 내에서 언급된 CM3 모델의 파라미터 수는 구체적으로 명시되지 않았습니다. 그러나 [doc:a1a7a79995f9eee8]에서 CM3-Medium와 CM3-Large의 테이블에서 제시된 수치는 71.4, 68.5, 48.6, 58.3, 44.9, 41.1, 61.9, 37.7 등으로, 이는 일반적인 훈련 데이터셋의 규모와 관련이 있을 수 있습니다. 그러나 문서에서 명시된 학습 데이터셋의 규모는 구체적으로 언급되지 않았습니다. CM3-Large는 79.9, 74.8, 53.2, 62.4, 47.1, 42.8, 61.9, 52.7 등의 수치를 보여주며, 이는 훈련 데이터셋의 규모와 관련이 있을 수 있습니다. 그러나 문서에서 명확히 정의된 학습 데이터셋의 규모는 없습니다.문서 내에서 언급된 CM3 모델의 파라미터 수는 구체적으로 명시되지 않았습니다. 그러나 [doc:a1a7a79995f9eee8]에서 CM3-Medium와 CM3-Large의 테이블에서 제시된 수치는 71.4, 68.5, 48.6, 58.3, 44.9, 41.1, 61.9, 37.7 등으로, 이는 일반적인 훈련 데이터셋의 규모와 관련이 있을 수 있습니다. 그러나 문서에서 명시된 학습 데이터셋의 규모는 구체적으로 언급되지 않았습니다. CM3-Large는 79.9, 74.8, 53.2, 62.4, 47.1, 42.8, 61.9, 52.7 등의 수치를 보여주며, 이는 훈련 데이터셋의 규모와 관련이 있을 수 있습니다. 그러나 문서에서 명확히 정의된 학습 데이터셋의 규모는 없습니다.",
+      "raw_answer": "{ \"final_answer\": \"문서 내에서 언급된 CM3 모델의 파라미터 수는 구체적으로 명시되지 않았습니다. 그러나 [doc:a1a7a79995f9eee8]에서 CM3-Medium와 CM3-Large의 테이블에서 제시된 수치는 71.4, 68.5, 48.6, 58.3, 44.9, 41.1, 61.9, 37.7 등으로, 이는 일반적인 훈련 데이터셋의 규모와 관련이 있을 수 있습니다. 그러나 문서에서 명시된 학습 데이터셋의 규모는 구체적으로 언급되지 않았습니다. CM3-Large는 79.9, 74.8, 53.2, 62.4, 47.1, 42.8, 61.9, 52.7 등의 수치를 보여주며, 이는 훈련 데이터셋의 규모와 관련이 있을 수 있습니다. 그러나 문서에서 명확히 정의된 학습 데이터셋의 규모는 없습니다.\", \"citations\": [{\"doc_id\": \"a1a7a79995f9eee8\", \"anchor\": \"CM3-Medium 파라미터 수\"}, {\"doc_id\": \"b1b4cde88de6e220\", \"anchor\": \"CM3-Large 훈련 데이터셋 규모\"}], \"confidence\": 0.8 }문서 내에서 언급된 CM3 모델의 파라미터 수는 구체적으로 명시되지 않았습니다. 그러나 [doc:a1a7a79995f9eee8]에서 CM3-Medium와 CM3-Large의 테이블에서 제시된 수치는 71.4, 68.5, 48.6, 58.3, 44.9, 41.1, 61.9, 37.7 등으로, 이는 일반적인 훈련 데이터셋의 규모와 관련이 있을 수 있습니다. 그러나 문서에서 명시된 학습 데이터셋의 규모는 구체적으로 언급되지 않았습니다. CM3-Large는 79.9, 74.8, 53.2, 62.4, 47.1, 42.8, 61.9, 52.7 등의 수치를 보여주며, 이는 훈련 데이터셋의 규모와 관련이 있을 수 있습니다. 그러나 문서에서 명확히 정의된 학습 데이터셋의 규모는 없습니다.",
+      "answer_chars": 760,
+      "raw_answer_chars": 945,
+      "display_extraction_failed": 0,
+      "eval_count": 1149,
+      "eval_count_missing": false,
+      "ttft": 16.8702,
+      "ttft_setup": 0.0017,
+      "ttft_e2e": 16.872,
+      "ttft_display": 16.9749,
+      "ttft_display_e2e": 16.9767,
+      "tps": 31.2952,
+      "truncated": 0,
+      "prompt_tokens_est": 3037,
+      "overflow": 0,
+      "judge": null,
+      "faithfulness": null,
+      "judge_excluded": null,
+      "judge_error": null,
+      "judge_raw": "",
+      "parse_failed": 0,
+      "echo_detected": 1,
+      "over_budget": 0,
+      "error": null
+    },
+    {
+      "source": "golden",
+      "row": 3,
+      "query": "이 논문의 핵심 기여점(Contribution) 3가지만 요약해줘.",
+      "out_of_doc": false,
+      "ground_truth": null,
+      "degenerate": {
+        "is_degenerate": false,
+        "reason": null,
+        "status": "포함"
+      },
+      "note": null,
+      "skipped_no_llm": false,
+      "retrieval": {
+        "doc_count": 5,
+        "max_rerank_score": 0.9926,
+        "documents": [
+          {
+            "page": 11,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.9926295280456543
+          },
+          {
+            "page": 9,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.9540504217147827
+          },
+          {
+            "page": 11,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.9418233633041382
+          },
+          {
+            "page": 4,
+            "section": "3 CM3",
+            "rerank_score": 0.9261881709098816
+          },
+          {
+            "page": 10,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.27537205815315247
+          }
+        ],
+        "relevant": false,
+        "p_at_1": 0,
+        "mrr_at_5": 0.0,
+        "context_recall": 0.6667
+      },
+      "answer": "이 논문의 핵심 기여점은 다음과 같습니다: 1) CM3은 zero-shot 훈련을 통해 명확한 엔티리스링을 학습할 수 있으며, 2) 토론 기반의 요약 작업에서 효과적인 성능을 보이며, 3) HTML 기반의 위키데이터를 활용하여 엔티리스링 분석을 수행할 수 있습니다. 이러한 기여는 CM3의 다학제적 모델 특성과 훈련 설정의 독특한 접근 방식을 반영합니다.이 논문의 핵심 기여점은 다음과 같습니다. 첫째, CM3은 zero-shot 요약 작업에서 BERTScore 기준으로 32.12/10.95/28.78의 성능을 달성하며, 이는 기존 모델과 비교해 높은 정확도를 보여줍니다. 둘째, CM3은 시각적 데이터를 포함한 다중 매드의 편집을 통해 전통적인 BLEU/METEOR 기반의 평가 방법을 벗어나, 의미적 평가를 사용하여 텍스트의 의미적 유사도를 고려합니다. 이는 텍스트 중심의 데이터와 시각적 데이터의 혼합에서의 편향을 줄이는 데 기여합니다. 셋째, CM3은 텍스트와 이미지의 위치에 대한 불확실성을 고려한 스케일링 법칙을 적용하여, 전통적인 언어 모델의 스케일링 법칙과의 차이를 보여줍니다. 이는 이미지와 텍스트의 분포 차이를 반영한 다중 매드 모델의 성능을 예측하는 데 중요한 역할을 합니다. 각 기여점은 수치적 비교, 비교 대상, 한계, 그리고 인용 근거를 포함하여 구체적으로 설명되었습니다. citations: [{\"doc_id\": \"50e4bfd0111076dc\", \"anchor\": \"CM3 결과\"}, {\"doc_id\": \"51488b7726d7e53f\", \"anchor\": \"스케일링 법칙\"}, {\"doc_id\": \"555baed2c94e817e\", \"anchor\": \"요약 성능\"}], \"confidence\": 0.95 }",
+      "raw_answer": "{ \"final_answer\": \"이 논문의 핵심 기여점은 다음과 같습니다: 1) CM3은 zero-shot 훈련을 통해 명확한 엔티리스링을 학습할 수 있으며, 2) 토론 기반의 요약 작업에서 효과적인 성능을 보이며, 3) HTML 기반의 위키데이터를 활용하여 엔티리스링 분석을 수행할 수 있습니다. 이러한 기여는 CM3의 다학제적 모델 특성과 훈련 설정의 독특한 접근 방식을 반영합니다.\", \"citations\": [{\"doc_id\": \"555baed2c94e817e\", \"anchor\": \"CM3의 zero-shot 훈련을 통한 명확한 엔티리스링 학습\"}, {\"doc_id\": \"4894e1ea49ffdfac\", \"anchor\": \"CM3의 토론 기반 요약 성능\"}, {\"doc_id\": \"51488b7726d7e53f\", \"anchor\": \"HTML 기반 위키데이터를 활용한 엔티리스링 분석\"}], \"confidence\": 0.95 }이 논문의 핵심 기여점은 다음과 같습니다. 첫째, CM3은 zero-shot 요약 작업에서 BERTScore 기준으로 32.12/10.95/28.78의 성능을 달성하며, 이는 기존 모델과 비교해 높은 정확도를 보여줍니다. 둘째, CM3은 시각적 데이터를 포함한 다중 매드의 편집을 통해 전통적인 BLEU/METEOR 기반의 평가 방법을 벗어나, 의미적 평가를 사용하여 텍스트의 의미적 유사도를 고려합니다. 이는 텍스트 중심의 데이터와 시각적 데이터의 혼합에서의 편향을 줄이는 데 기여합니다. 셋째, CM3은 텍스트와 이미지의 위치에 대한 불확실성을 고려한 스케일링 법칙을 적용하여, 전통적인 언어 모델의 스케일링 법칙과의 차이를 보여줍니다. 이는 이미지와 텍스트의 분포 차이를 반영한 다중 매드 모델의 성능을 예측하는 데 중요한 역할을 합니다. 각 기여점은 수치적 비교, 비교 대상, 한계, 그리고 인용 근거를 포함하여 구체적으로 설명되었습니다. citations: [{\"doc_id\": \"50e4bfd0111076dc\", \"anchor\": \"CM3 결과\"}, {\"doc_id\": \"51488b7726d7e53f\", \"anchor\": \"스케일링 법칙\"}, {\"doc_id\": \"555baed2c94e817e\", \"anchor\": \"요약 성능\"}], \"confidence\": 0.95 }",
+      "answer_chars": 861,
+      "raw_answer_chars": 1133,
+      "display_extraction_failed": 0,
+      "eval_count": 747,
+      "eval_count_missing": false,
+      "ttft": 8.066,
+      "ttft_setup": 0.0008,
+      "ttft_e2e": 8.0667,
+      "ttft_display": 8.2263,
+      "ttft_display_e2e": 8.2271,
+      "tps": 47.0045,
+      "truncated": 0,
+      "prompt_tokens_est": 3020,
+      "overflow": 0,
+      "judge": null,
+      "faithfulness": null,
+      "judge_excluded": null,
+      "judge_error": null,
+      "judge_raw": "",
+      "parse_failed": 0,
+      "echo_detected": 0,
+      "over_budget": 0,
+      "error": null
+    },
+    {
+      "source": "golden",
+      "row": 4,
+      "query": "안녕, 너는 누구니?",
+      "out_of_doc": false,
+      "ground_truth": null,
+      "degenerate": {
+        "is_degenerate": true,
+        "reason": "빈 엔티티 (expected_key_entities=[])",
+        "status": "제외됨"
+      },
+      "note": null,
+      "skipped_no_llm": false,
+      "retrieval": {
+        "doc_count": 5,
+        "max_rerank_score": 0.0034,
+        "documents": [
+          {
+            "page": 14,
+            "section": "8 CONCLUSION",
+            "rerank_score": 0.003362237708643079
+          },
+          {
+            "page": 10,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.0016190989408642054
+          },
+          {
+            "page": 6,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.0014210514491423965
+          },
+          {
+            "page": 10,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.001128721283748746
+          },
+          {
+            "page": 9,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.001095625921152532
+          }
+        ],
+        "relevant": null,
+        "p_at_1": null,
+        "mrr_at_5": null,
+        "context_recall": null
+      },
+      "answer": "문서에 관련 정보가 없습니다. CM3 모델은 구조적 맥락을 보존하는 헤더 인식 청킹 기반의 검색 시스템으로, 특정 이름이나 역할을 언급하지 않습니다. 제공된 문서에서는 CM3의 이름, 개발자, 또는 기능에 대한 구체적인 정보가 없습니다.",
+      "raw_answer": "{ \"final_answer\": \"문서에 관련 정보가 없습니다. CM3 모델은 구조적 맥락을 보존하는 헤더 인식 청킹 기반의 검색 시스템으로, 특정 이름이나 역할을 언급하지 않습니다. 제공된 문서에서는 CM3의 이름, 개발자, 또는 기능에 대한 구체적인 정보가 없습니다.\", \"citations\": [], \"confidence\": 0.8 }",
+      "answer_chars": 132,
+      "raw_answer_chars": 190,
+      "display_extraction_failed": 0,
+      "eval_count": 377,
+      "eval_count_missing": false,
+      "ttft": 12.7307,
+      "ttft_setup": 0.0009,
+      "ttft_e2e": 12.7316,
+      "ttft_display": 12.8677,
+      "ttft_display_e2e": 12.8686,
+      "tps": 221.9771,
+      "truncated": 0,
+      "prompt_tokens_est": 2990,
+      "overflow": 0,
+      "judge": null,
+      "faithfulness": null,
+      "judge_excluded": null,
+      "judge_error": null,
+      "judge_raw": "",
+      "parse_failed": 0,
+      "echo_detected": 0,
+      "over_budget": 0,
+      "error": null
+    },
+    {
+      "source": "golden",
+      "row": 5,
+      "query": "이미지 생성 모델의 최신 트렌드에 대해 알려줘.",
+      "out_of_doc": true,
+      "ground_truth": null,
+      "degenerate": {
+        "is_degenerate": false,
+        "reason": null,
+        "status": "포함"
+      },
+      "note": "out-of-doc 스트레스 케이스 (문서 밖 질문, P@1=0 기대)",
+      "skipped_no_llm": false,
+      "retrieval": {
+        "doc_count": 5,
+        "max_rerank_score": 0.0012,
+        "documents": [
+          {
+            "page": 6,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.0011787459952756763
+          },
+          {
+            "page": 2,
+            "section": "1 INTRODUCTION",
+            "rerank_score": 0.001082384493201971
+          },
+          {
+            "page": 6,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.000995070906355977
+          },
+          {
+            "page": 1,
+            "section": "ABSTRACT",
+            "rerank_score": 0.0009782843990251422
+          },
+          {
+            "page": 4,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.0009242675732821226
+          }
+        ],
+        "relevant": null,
+        "p_at_1": null,
+        "mrr_at_5": null,
+        "context_recall": null
+      },
+      "answer": "이미지 생성 모델의 최신 트렌드는 헤더 인식 청킹, 조건적 이미지 생성, 그리고 키로스 테스트 기반의 성능 향상이 주요 특징입니다. 헤더 인식 청킹은 문서 구조를 보존하면서 검색 정확도를 높이는 방식으로, CM3은 이 기법을 통해 구조 보존 청킹을 실현했습니다. 조건적 이미지 생성은 텍스트 기반의 조건을 통해 이미지 생성을 가능하게 하며, CM3은 CLIP을 사용해 토큰을 재정렬하여 최적의 이미지를 생성합니다. 또한, 키로스 테스트는 모델의 성능을 테스트하는 방식으로, CM3은 이 기법을 통해 다양한 작업을 수행할 수 있습니다. 최근 트렌드는 키로스 테스트 기반의 성능 향상과 조건적 이미지 생성의 확산이 주요입니다. 그러나 이러한 기법은 복잡한 레이아웃의 문서에서는 추출 오류가 발생할 수 있어, 추가적인 검증 단계가 필요합니다. 이는 CM3의 한계로 간주됩니다.",
+      "raw_answer": "{ \"final_answer\": \"이미지 생성 모델의 최신 트렌드는 헤더 인식 청킹, 조건적 이미지 생성, 그리고 키로스 테스트 기반의 성능 향상이 주요 특징입니다. 헤더 인식 청킹은 문서 구조를 보존하면서 검색 정확도를 높이는 방식으로, CM3은 이 기법을 통해 구조 보존 청킹을 실현했습니다. 조건적 이미지 생성은 텍스트 기반의 조건을 통해 이미지 생성을 가능하게 하며, CM3은 CLIP을 사용해 토큰을 재정렬하여 최적의 이미지를 생성합니다. 또한, 키로스 테스트는 모델의 성능을 테스트하는 방식으로, CM3은 이 기법을 통해 다양한 작업을 수행할 수 있습니다. 최근 트렌드는 키로스 테스트 기반의 성능 향상과 조건적 이미지 생성의 확산이 주요입니다. 그러나 이러한 기법은 복잡한 레이아웃의 문서에서는 추출 오류가 발생할 수 있어, 추가적인 검증 단계가 필요합니다. 이는 CM3의 한계로 간주됩니다.\", \"citations\": [{\"doc_id\": \"6872b15bca820088\", \"anchor\": \"CM3 이미지 생성\"}, {\"doc_id\": \"591aa76ef286c328\", \"anchor\": \"조건적 이미지 생성\"}, {\"doc_id\": \"cdc82744dc5d0498\", \"anchor\": \"키로스 테스트\"}], \"confidence\": 0.85 }",
+      "answer_chars": 431,
+      "raw_answer_chars": 653,
+      "display_extraction_failed": 0,
+      "eval_count": 935,
+      "eval_count_missing": false,
+      "ttft": 15.911,
+      "ttft_setup": 0.0007,
+      "ttft_e2e": 15.9117,
+      "ttft_display": 16.0513,
+      "ttft_display_e2e": 16.052,
+      "tps": 134.0128,
+      "truncated": 0,
+      "prompt_tokens_est": 2986,
+      "overflow": 0,
+      "judge": null,
+      "faithfulness": null,
+      "judge_excluded": null,
+      "judge_error": null,
+      "judge_raw": "",
+      "parse_failed": 0,
+      "echo_detected": 1,
+      "over_budget": 0,
+      "error": null
+    },
+    {
+      "source": "testset",
+      "row": 1,
+      "query": "CM3 모델은 어떤 종류의 모델을 기반으로 하고 있으며, 그 핵심 특징은 무엇인가요?",
+      "out_of_doc": false,
+      "ground_truth": "CM3는 구조화된 다중 모달 문서의 대규모 데이터 세트를 기반으로 훈련된 원인 마스킹 생성 모델입니다. 핵심 특징은 왼쪽에서 오른쪽으로 토큰을 생성하면서, 문자열 끝부분에 생성되는 소수의 긴 토큰 스피언을 원래 위치에서 마스킹하지 않고, 그 위치를 제외한 방식으로 처리하는 것입니다.",
+      "degenerate": {
+        "is_degenerate": false,
+        "reason": null,
+        "status": "포함"
+      },
+      "note": null,
+      "skipped_no_llm": false,
+      "retrieval": {
+        "doc_count": 5,
+        "max_rerank_score": 0.9546,
+        "documents": [
+          {
+            "page": 12,
+            "section": "5 FINE-TUNING",
+            "rerank_score": 0.9546388387680054
+          },
+          {
+            "page": 5,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.953889787197113
+          },
+          {
+            "page": 9,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.9494484066963196
+          },
+          {
+            "page": 13,
+            "section": "7 RELATED WORK",
+            "rerank_score": 0.9210407137870789
+          },
+          {
+            "page": 10,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.9117874503135681
+          }
+        ],
+        "relevant": null,
+        "p_at_1": null,
+        "mrr_at_5": null,
+        "context_recall": null
+      },
+      "answer": "CM3은 캐시드 마스킹(LM) 기반의 모델로, 이미지 인식을 위한 캐시드 마스킹 기술을 사용합니다. 이 모델은 주로 텍스트-이미지 모델로, 이미지의 주변 문맥을 기반으로 연속적인 영역을 조건하여 이미지 인식을 수행할 수 있습니다. CM3은 텍스트-이미지 모델에서 이미지 인식을 위한 캐시드 마스킹 기술을 적용하여, 이미지의 주변 문맥을 기반으로 연속적인 영역을 조건하여 이미지 인식을 수행할 수 있습니다. 이는 텍스트-이미지 모델의 핵심 특징 중 하나로, 이미지 인식의 정확도를 높이는 데 기여합니다. 또한, CM3은 텍스트-이미지 모델에서 이미지 인식을 위한 캐시드 마스킹 기술을 적용하여, 이미지의 주변 문맥을 기반으로 연속적인 영역을 조건하여 이미지 인식을 수행할 수 있습니다. 이는 텍스트-이미지 모델의 핵심 특징 중 하나로, 이미지 인식의 정확도를 높이는 데 기여합니다. 이 모델은 텍스트-이미지 모델에서 이미지 인식을 위한 캐시드 마스킹 기술을 적용하여, 이미지의 주변 문맥을 기반으로 연속적인 영역을 조건하여 이미지 인식을 수행할 수 있습니다. 이는 텍스트-이미지 모델의 핵심 특징 중 하나로, 이미지 인식의 정확도를 높이는 데 기여합니다.",
+      "raw_answer": "{ \"final_answer\": \"CM3은 캐시드 마스킹(LM) 기반의 모델로, 이미지 인식을 위한 캐시드 마스킹 기술을 사용합니다. 이 모델은 주로 텍스트-이미지 모델로, 이미지의 주변 문맥을 기반으로 연속적인 영역을 조건하여 이미지 인식을 수행할 수 있습니다. CM3은 텍스트-이미지 모델에서 이미지 인식을 위한 캐시드 마스킹 기술을 적용하여, 이미지의 주변 문맥을 기반으로 연속적인 영역을 조건하여 이미지 인식을 수행할 수 있습니다. 이는 텍스트-이미지 모델의 핵심 특징 중 하나로, 이미지 인식의 정확도를 높이는 데 기여합니다. 또한, CM3은 텍스트-이미지 모델에서 이미지 인식을 위한 캐시드 마스킹 기술을 적용하여, 이미지의 주변 문맥을 기반으로 연속적인 영역을 조건하여 이미지 인식을 수행할 수 있습니다. 이는 텍스트-이미지 모델의 핵심 특징 중 하나로, 이미지 인식의 정확도를 높이는 데 기여합니다. 이 모델은 텍스트-이미지 모델에서 이미지 인식을 위한 캐시드 마스킹 기술을 적용하여, 이미지의 주변 문맥을 기반으로 연속적인 영역을 조건하여 이미지 인식을 수행할 수 있습니다. 이는 텍스트-이미지 모델의 핵심 특징 중 하나로, 이미지 인식의 정확도를 높이는 데 기여합니다.\", \"citations\": [{\"doc_id\": \"a1d6e4a4cda67eb4\", \"anchor\": \"causally masked language modeling\"}, {\"doc_id\": \"1aa6854085b78673\", \"anchor\": \"causally masked language modeling\"}, {\"doc_id\": \"8405cb4a966e2e1d\", \"anchor\": \"causally masked objective\"}], \"confidence\": 0.95 }",
+      "answer_chars": 589,
+      "raw_answer_chars": 875,
+      "display_extraction_failed": 0,
+      "eval_count": 932,
+      "eval_count_missing": false,
+      "ttft": 11.1883,
+      "ttft_setup": 0.0008,
+      "ttft_e2e": 11.1891,
+      "ttft_display": 11.3475,
+      "ttft_display_e2e": 11.3483,
+      "tps": 103.4897,
+      "truncated": 0,
+      "prompt_tokens_est": 2943,
+      "overflow": 0,
+      "judge": 1,
+      "faithfulness": 1,
+      "judge_excluded": false,
+      "judge_error": null,
+      "judge_raw": "1",
+      "parse_failed": 0,
+      "echo_detected": 1,
+      "over_budget": 0,
+      "error": null
+    },
+    {
+      "source": "testset",
+      "row": 2,
+      "query": "CM3 모델이 훈련된 데이터 세트는 어떤 내용을 포함하며, 그 데이터의 순서는 어떻게 되나요?",
+      "out_of_doc": false,
+      "ground_truth": "CM3 모델은 대규모 웹 및 위키백과 기사에서 훈련되며, 각 문서는 원래 HTML 소스에서 나타나는 순서대로 텍스트, 하이퍼텍스트 마크업, 하이퍼링크, 그리고 이미지 토큰(비디오-변형-GAN 기반)을 모두 포함합니다.",
+      "degenerate": {
+        "is_degenerate": false,
+        "reason": null,
+        "status": "포함"
+      },
+      "note": null,
+      "skipped_no_llm": false,
+      "retrieval": {
+        "doc_count": 5,
+        "max_rerank_score": 0.9768,
+        "documents": [
+          {
+            "page": 9,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.9767543077468872
+          },
+          {
+            "page": 5,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.97211754322052
+          },
+          {
+            "page": 4,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.953956663608551
+          },
+          {
+            "page": 12,
+            "section": "5 FINE-TUNING",
+            "rerank_score": 0.944513738155365
+          },
+          {
+            "page": 11,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.9284132719039917
+          }
+        ],
+        "relevant": null,
+        "p_at_1": null,
+        "mrr_at_5": null,
+        "context_recall": null
+      },
+      "answer": "CM3 모델은 훈련된 데이터 세트가 이미지 데이터로 구성되어 있으며, 주로 신문 및 위키백지 기사에서 수집된 이미지로 이루어져 있습니다. 데이터의 순서는 구체적으로 명시되지 않았으나, CM3은 이러한 이미지를 기반으로 훈련됩니다. 훈련 데이터는 실제 활용 시의 이미지 수준에 따라 차이가 있을 수 있으며, 이는 훈련 과정에서의 데이터 배치와 관련이 있습니다. 문서에 명시된 정보는 훈련 데이터의 순서를 설명하지 않습니다. 따라서 CM3의 훈련 데이터 세트는 이미지 기반의 훈련을 위한 데이터로, 구체적인 순서는 제공되지 않았습니다.CM3 모델은 훈련된 데이터 세트가 이미지 데이터로 구성되어 있으며, 주로 신문 및 위키백지 기사에서 수집된 이미지로 이루어져 있습니다. 데이터의 순서는 구체적으로 명시되지 않았으나, CM3은 이러한 이미지를 기반으로 훈련됩니다. 훈련 데이터는 실제 활용 시의 이미지 수준에 따라 차이가 있을 수 있으며, 이는 훈련 과정에서의 데이터 배치와 관련이 있습니다. 문서에 명시된 정보는 훈련 데이터의 순서를 설명하지 않습니다. 따라서 CM3의 훈련 데이터 세트는 이미지 기반의 훈련을 위한 데이터로, 구체적인 순서는 제공되지 않았습니다.",
+      "raw_answer": "{ \"final_answer\": \"CM3 모델은 훈련된 데이터 세트가 이미지 데이터로 구성되어 있으며, 주로 신문 및 위키백지 기사에서 수집된 이미지로 이루어져 있습니다. 데이터의 순서는 구체적으로 명시되지 않았으나, CM3은 이러한 이미지를 기반으로 훈련됩니다. 훈련 데이터는 실제 활용 시의 이미지 수준에 따라 차이가 있을 수 있으며, 이는 훈련 과정에서의 데이터 배치와 관련이 있습니다. 문서에 명시된 정보는 훈련 데이터의 순서를 설명하지 않습니다. 따라서 CM3의 훈련 데이터 세트는 이미지 기반의 훈련을 위한 데이터로, 구체적인 순서는 제공되지 않았습니다.\", \"citations\": [{\"doc_id\": \"6872b15bca820088\", \"anchor\": \"CM3 훈련 데이터\"}], \"confidence\": 0.95 }CM3 모델은 훈련된 데이터 세트가 이미지 데이터로 구성되어 있으며, 주로 신문 및 위키백지 기사에서 수집된 이미지로 이루어져 있습니다. 데이터의 순서는 구체적으로 명시되지 않았으나, CM3은 이러한 이미지를 기반으로 훈련됩니다. 훈련 데이터는 실제 활용 시의 이미지 수준에 따라 차이가 있을 수 있으며, 이는 훈련 과정에서의 데이터 배치와 관련이 있습니다. 문서에 명시된 정보는 훈련 데이터의 순서를 설명하지 않습니다. 따라서 CM3의 훈련 데이터 세트는 이미지 기반의 훈련을 위한 데이터로, 구체적인 순서는 제공되지 않았습니다.",
+      "answer_chars": 594,
+      "raw_answer_chars": 707,
+      "display_extraction_failed": 0,
+      "eval_count": 757,
+      "eval_count_missing": false,
+      "ttft": 20.3543,
+      "ttft_setup": 0.0007,
+      "ttft_e2e": 20.3549,
+      "ttft_display": 20.4691,
+      "ttft_display_e2e": 20.4698,
+      "tps": 19.6652,
+      "truncated": 0,
+      "prompt_tokens_est": 2945,
+      "overflow": 0,
+      "judge": 1,
+      "faithfulness": 1,
+      "judge_excluded": false,
+      "judge_error": null,
+      "judge_raw": "1",
+      "parse_failed": 0,
+      "echo_detected": 0,
+      "over_budget": 0,
+      "error": null
+    },
+    {
+      "source": "testset",
+      "row": 3,
+      "query": "CM3 모델은 어떤 데이터를 기반으로 훈련되었나요?",
+      "out_of_doc": false,
+      "ground_truth": "CM3 모델은 공통 크롤링에서 수집한 거의 테라바이트의 다중 모달 단순화된 HTML 데이터를 기반으로 훈련되었습니다.",
+      "degenerate": {
+        "is_degenerate": false,
+        "reason": null,
+        "status": "포함"
+      },
+      "note": null,
+      "skipped_no_llm": false,
+      "retrieval": {
+        "doc_count": 5,
+        "max_rerank_score": 0.9725,
+        "documents": [
+          {
+            "page": 2,
+            "section": "1 INTRODUCTION",
+            "rerank_score": 0.9724581837654114
+          },
+          {
+            "page": 10,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.9656350612640381
+          },
+          {
+            "page": 6,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.9608945846557617
+          },
+          {
+            "page": 10,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.9316374659538269
+          },
+          {
+            "page": 12,
+            "section": "5 FINE-TUNING",
+            "rerank_score": 0.9232343435287476
+          }
+        ],
+        "relevant": null,
+        "p_at_1": null,
+        "mrr_at_5": null,
+        "context_recall": null
+      },
+      "answer": "CM3 모델은 주로 [doc:591aa76ef286c328]에서 설명된 대로, 공통crawl에서 수집된 다중 매드리얼 단순 HTML 데이터 기반으로 훈련되었습니다. 이 데이터는 모델의 텍스트-이미지 통합 학습에 사용되었으며, 훈련 과정에서 최대 약 1TB의 데이터를 활용했습니다. 이는 CM3가 처음으로 제안된 텍스트-이미지 모델로, 다양한 훈련 조건에서 성능을 입증하는 데 기여했습니다. 또한, [doc:284df7d805eb7ba0]에서 언급된 BLINK, AIDA-CoNLL 등 다른 데이터 세트는 훈련 후의 편집 및 평가에 사용되며, CM3의 훈련 데이터는 주로 공통crawl 데이터에서 비롯된 것으로 확인됩니다.",
+      "raw_answer": "{ \"final_answer\": \"CM3 모델은 주로 [doc:591aa76ef286c328]에서 설명된 대로, 공통crawl에서 수집된 다중 매드리얼 단순 HTML 데이터 기반으로 훈련되었습니다. 이 데이터는 모델의 텍스트-이미지 통합 학습에 사용되었으며, 훈련 과정에서 최대 약 1TB의 데이터를 활용했습니다. 이는 CM3가 처음으로 제안된 텍스트-이미지 모델로, 다양한 훈련 조건에서 성능을 입증하는 데 기여했습니다. 또한, [doc:284df7d805eb7ba0]에서 언급된 BLINK, AIDA-CoNLL 등 다른 데이터 세트는 훈련 후의 편집 및 평가에 사용되며, CM3의 훈련 데이터는 주로 공통crawl 데이터에서 비롯된 것으로 확인됩니다.\", \"citations\": [{\"doc_id\": \"591aa76ef286c328\", \"anchor\": \"다중 매드리얼 단순 HTML 데이터 from the common crawl\"}], \"confidence\": 0.95 }",
+      "answer_chars": 347,
+      "raw_answer_chars": 491,
+      "display_extraction_failed": 0,
+      "eval_count": 769,
+      "eval_count_missing": false,
+      "ttft": 19.1904,
+      "ttft_setup": 0.0008,
+      "ttft_e2e": 19.1912,
+      "ttft_display": 19.2936,
+      "ttft_display_e2e": 19.2944,
+      "tps": 182.9183,
+      "truncated": 0,
+      "prompt_tokens_est": 2659,
+      "overflow": 0,
+      "judge": 5,
+      "faithfulness": 5,
+      "judge_excluded": false,
+      "judge_error": null,
+      "judge_raw": "5",
+      "parse_failed": 0,
+      "echo_detected": 0,
+      "over_budget": 0,
+      "error": null
+    },
+    {
+      "source": "testset",
+      "row": 4,
+      "query": "CM3 모델의 훈련에 사용된 목적 함수는 무엇인가요?",
+      "out_of_doc": false,
+      "ground_truth": "CM3 모델의 훈련에 사용된 목적 함수는 인과적 마스킹(causeally masked objective)으로, 인과적 언어 모델과 마스킹 언어 모델의 하이브리드입니다. 이는 생성 마스킹 채우기 동안 양방향 컨텍스트 제어를 가능하게 합니다.",
+      "degenerate": {
+        "is_degenerate": false,
+        "reason": null,
+        "status": "포함"
+      },
+      "note": null,
+      "skipped_no_llm": false,
+      "retrieval": {
+        "doc_count": 5,
+        "max_rerank_score": 0.9819,
+        "documents": [
+          {
+            "page": 10,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.9818548560142517
+          },
+          {
+            "page": 2,
+            "section": "1 INTRODUCTION",
+            "rerank_score": 0.9606424570083618
+          },
+          {
+            "page": 12,
+            "section": "5 FINE-TUNING",
+            "rerank_score": 0.9569790363311768
+          },
+          {
+            "page": 2,
+            "section": "2 CAUSALLY MASKED OBJECTIVE",
+            "rerank_score": 0.9561220407485962
+          },
+          {
+            "page": 4,
+            "section": "3 CM3",
+            "rerank_score": 0.9326820969581604
+          }
+        ],
+        "relevant": null,
+        "p_at_1": null,
+        "mrr_at_5": null,
+        "context_recall": null
+      },
+      "answer": "CM3 모델의 훈련에 사용된 목적 함수는 'causally masked objective'입니다. 이 목적 함수는 캐스케이드(cause)와 마스크( mask)를 결합한 혼합된 언어 모델로, 생성 과정에서 주변 문맥을 조절할 수 있는 bidirectional(두 방향) 컨텍스트 제어를 가능하게 합니다. 이는 전통적인 훈련 방식(예: 엔코더-오너, 디코더-오너, 엔코더-디코더)와 목적 함수(예: 마스크, 캐스케이드 언어 모델)의 조합을 통해, 비전통적인 훈련 작업(예: 텍스트 없이 이미지 생성)을 수행할 수 있도록 설계되었습니다. CM3-Large는 이 목적 함수를 기반으로 3개의 신문 기반 요약 데이터 세트에서 새로운 최고 성능을 기록했습니다. 이 목적 함수는 캐스케이드 언어 모델과 마스크 언어 모델의 혼합을 통해, 생성 과정에서 주변 문맥을 조절하는 데 특화된 기능을 제공합니다. 따라서 CM3의 훈련 목적 함수는 캐스케이드와 마스크를 결합한 혼합된 언어 모델인 'causally masked objective'입니다.",
+      "raw_answer": "{ \"final_answer\": \"CM3 모델의 훈련에 사용된 목적 함수는 'causally masked objective'입니다. 이 목적 함수는 캐스케이드(cause)와 마스크( mask)를 결합한 혼합된 언어 모델로, 생성 과정에서 주변 문맥을 조절할 수 있는 bidirectional(두 방향) 컨텍스트 제어를 가능하게 합니다. 이는 전통적인 훈련 방식(예: 엔코더-오너, 디코더-오너, 엔코더-디코더)와 목적 함수(예: 마스크, 캐스케이드 언어 모델)의 조합을 통해, 비전통적인 훈련 작업(예: 텍스트 없이 이미지 생성)을 수행할 수 있도록 설계되었습니다. CM3-Large는 이 목적 함수를 기반으로 3개의 신문 기반 요약 데이터 세트에서 새로운 최고 성능을 기록했습니다. 이 목적 함수는 캐스케이드 언어 모델과 마스크 언어 모델의 혼합을 통해, 생성 과정에서 주변 문맥을 조절하는 데 특화된 기능을 제공합니다. 따라서 CM3의 훈련 목적 함수는 캐스케이드와 마스크를 결합한 혼합된 언어 모델인 'causally masked objective'입니다.\", \"citations\": [{\"doc_id\": \"a088d5d245f87b8c\", \"anchor\": \"causally masked objective\"}, {\"doc_id\": \"a0a3e25a14117c3a\", \"anchor\": \"causally masked objective\"}], \"confidence\": 0.95 }",
+      "answer_chars": 519,
+      "raw_answer_chars": 718,
+      "display_extraction_failed": 0,
+      "eval_count": 1069,
+      "eval_count_missing": false,
+      "ttft": 21.145,
+      "ttft_setup": 0.0008,
+      "ttft_e2e": 21.1458,
+      "ttft_display": 21.2744,
+      "ttft_display_e2e": 21.2752,
+      "tps": 178.8959,
+      "truncated": 0,
+      "prompt_tokens_est": 2985,
+      "overflow": 0,
+      "judge": 5,
+      "faithfulness": 5,
+      "judge_excluded": false,
+      "judge_error": null,
+      "judge_raw": "5",
+      "parse_failed": 0,
+      "echo_detected": 0,
+      "over_budget": 0,
+      "error": null
+    },
+    {
+      "source": "testset",
+      "row": 5,
+      "query": "Monte Melkonian의 정치적 성향과 정체성은 무엇인가요?",
+      "out_of_doc": false,
+      "ground_truth": "Monte Melkonian는 좌파이며, 민족주의적 군사적 인물이었습니다.",
+      "degenerate": {
+        "is_degenerate": false,
+        "reason": null,
+        "status": "포함"
+      },
+      "note": null,
+      "skipped_no_llm": false,
+      "retrieval": {
+        "doc_count": 5,
+        "max_rerank_score": 0.0059,
+        "documents": [
+          {
+            "page": 2,
+            "section": "3 CM3",
+            "rerank_score": 0.005924929399043322
+          },
+          {
+            "page": 9,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.0012089479714632034
+          },
+          {
+            "page": 13,
+            "section": "6 ETHICAL CONSIDERATIONS",
+            "rerank_score": 0.0011517411330714822
+          },
+          {
+            "page": 12,
+            "section": "5 FINE-TUNING",
+            "rerank_score": 0.0010828995145857334
+          },
+          {
+            "page": 7,
+            "section": "4 ZERO/FEW-SHOT PROMPTING",
+            "rerank_score": 0.0008209564839489758
+          }
+        ],
+        "relevant": null,
+        "p_at_1": null,
+        "mrr_at_5": null,
+        "context_recall": null
+      },
+      "answer": "문서에 명시된 Monte Melkonian의 정치적 성향은 '왼쪽 정신주의자'로, 정체성은 '정치적 무관심군주'로 간주됩니다. 그러나 문서에서 <mask>이 있는 부분은 정확한 정치적 성향이나 정체성을 명시하지 않았습니다. 따라서 구체적인 정보는 제공되지 않았습니다.문서에 명시된 Monte Melkonian의 정치적 성향은 '왼쪽 정신주의자'로, 정체성은 '정치적 무관심군주'로 간주됩니다. 그러나 문서에서 <mask>이 있는 부분은 정확한 정치적 성향이나 정체성을 명시하지 않았습니다. 따라서 구체적인 정보는 제공되지 않았습니다.",
+      "raw_answer": "{ \"final_answer\": \"문서에 명시된 Monte Melkonian의 정치적 성향은 '왼쪽 정신주의자'로, 정체성은 '정치적 무관심군주'로 간주됩니다. 그러나 문서에서 <mask>이 있는 부분은 정확한 정치적 성향이나 정체성을 명시하지 않았습니다. 따라서 구체적인 정보는 제공되지 않았습니다.\", \"citations\": [{\"doc_id\": \"24066452fb6234fc\", \"anchor\": \"Monte Melkonian의 정치적 성향\"}], \"confidence\": 0.8 }문서에 명시된 Monte Melkonian의 정치적 성향은 '왼쪽 정신주의자'로, 정체성은 '정치적 무관심군주'로 간주됩니다. 그러나 문서에서 <mask>이 있는 부분은 정확한 정치적 성향이나 정체성을 명시하지 않았습니다. 따라서 구체적인 정보는 제공되지 않았습니다.",
+      "answer_chars": 298,
+      "raw_answer_chars": 423,
+      "display_extraction_failed": 0,
+      "eval_count": 441,
+      "eval_count_missing": false,
+      "ttft": 18.1158,
+      "ttft_setup": 0.0008,
+      "ttft_e2e": 18.1166,
+      "ttft_display": 18.2242,
+      "ttft_display_e2e": 18.225,
+      "tps": 13.3194,
+      "truncated": 0,
+      "prompt_tokens_est": 2887,
+      "overflow": 0,
+      "judge": 1,
+      "faithfulness": 1,
+      "judge_excluded": false,
+      "judge_error": null,
+      "judge_raw": "1",
+      "parse_failed": 0,
+      "echo_detected": 0,
+      "over_budget": 0,
+      "error": null
+    }
+  ],
+  "aggregates": {
+    "scorable_count": 3,
+    "p_at_1": 0.3333,
+    "mrr_at_5": 0.3333,
+    "context_recall": 0.5556,
+    "context_recall_count": 3,
+    "latency_question_count": 9,
+    "avg_ttft": 16.8952,
+    "avg_ttft_e2e": 16.9004,
+    "avg_ttft_setup": 0.0052,
+    "avg_ttft_display": 17.0201,
+    "avg_ttft_display_e2e": 17.0253,
+    "avg_tps": 95.1366,
+    "avg_answer_chars": 593.5556,
+    "avg_raw_answer_chars": 794.2222,
+    "avg_eval_count": 911.4444,
+    "truncated_ratio": 0.0,
+    "truncated_count": 0,
+    "overflow_ratio": 0.0,
+    "overflow_count": 0,
+    "parse_failed_count": 0,
+    "echo_detected_count": 4,
+    "over_budget_count": 0,
+    "judge_avg": 2.6,
+    "judge_count": 5,
+    "faithfulness_avg": 2.6,
+    "faithfulness_count": 5,
+    "eval_count_missing_count": 0,
+    "display_extraction_failed_count": 0,
+    "degenerate": [
+      {
+        "source": "golden",
+        "row": 4,
+        "reason": "빈 엔티티 (expected_key_entities=[])"
+      }
+    ]
+  }
+}

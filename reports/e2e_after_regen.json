@@ -1,0 +1,212 @@
+{
+  "timestamp_utc": "2026-11-12T14:45:32.796126+00:00",
+  "mode": "full",
+  "model": "qwen3:4b-instruct-2507-q4_K_M",
+  "embedding_model": "nomic-embed-text-v2-moe",
+  "build_elapsed_s": 63.724,
+  "build_cache_used": false,
+  "queries": [
+    {
+      "query": "CM3 모델이 이미지를 학습할 때 사용하는 구체적인 원리와 토큰화 방식은 뭐야? 기존 DALL-E와는 어떤 차이가 있어?",
+      "response_chars": 1233,
+      "documents": 8,
+      "elapsed_s": 52.229,
+      "ttft_s": 5.933,
+      "stream_chars": 989,
+      "stream_chunks": 125,
+      "citation_items": 4,
+      "final_citations": 4
+    },
+    {
+      "query": "문서 내에서 언급된 모델의 파라미터 수와 학습 데이터셋의 규모는 어떻게 돼?",
+      "response_chars": 1240,
+      "documents": 8,
+      "elapsed_s": 91.941,
+      "ttft_s": null,
+      "stream_chars": 0,
+      "stream_chunks": 0,
+      "citation_items": 0,
+      "final_citations": 0
+    },
+    {
+      "query": "이 논문의 핵심 기여점(Contribution) 3가지만 요약해줘.",
+      "response_chars": 1014,
+      "documents": 8,
+      "elapsed_s": 74.636,
+      "ttft_s": null,
+      "stream_chars": 0,
+      "stream_chunks": 0,
+      "citation_items": 0,
+      "final_citations": 0
+    },
+    {
+      "query": "안녕, 너는 누구니?",
+      "response_chars": 16,
+      "documents": 7,
+      "elapsed_s": 65.016,
+      "ttft_s": null,
+      "stream_chars": 0,
+      "stream_chunks": 0,
+      "citation_items": 0,
+      "final_citations": 0
+    },
+    {
+      "query": "이미지 생성 모델의 최신 트렌드에 대해 알려줘.",
+      "response_chars": 590,
+      "documents": 7,
+      "elapsed_s": 56.472,
+      "ttft_s": null,
+      "stream_chars": 0,
+      "stream_chunks": 0,
+      "citation_items": 0,
+      "final_citations": 0
+    }
+  ],
+  "report": {
+    "strict": false,
+    "overall": "PASS",
+    "counts": {
+      "PASS": 21,
+      "FAIL": 0,
+      "WARN": 4,
+      "SKIP": 2
+    },
+    "checks": [
+      {
+        "name": "build: return contract",
+        "status": "PASS",
+        "detail": "msg=\"'2201.07520v1.pdf' 분석 및 신규 인덱싱 완료\" cache_used=False"
+      },
+      {
+        "name": "build: events emitted",
+        "status": "PASS",
+        "detail": "n=23 phases=['extracting', 'extracting', 'extracting', 'extracting', 'extracting', 'extracting', 'extracting', 'extracting', 'extracting', 'extracting', 'extracting', 'extracting', 'extracting', 'extracting', 'chunking', 'chunking', 'indexing', 'indexing', 'indexing', 'registering', 'registering', 'registering', 'registering']"
+      },
+      {
+        "name": "build: final stage complete",
+        "status": "PASS",
+        "detail": "last=registering@100"
+      },
+      {
+        "name": "build: fresh stage set",
+        "status": "PASS",
+        "detail": "missing=[]"
+      },
+      {
+        "name": "build: session commit",
+        "status": "PASS",
+        "detail": "file_hash=b14eac1860ba... pdf_path='C:\\\\Users\\\\DARKZA~1\\\\AppData\\\\Local\\\\Temp\\\\tmpwiyjb9bl.pdf'"
+      },
+      {
+        "name": "query[1]: result keys",
+        "status": "PASS",
+        "detail": "keys=['context', 'documents', 'performance', 'response', 'thought']"
+      },
+      {
+        "name": "query[1]: response non-empty",
+        "status": "PASS",
+        "detail": "chars=1233"
+      },
+      {
+        "name": "query[1]: documents retrieved",
+        "status": "PASS",
+        "detail": "n=8"
+      },
+      {
+        "name": "query[1]: required_chunks in context",
+        "status": "WARN",
+        "detail": "missing=['VQVAE-GAN', 'tokenize']"
+      },
+      {
+        "name": "query[2]: result keys",
+        "status": "PASS",
+        "detail": "keys=['context', 'documents', 'performance', 'response', 'thought']"
+      },
+      {
+        "name": "query[2]: response non-empty",
+        "status": "PASS",
+        "detail": "chars=1240"
+      },
+      {
+        "name": "query[2]: documents retrieved",
+        "status": "PASS",
+        "detail": "n=8"
+      },
+      {
+        "name": "query[2]: required_chunks in context",
+        "status": "WARN",
+        "detail": "missing=['terabyte']"
+      },
+      {
+        "name": "query[3]: result keys",
+        "status": "PASS",
+        "detail": "keys=['context', 'documents', 'performance', 'response', 'thought']"
+      },
+      {
+        "name": "query[3]: response non-empty",
+        "status": "PASS",
+        "detail": "chars=1014"
+      },
+      {
+        "name": "query[3]: documents retrieved",
+        "status": "PASS",
+        "detail": "n=8"
+      },
+      {
+        "name": "query[3]: required_chunks in context",
+        "status": "WARN",
+        "detail": "missing=['contributions include']"
+      },
+      {
+        "name": "query[4]: result keys",
+        "status": "PASS",
+        "detail": "keys=['context', 'documents', 'performance', 'response', 'thought']"
+      },
+      {
+        "name": "query[4]: response non-empty",
+        "status": "PASS",
+        "detail": "chars=16"
+      },
+      {
+        "name": "query[4]: required_chunks",
+        "status": "SKIP",
+        "detail": "not applicable"
+      },
+      {
+        "name": "query[5]: result keys",
+        "status": "PASS",
+        "detail": "keys=['context', 'documents', 'performance', 'response', 'thought']"
+      },
+      {
+        "name": "query[5]: response non-empty",
+        "status": "PASS",
+        "detail": "chars=590"
+      },
+      {
+        "name": "query[5]: required_chunks",
+        "status": "SKIP",
+        "detail": "not applicable"
+      },
+      {
+        "name": "query[5]: out-of-doc refusal",
+        "status": "WARN",
+        "detail": "head='제공된 문서에서 이미지 생성 모델의 최신 트렌드에 대한 직접적인 설명은 없습니다. CM3 모델은 헤더와 링크 구조를 포함한 웹 데이터를 기반으로'"
+      },
+      {
+        "name": "stream: content received",
+        "status": "PASS",
+        "detail": "chars=989"
+      },
+      {
+        "name": "stream: citations received",
+        "status": "PASS",
+        "detail": "items=4 final=4"
+      },
+      {
+        "name": "build: duration recorded",
+        "status": "PASS",
+        "detail": "63.72s"
+      }
+    ]
+  }
+}

@@ -1,0 +1,79 @@
+[
+  {
+    "phase": "extracting",
+    "pct": 15,
+    "detail_key": "build_phase_extracting",
+    "status": "Extracting...",
+    "ts": 1795520077.3594398
+  },
+  {
+    "phase": "extracting",
+    "pct": 40,
+    "detail_key": "build_phase_extracting",
+    "status": "Text extraction complete",
+    "ts": 1795520077.3594398
+  },
+  {
+    "phase": "chunking",
+    "pct": 45,
+    "detail_key": "build_phase_chunking",
+    "status": "Splitting documents...",
+    "ts": 1795520091.0122619
+  },
+  {
+    "phase": "chunking",
+    "pct": 55,
+    "detail_key": "build_phase_chunking",
+    "status": "Chunking complete",
+    "ts": 1795520091.0122619
+  },
+  {
+    "phase": "indexing",
+    "pct": 60,
+    "detail_key": "build_phase_indexing",
+    "status": "Building vector index...",
+    "ts": 1795520091.0122619
+  },
+  {
+    "phase": "indexing",
+    "pct": 68,
+    "detail_key": "build_phase_indexing",
+    "status": "Vector index built",
+    "ts": 1795520091.013773
+  },
+  {
+    "phase": "indexing",
+    "pct": 75,
+    "detail_key": "build_phase_indexing",
+    "status": "BM25 index built",
+    "ts": 1795520091.013773
+  },
+  {
+    "phase": "registering",
+    "pct": 80,
+    "detail_key": "build_phase_registering",
+    "status": "Registering retrievers...",
+    "ts": 1795520091.013773
+  },
+  {
+    "phase": "registering",
+    "pct": 85,
+    "detail_key": "build_phase_registering",
+    "status": "Building graph workflow...",
+    "ts": 1795520091.013773
+  },
+  {
+    "phase": "registering",
+    "pct": 95,
+    "detail_key": "build_phase_registering",
+    "status": "Graph workflow ready",
+    "ts": 1795520091.0167842
+  },
+  {
+    "phase": "registering",
+    "pct": 100,
+    "detail_key": "build_phase_registering",
+    "status": "Complete",
+    "ts": 1795520091.0167842
+  }
+]

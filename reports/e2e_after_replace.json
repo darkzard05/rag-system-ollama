@@ -1,0 +1,51 @@
+{
+  "timestamp_utc": "2026-11-13T01:51:16.200173+00:00",
+  "mode": "full",
+  "model": "qwen3:4b-instruct-2507-q4_K_M",
+  "embedding_model": "nomic-embed-text-v2-moe",
+  "build_elapsed_s": 216.117,
+  "build_cache_used": false,
+  "queries": [],
+  "report": {
+    "strict": false,
+    "overall": "FAIL",
+    "counts": {
+      "PASS": 5,
+      "FAIL": 1,
+      "WARN": 0,
+      "SKIP": 0
+    },
+    "checks": [
+      {
+        "name": "build: return contract",
+        "status": "PASS",
+        "detail": "msg=\"'2201.07520v1.pdf' 분석 및 신규 인덱싱 완료\" cache_used=False"
+      },
+      {
+        "name": "build: events emitted",
+        "status": "PASS",
+        "detail": "n=23 phases=['extracting', 'extracting', 'extracting', 'extracting', 'extracting', 'extracting', 'extracting', 'extracting', 'extracting', 'extracting', 'extracting', 'extracting', 'extracting', 'extracting', 'chunking', 'chunking', 'indexing', 'indexing', 'indexing', 'registering', 'registering', 'registering', 'registering']"
+      },
+      {
+        "name": "build: final stage complete",
+        "status": "PASS",
+        "detail": "last=registering@100"
+      },
+      {
+        "name": "build: fresh stage set",
+        "status": "PASS",
+        "detail": "missing=[]"
+      },
+      {
+        "name": "build: session commit",
+        "status": "PASS",
+        "detail": "file_hash=b14eac1860ba... pdf_path='C:\\\\Users\\\\DARKZA~1\\\\AppData\\\\Local\\\\Temp\\\\tmp_uk_3p9y.pdf'"
+      },
+      {
+        "name": "pipeline: unexpected error",
+        "status": "FAIL",
+        "detail": "TimeoutError: "
+      }
+    ]
+  }
+}

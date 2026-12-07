@@ -1,0 +1,102 @@
+{
+  "base_url": "http://127.0.0.1:11434",
+  "repeat": 6,
+  "chunk_texts": 8,
+  "results": [
+    {
+      "model": "nomic-embed-text-v2-moe",
+      "dimension": 768,
+      "query_s": {
+        "mean": 0.0594,
+        "median": 0.0467,
+        "p95": 0.0482
+      },
+      "batch8_s": {
+        "mean": 0.1824,
+        "median": 0.1659,
+        "p95": 0.1683
+      },
+      "batch_per_text_s": {
+        "mean": 0.0228,
+        "median": 0.0207,
+        "p95": 0.021
+      }
+    },
+    {
+      "model": "mxbai-embed-large",
+      "dimension": 1024,
+      "query_s": {
+        "mean": 0.0432,
+        "median": 0.0413,
+        "p95": 0.0555
+      },
+      "batch8_s": {
+        "mean": 0.1676,
+        "median": 0.1665,
+        "p95": 0.1756
+      },
+      "batch_per_text_s": {
+        "mean": 0.021,
+        "median": 0.0208,
+        "p95": 0.0219
+      }
+    },
+    {
+      "model": "snowflake-arctic-embed",
+      "dimension": 1024,
+      "query_s": {
+        "mean": 0.0405,
+        "median": 0.0404,
+        "p95": 0.0462
+      },
+      "batch8_s": {
+        "mean": 0.1752,
+        "median": 0.1681,
+        "p95": 0.1785
+      },
+      "batch_per_text_s": {
+        "mean": 0.0219,
+        "median": 0.021,
+        "p95": 0.0223
+      }
+    },
+    {
+      "model": "nomic-embed-text",
+      "dimension": 768,
+      "query_s": {
+        "mean": 0.0385,
+        "median": 0.0412,
+        "p95": 0.0443
+      },
+      "batch8_s": {
+        "mean": 0.1377,
+        "median": 0.1381,
+        "p95": 0.1466
+      },
+      "batch_per_text_s": {
+        "mean": 0.0172,
+        "median": 0.0173,
+        "p95": 0.0183
+      }
+    },
+    {
+      "model": "bge-m3",
+      "dimension": 1024,
+      "query_s": {
+        "mean": 0.0318,
+        "median": 0.028,
+        "p95": 0.0366
+      },
+      "batch8_s": {
+        "mean": 0.1991,
+        "median": 0.1758,
+        "p95": 0.1809
+      },
+      "batch_per_text_s": {
+        "mean": 0.0249,
+        "median": 0.022,
+        "p95": 0.0226
+      }
+    }
+  ]
+}

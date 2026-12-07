@@ -1,0 +1,484 @@
+{
+  "base_url": "http://127.0.0.1:11434",
+  "options": {
+    "num_ctx": 10240,
+    "num_predict": 512,
+    "temperature": 0.1,
+    "top_p": 0.8
+  },
+  "repeat": 5,
+  "results": [
+    {
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
+      "size": {
+        "ttft_s": {
+          "mean": 0.054,
+          "median": 0.045,
+          "p95": 0.059
+        },
+        "generation_s": {
+          "mean": 5.994,
+          "median": 5.701,
+          "p95": 6.485
+        },
+        "tokens": {
+          "mean": 346.8,
+          "median": 348.0,
+          "p95": 362.0
+        },
+        "tps": {
+          "mean": 57.913,
+          "median": 57.564,
+          "p95": 60.441
+        },
+        "total_s": {
+          "mean": 6.066,
+          "median": 5.778,
+          "p95": 6.546
+        },
+        "load_s": {
+          "mean": 0.01,
+          "median": 0.009,
+          "p95": 0.011
+        },
+        "prompt_eval_s": {
+          "mean": 0.019,
+          "median": 0.018,
+          "p95": 0.018
+        }
+      },
+      "reliability": {
+        "json_ok": 5,
+        "has_final_answer": 5,
+        "citations_ok": 5,
+        "avg_answer_chars": 388.6
+      },
+      "trials": [
+        {
+          "ttft_s": 0.05934219999926427,
+          "generation_s": 5.7012095000000045,
+          "total_s": 5.7775941999998395,
+          "load_s": 0.0082839,
+          "prompt_eval_s": 0.017776,
+          "api_eval_s": 5.718418,
+          "eval_count": 348,
+          "json_ok": true,
+          "answer_head": "{\"final_answer\": \"CM3 모델은 13B 파라미터를 가진 causal language model로, diffusion 기반 image generation을 위한 tokenization 방식을 사용한다. 이 토큰화 방식은 VQVAE-GAN으로 학습된 codebook에서 이미지 토큰을 추출하여 이미지와 텍스트를 통합적으로 처리한다. 또한, CM3은 zero-shot summarization과 entity linking에서 기존 모델과 비교하여 향상된 성능을 보였다. 학습 데이터는 수 테라바이트 규모의 웹 텍스트와 이미지-텍",
+          "has_final_answer": true,
+          "citations_ok": true,
+          "answer_chars": 410
+        },
+        {
+          "ttft_s": 0.04451820000031148,
+          "generation_s": 5.691537300000164,
+          "total_s": 5.756950200000574,
+          "load_s": 0.0122081,
+          "prompt_eval_s": 0.018304,
+          "api_eval_s": 5.712804,
+          "eval_count": 344,
+          "json_ok": true,
+          "answer_head": "{\"final_answer\": \"CM3 모델은 13B 파라미터를 가진 causal language model로, diffusion 기반 image generation을 위한 tokenization 방식을 사용한다. 이 토큰화 방식은 VQVAE-GAN으로 학습된 codebook에서 이미지 토큰을 추출하여 이미지와 텍스트를 통합적으로 처리한다. 또한, CM3은 zero-shot summarization과 entity linking에서 기존 모델에 비해 향상된 성능을 보였다. 학습 데이터는 수 테라바이트 규모의 웹 텍스트와 이미지-텍스트",
+          "has_final_answer": true,
+          "citations_ok": true,
+          "answer_chars": 414
+        },
+        {
+          "ttft_s": 0.04265750000013213,
+          "generation_s": 6.497124900000017,
+          "total_s": 6.556792499999574,
+          "load_s": 0.0088884,
+          "prompt_eval_s": 0.020445,
+          "api_eval_s": 6.514332,
+          "eval_count": 374,
+          "json_ok": true,
+          "answer_head": "{\"final_answer\": \"CM3 모델은 13B 파라미터를 가진 causal language model로, diffusion 기반 image generation을 위한 tokenization 방식을 사용한다. 이 토큰화 방식은 VQVAE-GAN으로 학습된 codebook에서 이미지 토큰을 추출하여 이미지와 텍스트를 통합적으로 처리한다. 또한, CM3은 zero-shot summarization과 entity linking에서 기존 모델과 비교하여 향상된 성능을 보였다. 학습 데이터는 수 테라바이트 규모의 웹 텍스트와 이미지-텍",
+          "has_final_answer": true,
+          "citations_ok": true,
+          "answer_chars": 393
+        },
+        {
+          "ttft_s": 0.07957400000032067,
+          "generation_s": 5.593995899999754,
+          "total_s": 5.692160399999921,
+          "load_s": 0.0107285,
+          "prompt_eval_s": 0.017683,
+          "api_eval_s": 5.612412,
+          "eval_count": 306,
+          "json_ok": true,
+          "answer_head": "{\"final_answer\": \"CM3 모델은 13B 파라미터를 가진 causal language model로, diffusion 기반 image generation을 위한 tokenization 방식을 사용한다. 이 토큰화 방식은 VQVAE-GAN으로 학습된 codebook에서 이미지 토큰을 추출하여 이미지와 텍스트를 통합적으로 처리한다. 또한, CM3은 zero-shot summarization과 entity linking에서 기존 모델과 비교하여 향상된 성능을 보였다. 학습 데이터는 수 테라바이트 규모의 웹 텍스트와 이미지-텍",
+          "has_final_answer": true,
+          "citations_ok": true,
+          "answer_chars": 340
+        },
+        {
+          "ttft_s": 0.041854899999634654,
+          "generation_s": 6.485423699999956,
+          "total_s": 6.545984499999577,
+          "load_s": 0.0093372,
+          "prompt_eval_s": 0.018305,
+          "api_eval_s": 6.504384,
+          "eval_count": 362,
+          "json_ok": true,
+          "answer_head": "{\"final_answer\": \"CM3 모델은 13B 파라미터를 가진 causal language model로, diffusion 기반 image generation을 위한 tokenization 방식을 사용한다. 이 토큰화 방식은 VQVAE-GAN으로 학습된 codebook에서 이미지 토큰을 추출하여 이미지와 텍스트를 통합적으로 처리한다. 또한, CM3은 zero-shot summarization과 entity linking에서 기존 모델에 비해 향상된 성능을 보였다. 학습 데이터는 수 테라바이트 규모의 웹 텍스트와 이미지-텍스트",
+          "has_final_answer": true,
+          "citations_ok": true,
+          "answer_chars": 386
+        }
+      ]
+    },
+    {
+      "model": "qwen3:0.6b",
+      "size": {
+        "ttft_s": {
+          "mean": 0.032,
+          "median": 0.031,
+          "p95": 0.031
+        },
+        "generation_s": {
+          "mean": 0.91,
+          "median": 0.895,
+          "p95": 0.923
+        },
+        "tokens": {
+          "mean": 153.0,
+          "median": 153.0,
+          "p95": 153.0
+        },
+        "tps": {
+          "mean": 168.331,
+          "median": 170.979,
+          "p95": 171.308
+        },
+        "total_s": {
+          "mean": 0.948,
+          "median": 0.93,
+          "p95": 0.97
+        },
+        "load_s": {
+          "mean": 0.01,
+          "median": 0.009,
+          "p95": 0.011
+        },
+        "prompt_eval_s": {
+          "mean": 0.01,
+          "median": 0.01,
+          "p95": 0.01
+        }
+      },
+      "reliability": {
+        "json_ok": 0,
+        "has_final_answer": 0,
+        "citations_ok": 0,
+        "avg_answer_chars": 297.0
+      },
+      "trials": [
+        {
+          "ttft_s": 0.031176700000287383,
+          "generation_s": 0.8832836000001407,
+          "total_s": 0.9212125000003653,
+          "load_s": 0.0108093,
+          "prompt_eval_s": 0.009893,
+          "api_eval_s": 0.889417,
+          "eval_count": 153,
+          "json_ok": false,
+          "answer_head": "```json\n{\"final_answer\": \"CM3 모델은 13B 파라미터를 가진 causal language model이며, VQVAE-GAN으로 학습된 codebook에서 추출된 이미지 토큰을 사용한다. zero-shot summarization과 entity linking에서 기존 모델 대비 향상된 성능을 보였다. 학습 데이터는 수 테라바이트 규모의 웹 텍스트와 이미지-텍스트 쌍으로 구성된다.\", \"citations\": [{\"doc_id\": \"a1b2c3d4e5f60718\", \"anchor\": \"모델 구조\"}]}\n```",
+          "has_final_answer": false,
+          "citations_ok": false,
+          "answer_chars": 297
+        },
+        {
+          "ttft_s": 0.02804649999961839,
+          "generation_s": 0.8948446000003969,
+          "total_s": 0.9296730999994907,
+          "load_s": 0.0083881,
+          "prompt_eval_s": 0.009752,
+          "api_eval_s": 0.901317,
+          "eval_count": 153,
+          "json_ok": false,
+          "answer_head": "```json\n{\"final_answer\": \"CM3 모델은 13B 파라미터를 가진 causal language model이며, VQVAE-GAN으로 학습된 codebook에서 추출된 이미지 토큰을 사용한다. zero-shot summarization과 entity linking에서 기존 모델 대비 향상된 성능을 보였다. 학습 데이터는 수 테라바이트 규모의 웹 텍스트와 이미지-텍스트 쌍으로 구성된다.\", \"citations\": [{\"doc_id\": \"a1b2c3d4e5f60718\", \"anchor\": \"모델 구조\"}]}\n```",
+          "has_final_answer": false,
+          "citations_ok": false,
+          "answer_chars": 297
+        },
+        {
+          "ttft_s": 0.029146899999432208,
+          "generation_s": 0.8931296000000657,
+          "total_s": 0.928262899999936,
+          "load_s": 0.0089083,
+          "prompt_eval_s": 0.009606,
+          "api_eval_s": 0.899276,
+          "eval_count": 153,
+          "json_ok": false,
+          "answer_head": "```json\n{\"final_answer\": \"CM3 모델은 13B 파라미터를 가진 causal language model이며, VQVAE-GAN으로 학습된 codebook에서 추출된 이미지 토큰을 사용한다. zero-shot summarization과 entity linking에서 기존 모델 대비 향상된 성능을 보였다. 학습 데이터는 수 테라바이트 규모의 웹 텍스트와 이미지-텍스트 쌍으로 구성된다.\", \"citations\": [{\"doc_id\": \"a1b2c3d4e5f60718\", \"anchor\": \"모델 구조\"}]}\n```",
+          "has_final_answer": false,
+          "citations_ok": false,
+          "answer_chars": 297
+        },
+        {
+          "ttft_s": 0.040604699999676086,
+          "generation_s": 0.9225028999999267,
+          "total_s": 0.9704064999996262,
+          "load_s": 0.0086634,
+          "prompt_eval_s": 0.009293,
+          "api_eval_s": 0.929724,
+          "eval_count": 153,
+          "json_ok": false,
+          "answer_head": "```json\n{\"final_answer\": \"CM3 모델은 13B 파라미터를 가진 causal language model이며, VQVAE-GAN으로 학습된 codebook에서 추출된 이미지 토큰을 사용한다. zero-shot summarization과 entity linking에서 기존 모델 대비 향상된 성능을 보였다. 학습 데이터는 수 테라바이트 규모의 웹 텍스트와 이미지-텍스트 쌍으로 구성된다.\", \"citations\": [{\"doc_id\": \"a1b2c3d4e5f60718\", \"anchor\": \"모델 구조\"}]}\n```",
+          "has_final_answer": false,
+          "citations_ok": false,
+          "answer_chars": 297
+        },
+        {
+          "ttft_s": 0.031238100000337,
+          "generation_s": 0.9544786999995267,
+          "total_s": 0.9927025000006324,
+          "load_s": 0.0109141,
+          "prompt_eval_s": 0.010159,
+          "api_eval_s": 0.961642,
+          "eval_count": 153,
+          "json_ok": false,
+          "answer_head": "```json\n{\"final_answer\": \"CM3 모델은 13B 파라미터를 가진 causal language model이며, VQVAE-GAN으로 학습된 codebook에서 추출된 이미지 토큰을 사용한다. zero-shot summarization과 entity linking에서 기존 모델 대비 향상된 성능을 보였다. 학습 데이터는 수 테라바이트 규모의 웹 텍스트와 이미지-텍스트 쌍으로 구성된다.\", \"citations\": [{\"doc_id\": \"a1b2c3d4e5f60718\", \"anchor\": \"모델 구조\"}]}\n```",
+          "has_final_answer": false,
+          "citations_ok": false,
+          "answer_chars": 297
+        }
+      ]
+    },
+    {
+      "model": "qwen3:1.7b",
+      "size": {
+        "ttft_s": {
+          "mean": 0.041,
+          "median": 0.045,
+          "p95": 0.045
+        },
+        "generation_s": {
+          "mean": 1.051,
+          "median": 1.063,
+          "p95": 1.071
+        },
+        "tokens": {
+          "mean": 122.0,
+          "median": 122.0,
+          "p95": 122.0
+        },
+        "tps": {
+          "mean": 116.199,
+          "median": 114.821,
+          "p95": 119.405
+        },
+        "total_s": {
+          "mean": 1.101,
+          "median": 1.117,
+          "p95": 1.127
+        },
+        "load_s": {
+          "mean": 0.008,
+          "median": 0.009,
+          "p95": 0.009
+        },
+        "prompt_eval_s": {
+          "mean": 0.009,
+          "median": 0.009,
+          "p95": 0.009
+        }
+      },
+      "reliability": {
+        "json_ok": 5,
+        "has_final_answer": 5,
+        "citations_ok": 5,
+        "avg_answer_chars": 160.0
+      },
+      "trials": [
+        {
+          "ttft_s": 0.04252989999986312,
+          "generation_s": 1.021736200000305,
+          "total_s": 1.0728341000003638,
+          "load_s": 0.0085803,
+          "prompt_eval_s": 0.008912,
+          "api_eval_s": 1.030622,
+          "eval_count": 122,
+          "json_ok": true,
+          "answer_head": "{\"final_answer\": \"CM3 모델은 13B 파라미터를 가진 causal language model이며, 이미지 토큰화 방식은 VQVAE-GAN으로 학습된 codebook에서 추출된다. CM3은 zero-shot summarization과 entity linking에서 기존 모델 대비 향상된 성능을 보였다. \", \"citations\": [{\"doc_id\": \"a1b2c3d4e5f60718\", \"anchor\": \"파라미터 수\"}]}",
+          "has_final_answer": true,
+          "citations_ok": true,
+          "answer_chars": 160
+        },
+        {
+          "ttft_s": 0.02681540000048699,
+          "generation_s": 1.0200817999993887,
+          "total_s": 1.0555942000000869,
+          "load_s": 0.0077477,
+          "prompt_eval_s": 0.008732,
+          "api_eval_s": 1.02902,
+          "eval_count": 122,
+          "json_ok": true,
+          "answer_head": "{\"final_answer\": \"CM3 모델은 13B 파라미터를 가진 causal language model이며, 이미지 토큰화 방식은 VQVAE-GAN으로 학습된 codebook에서 추출된다. CM3은 zero-shot summarization과 entity linking에서 기존 모델 대비 향상된 성능을 보였다. \", \"citations\": [{\"doc_id\": \"a1b2c3d4e5f60718\", \"anchor\": \"파라미터 수\"}]}",
+          "has_final_answer": true,
+          "citations_ok": true,
+          "answer_chars": 160
+        },
+        {
+          "ttft_s": 0.044806400000197755,
+          "generation_s": 1.0625273999994533,
+          "total_s": 1.1168993000001137,
+          "load_s": 0.0090606,
+          "prompt_eval_s": 0.008417,
+          "api_eval_s": 1.072138999,
+          "eval_count": 122,
+          "json_ok": true,
+          "answer_head": "{\"final_answer\": \"CM3 모델은 13B 파라미터를 가진 causal language model이며, 이미지 토큰화 방식은 VQVAE-GAN으로 학습된 codebook에서 추출된다. CM3은 zero-shot summarization과 entity linking에서 기존 모델 대비 향상된 성능을 보였다. \", \"citations\": [{\"doc_id\": \"a1b2c3d4e5f60718\", \"anchor\": \"파라미터 수\"}]}",
+          "has_final_answer": true,
+          "citations_ok": true,
+          "answer_chars": 160
+        },
+        {
+          "ttft_s": 0.045499500000005355,
+          "generation_s": 1.0776505999992878,
+          "total_s": 1.1324789999998757,
+          "load_s": 0.0087512,
+          "prompt_eval_s": 0.008558,
+          "api_eval_s": 1.086975,
+          "eval_count": 122,
+          "json_ok": true,
+          "answer_head": "{\"final_answer\": \"CM3 모델은 13B 파라미터를 가진 causal language model이며, 이미지 토큰화 방식은 VQVAE-GAN으로 학습된 codebook에서 추출된다. CM3은 zero-shot summarization과 entity linking에서 기존 모델 대비 향상된 성능을 보였다. \", \"citations\": [{\"doc_id\": \"a1b2c3d4e5f60718\", \"anchor\": \"파라미터 수\"}]}",
+          "has_final_answer": true,
+          "citations_ok": true,
+          "answer_chars": 160
+        },
+        {
+          "ttft_s": 0.046598200000516954,
+          "generation_s": 1.070509199999833,
+          "total_s": 1.1266734999999244,
+          "load_s": 0.0082421,
+          "prompt_eval_s": 0.008871,
+          "api_eval_s": 1.079939,
+          "eval_count": 122,
+          "json_ok": true,
+          "answer_head": "{\"final_answer\": \"CM3 모델은 13B 파라미터를 가진 causal language model이며, 이미지 토큰화 방식은 VQVAE-GAN으로 학습된 codebook에서 추출된다. CM3은 zero-shot summarization과 entity linking에서 기존 모델 대비 향상된 성능을 보였다. \", \"citations\": [{\"doc_id\": \"a1b2c3d4e5f60718\", \"anchor\": \"파라미터 수\"}]}",
+          "has_final_answer": true,
+          "citations_ok": true,
+          "answer_chars": 160
+        }
+      ]
+    },
+    {
+      "model": "gemma3:1b",
+      "size": {
+        "ttft_s": {
+          "mean": 0.075,
+          "median": 0.083,
+          "p95": 0.088
+        },
+        "generation_s": {
+          "mean": 2.68,
+          "median": 2.912,
+          "p95": 2.913
+        },
+        "tokens": {
+          "mean": 304.2,
+          "median": 328.0,
+          "p95": 329.0
+        },
+        "tps": {
+          "mean": 113.529,
+          "median": 112.978,
+          "p95": 114.723
+        },
+        "total_s": {
+          "mean": 2.765,
+          "median": 2.975,
+          "p95": 3.005
+        },
+        "load_s": {
+          "mean": 0.008,
+          "median": 0.008,
+          "p95": 0.008
+        },
+        "prompt_eval_s": {
+          "mean": 0.039,
+          "median": 0.035,
+          "p95": 0.037
+        }
+      },
+      "reliability": {
+        "json_ok": 1,
+        "has_final_answer": 1,
+        "citations_ok": 1,
+        "avg_answer_chars": 720.4
+      },
+      "trials": [
+        {
+          "ttft_s": 0.08794599999964703,
+          "generation_s": 2.51331190000019,
+          "total_s": 2.6108573000001343,
+          "load_s": 0.0087955,
+          "prompt_eval_s": 0.058742,
+          "api_eval_s": 2.523011,
+          "eval_count": 283,
+          "json_ok": false,
+          "answer_head": "{\"final_answer\": \"CM3 모델은 13B 파라미터를 가진 causal language model입니다. diffusion 기반 image generation을 위한 tokenization 방식을 사용하며, 이미지 토큰은 VQVAE-GAN으로 학습된 codebook에서 추출됩니다.  이 모델은 zero-shot summarization과 entity linking에서 기존 모델 대비 향상된 성능을 보였습니다. 학습 데이터는 수 테라바이트 규모의 웹 텍스트와 이미지-텍스트 쌍으로 구성되어 있습니다.  즉, CM3 모델은 1",
+          "has_final_answer": false,
+          "citations_ok": false,
+          "answer_chars": 666
+        },
+        {
+          "ttft_s": 0.05435649999981251,
+          "generation_s": 2.9120614000003116,
+          "total_s": 2.9754728999996587,
+          "load_s": 0.0080779,
+          "prompt_eval_s": 0.03451,
+          "api_eval_s": 2.92115,
+          "eval_count": 329,
+          "json_ok": false,
+          "answer_head": "{\"final_answer\": \"CM3 모델은 13B 파라미터를 가진 causal language model입니다. diffusion 기반 image generation을 위한 tokenization 방식을 사용하며, 이미지 토큰은 VQVAE-GAN으로 학습된 codebook에서 추출됩니다.  이 모델은 zero-shot summarization과 entity linking에서 기존 모델 대비 향상된 성능을 보였습니다.  학습 데이터는 수 테라바이트 규모의 웹 텍스트와 이미지-텍스트 쌍으로 구성되어 있습니다.  이러한 특징들을 바탕",
+          "has_final_answer": false,
+          "citations_ok": false,
+          "answer_chars": 779
+        },
+        {
+          "ttft_s": 0.08277980000002572,
+          "generation_s": 2.912605800000165,
+          "total_s": 3.004652200000237,
+          "load_s": 0.0078297,
+          "prompt_eval_s": 0.033841,
+          "api_eval_s": 2.921934,
+          "eval_count": 328,
+          "json_ok": false,
+          "answer_head": "{\"final_answer\": \"CM3 모델은 13B 파라미터를 가진 causal language model입니다. diffusion 기반 image generation을 위한 tokenization 방식을 사용하며, 이미지 토큰은 VQVAE-GAN으로 학습된 codebook에서 추출됩니다.  이 모델은 zero-shot summarization과 entity linking에서 기존 모델 대비 향상된 성능을 보였습니다.  학습 데이터는 수 테라바이트 규모의 웹 텍스트와 이미지-텍스트 쌍으로 구성되어 있습니다.  이러한 특징들을 바탕",
+          "has_final_answer": false,
+          "citations_ok": false,
+          "answer_chars": 778
+        },
+        {
+          "ttft_s": 0.08845949999977165,
+          "generation_s": 3.5738335000005463,
+          "total_s": 3.6719059999995807,
+          "load_s": 0.0079791,
+          "prompt_eval_s": 0.036618,
+          "api_eval_s": 3.583338,
+          "eval_count": 410,
+          "json_ok": false,
+          "answer_head": "{\"final_answer\": \"CM3 모델은 13B 파라미터를 가진 causal language model입니다. diffusion 기반 image generation을 위한 tokenization 방식을 사용하며, 이미지 토큰은 VQVAE-GAN으로 학습된 codebook에서 추출됩니다.  이 모델은 zero-shot summarization과 entity linking에서 기존 모델 대비 향상된 성능을 보였습니다. 학습 데이터는 수 테라바이트 규모의 웹 텍스트와 이미지-텍스트 쌍으로 구성되어 있습니다.  이러한 특징들을 통해 ",
+          "has_final_answer": false,
+          "citations_ok": false,
+          "answer_chars": 1042
+        },
+        {
+          "ttft_s": 0.06367659999978059,
+          "generation_s": 1.490455799999836,
+          "total_s": 1.564006700000391,
+          "load_s": 0.0081646,
+          "prompt_eval_s": 0.033657,
+          "api_eval_s": 1.500161,
+          "eval_count": 171,
+          "json_ok": true,
+          "answer_head": "{\"final_answer\": \"CM3 모델은 13B 파라미터를 가진 causal language model입니다. diffusion 기반 image generation을 위한 tokenization 방식을 사용하며, 이미지 토큰은 VQVAE-GAN으로 학습된 codebook에서 추출됩니다.  이 모델은 zero-shot summarization과 entity linking에서 기존 모델 대비 향상된 성능을 보였습니다. 학습 데이터는 수 테라바이트 규모의 웹 텍스트와 이미지-텍스트 쌍으로 구성되어 있습니다.  이러한 특징들을 통해 ",
+          "has_final_answer": true,
+          "citations_ok": true,
+          "answer_chars": 337
+        }
+      ]
+    }
+  ]
+}

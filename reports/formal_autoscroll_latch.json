@@ -1,0 +1,49 @@
+{
+  "generated_at": "2026-11-26T02:53:36.219520+00:00",
+  "sync_commit": "02c6258db1867999457a8523b1b4cd5407954f2d",
+  "layer_a_failures": [],
+  "layer_b": {
+    "states_explored": 20825,
+    "depth": 6,
+    "truncated": false,
+    "h_bounds": [
+      1000,
+      1080
+    ],
+    "client_height": 400,
+    "stick_px": 8,
+    "max_queued": 2,
+    "event_kinds": [
+      "force_timer",
+      "grow",
+      "observer",
+      "raf",
+      "rerun",
+      "scroll_dispatch",
+      "submit",
+      "user_scroll",
+      "wheel_down",
+      "wheel_up"
+    ],
+    "faults": {
+      "no_raf_recheck": false,
+      "no_own_yank_guard": false,
+      "force_on_every_rerun": false
+    }
+  },
+  "findings": [
+    {
+      "kind": "BOTTOM_STICK",
+      "detail": "BOTTOM_STICK: quiescent reader is not at the bottom (h=1000, t=0, dist=600)",
+      "steps": [
+        "user_scroll -200",
+        "user_scroll -200",
+        "user_scroll -200",
+        "scroll_dispatch",
+        "scroll_dispatch"
+      ]
+    }
+  ],
+  "self_test_failures": 0,
+  "passed": false
+}

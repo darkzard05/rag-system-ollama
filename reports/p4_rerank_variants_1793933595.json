@@ -1,0 +1,3021 @@
+{
+  "results": [
+    {
+      "variant": "ml384",
+      "n": 6,
+      "p50_ms": 3272.6,
+      "mean_ms": 3505.7,
+      "min_ms": 2996.3,
+      "max_ms": 4946.6,
+      "golden_recall5": 0.4722,
+      "top5_overlap": 1.0
+    },
+    {
+      "variant": "ml320",
+      "n": 6,
+      "p50_ms": 2707.4,
+      "mean_ms": 2944.6,
+      "min_ms": 2653.7,
+      "max_ms": 4034.0,
+      "golden_recall5": 0.5556,
+      "top5_overlap": 0.7667
+    },
+    {
+      "variant": "ml256",
+      "n": 6,
+      "p50_ms": 2139.4,
+      "mean_ms": 2297.1,
+      "min_ms": 2104.4,
+      "max_ms": 3127.4,
+      "golden_recall5": 0.4722,
+      "top5_overlap": 0.7333
+    },
+    {
+      "variant": "ml192",
+      "n": 6,
+      "p50_ms": 1537.2,
+      "mean_ms": 1669.4,
+      "min_ms": 1529.6,
+      "max_ms": 2312.8,
+      "golden_recall5": 0.5556,
+      "top5_overlap": 0.7
+    },
+    {
+      "variant": "ml128",
+      "n": 6,
+      "p50_ms": 1048.2,
+      "mean_ms": 1140.8,
+      "min_ms": 1031.0,
+      "max_ms": 1541.2,
+      "golden_recall5": 0.5556,
+      "top5_overlap": 0.5667
+    },
+    {
+      "variant": "n18_ml384",
+      "n": 6,
+      "p50_ms": 3336.6,
+      "mean_ms": 3633.1,
+      "min_ms": 3195.1,
+      "max_ms": 5039.8,
+      "golden_recall5": 0.4722,
+      "top5_overlap": 1.0
+    },
+    {
+      "variant": "n12_ml384",
+      "n": 6,
+      "p50_ms": 3324.3,
+      "mean_ms": 3289.8,
+      "min_ms": 3081.2,
+      "max_ms": 3367.6,
+      "golden_recall5": 0.6389,
+      "top5_overlap": 0.9333
+    },
+    {
+      "variant": "n10_ml384",
+      "n": 6,
+      "p50_ms": 2745.9,
+      "mean_ms": 2694.5,
+      "min_ms": 2519.2,
+      "max_ms": 2796.8,
+      "golden_recall5": 0.6389,
+      "top5_overlap": 0.7333
+    },
+    {
+      "variant": "n8_ml384",
+      "n": 6,
+      "p50_ms": 2172.9,
+      "mean_ms": 2135.7,
+      "min_ms": 1940.7,
+      "max_ms": 2253.1,
+      "golden_recall5": 0.5556,
+      "top5_overlap": 0.4333
+    },
+    {
+      "variant": "n6_ml384",
+      "n": 6,
+      "p50_ms": 1540.6,
+      "mean_ms": 1578.3,
+      "min_ms": 1415.3,
+      "max_ms": 1857.7,
+      "golden_recall5": 0.75,
+      "top5_overlap": 0.3333
+    },
+    {
+      "variant": "bucketed_[128, 192, 256, 320, 384]",
+      "n": 6,
+      "p50_ms": 3314.4,
+      "mean_ms": 3533.9,
+      "min_ms": 3016.2,
+      "max_ms": 4901.3,
+      "golden_recall5": 0.4722,
+      "top5_overlap": 1.0
+    },
+    {
+      "variant": "bucketed_[128, 192, 256, 384]",
+      "n": 6,
+      "p50_ms": 3318.7,
+      "mean_ms": 3532.8,
+      "min_ms": 3026.7,
+      "max_ms": 4920.7,
+      "golden_recall5": 0.4722,
+      "top5_overlap": 1.0
+    },
+    {
+      "variant": "bucketed_[256, 384]",
+      "n": 6,
+      "p50_ms": 3320.9,
+      "mean_ms": 3578.7,
+      "min_ms": 3066.7,
+      "max_ms": 4892.9,
+      "golden_recall5": 0.4722,
+      "top5_overlap": 1.0
+    },
+    {
+      "variant": "semantic",
+      "n": 6,
+      "p50_ms": 141.4,
+      "mean_ms": 177.4,
+      "min_ms": 1.9,
+      "max_ms": 381.7,
+      "golden_recall5": 0.5556,
+      "top5_overlap": 0.2333
+    }
+  ],
+  "captured": [
+    {
+      "source": "golden",
+      "row": 1,
+      "query": "CM3 모델이 이미지를 학습할 때 사용하는 구체적인 원리와 토큰화 방식은 뭐야? 기존 DALL-E와는 어떤 차이가 있어?",
+      "required": [
+        "causally masked",
+        "image tokens",
+        "VQVAE-GAN",
+        "tokenize"
+      ],
+      "docs": [
+        {
+          "text": "We note that CM3 trains with an order of magnitude less unique images than DALL-E, and the subset of images available to CM3 are the images available in news and Wikipedia articles; therefore, CM3 does not generate fictional images well. That being said, casting a larger pool for CLIP selection by randomly sampling a larger set qualitatively fixes some of these issues. For quantitative analysis, we compute FID on MS-COCO following the methodology provided by Nichol et al. (2021). Specifically, we sample 30k samples conditioned on MS-COCO captions. For all models, we use a temperature of 0.85 and do straightforward sampling. We present our FID results on MS-COCO 256x256 in Table 2. In general CM3 is capable of generating semantically coherent images on-par with modern GANs. Furthermore, our conditional CM3Large model approaches the performance of the DALL-E model while using an order of magnitude fewer data.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 6,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.2.2 CONDITIONAL IMAGE GENERATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 28,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              6
+            ],
+            "is_cross_page": false,
+            "start_index": 19635,
+            "end_index": 20559,
+            "section_path": "4.2.2 CONDITIONAL IMAGE GENERATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 3.3189549325268497,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "We note that via this prompting, we can recover the full functionality of the DALL-E model proposed in Ramesh et al. (2021). Interestingly enough, we see qualitative improvements with allowing the model to free generate a caption prior to generating. We continue by doing an empirical study of the unconditional generation of CM3, by generating 30k samples without textual conditioning and calculating the Fr´echet Inception Distance (FID, Heusel et al. (2017)) over MS-COCO, following the methodology proposed in Nichol et al. (2021) (Lin et al., 2014). We present our results in the unified table showing FID calculations in Table 2. Without any textual conditioning and without explicitly optimizing for either MS-COCO or generation 5 (unlike other benchmarks in the table) CM3 Large approaches the FID performance of modern Generative Adversarial Networks (GAN).",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 5,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.1.1 UNCONDITIONAL IMAGE GENERATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 22,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              5,
+              6
+            ],
+            "is_cross_page": true,
+            "start_index": 16678,
+            "end_index": 17552,
+            "section_path": "4.1.1 UNCONDITIONAL IMAGE GENERATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 3.509986555723027,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "Unlike DALL-E, which leverages left-to-right language modeling objective to model languageimage tokens, CM3 with the proposed causally masked language modeling makes it possible to condition contiguous sections of an image on the surrounding context for image in-filling. Specifically, CM3 can infill images with the following prompt: **Infilling Prompt:** <img src=\" _{_ prefix _}_ <mask:0> _{_ postfix _}_ \"><mask:0> Using the same decoding strategies described in § 4.1.1 we generate unconditional infilled images with only CM3-Large and present qualitative results in Figure 4. Overall we see that CM3-Large is capable of generating semantically coherent infills even without grounding in text.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 6,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.1.2 IMAGE IN-FILLING",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 24,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              6
+            ],
+            "is_cross_page": false,
+            "start_index": 17581,
+            "end_index": 18283,
+            "section_path": "4.1.2 IMAGE IN-FILLING",
+            "is_content": true,
+            "is_reference": false,
+            "score": 3.74514530620996,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "Extensive experiments demonstrate that these models are able to perform a wide range of zero-shot uni- and cross-modal tasks. We show both qualitatively and quantitatively that CM3 can be prompted for non-trivial image generation, similar to that of DALL-E. We also show that CM3 models are capable of improving over state-of-the-art zero-shot summarization, entity linking, entity disambiguation, highlighting the structure that comes from the hypertext during training. Finally, we show that by fine-tuning CM3 we set the new state-of-the-art for entity linking and entity disambiguation in general. To summarize, our contributions include: - We present the first hyper-text language-image model, trained on close to a Terabyte of multi-modal simplified HTML data from the common crawl. - We present the causally masked objective, a hybrid of causal and masked language models that allows for bidirectional context control during generative mask infilling. - We demonstrate consistently strong transfer from CM3 to a range of uni-modal and multimodal tasks at differing supervision levels, including stating state-of-the-art on entity disambiguation and zero-shot summarization. - We release all code and models to support future CM3 research.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 2,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "TITLE: 1 INTRODUCTION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 5,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              2
+            ],
+            "is_cross_page": false,
+            "start_index": 3934,
+            "end_index": 5189,
+            "section_path": "TITLE: 1 INTRODUCTION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 3.177463480030495,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "# 4.2.2 CONDITIONAL IMAGE GENERATION We can do conditional text generation using CM3 similar to DALL-E by using a proper prompt. Specifically by conditioning using the alt attribute of the img tag. **Conditional Generation Prompt:** <img alt=\" _{_ prompt _}_ We present qualitative conditional image generation results in Figure 5. Specifically, we sample 32 images for every prompt given and re-rank using CLIP to get the top-4 images (Radford et al., 2021). Overall we see that CM3 can generate recognizable images of the input text. There are still failure cases, such as the second image in the second prompt, where the model easily generates a landscape but forgets to generate the red car. The third prompt, CM3, is incapable of drawing the face of a sheep while getting the general body and texture correct. We note that CM3 trains with an order of magnitude less unique images than DALL-E, and the subset of images available to CM3 are the images available in news and Wikipedia articles; therefore, CM3 does not generate fictional images well.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 6,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.2.2 CONDITIONAL IMAGE GENERATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 27,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              6
+            ],
+            "is_cross_page": false,
+            "start_index": 18812,
+            "end_index": 19872,
+            "section_path": "4.2.2 CONDITIONAL IMAGE GENERATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 3.3189549325268497,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "# 4.1.2 IMAGE IN-FILLING Unlike DALL-E, which leverages left-to-right language modeling objective to model languageimage tokens, CM3 with the proposed causally masked language modeling makes it possible to condition contiguous sections of an image on the surrounding context for image in-filling.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 6,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.1.2 IMAGE IN-FILLING",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 23,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              6
+            ],
+            "is_cross_page": false,
+            "start_index": 17554,
+            "end_index": 17852,
+            "section_path": "4.1.2 IMAGE IN-FILLING",
+            "is_content": true,
+            "is_reference": false,
+            "score": 4.856928191205091,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "We consider both prompts to test unconditional image generation since we do not condition the image generation but rather the model self-conditions. We sample according to the distribution of the model without altering the temperature. We present a sample of non-cherry picked examples in Figure 3. <!-- Start of picture text --> <img<br>(a) A mountain of (b) Spain Europa (c) blog TIGI Bed (d) birthday in-<br>olive trees on the Amenacer Winter Head Tie Dye vitation printable<br>way to Cabo de la Spray Hair Spray christmas gift for<br>Vela Hairspray ml birthday party<br>Printable Template<br><!-- End of picture text --> <!-- Start of picture text --> <img src=\"<br><!-- End of picture text --> Figure 3: Four samples for two of the prompts we proposed for unconditional image generation for CM3-Large. For the self-captioned images we place the respective caption under the image. Results were selected at random, with no cherry picking. The model is more than capable of generating coherent images. We note that via this prompting, we can recover the full functionality of the DALL-E model proposed in Ramesh et al. (2021).",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 5,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.1.1 UNCONDITIONAL IMAGE GENERATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 21,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              5
+            ],
+            "is_cross_page": false,
+            "start_index": 15653,
+            "end_index": 16802,
+            "section_path": "4.1.1 UNCONDITIONAL IMAGE GENERATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 3.162483384166383,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "The casual masking object provides a type of hybrid of the more common causal and masked language models, by enabling full generative modeling while also providing bidirectional context when generating the masked spans. We train causally masked languageimage models on large-scale web and Wikipedia articles, where each document contains all of the text, hypertext markup, hyperlinks, and image tokens (from a VQVAE-GAN), provided in the order they appear in the original HTML source (before masking). The resulting CM3 models can generate rich structured, multimodal outputs while conditioning on arbitrary masked document contexts, and thereby implicitly learn a wide range of text, image, and cross modal tasks. They can be prompted to recover, in a zero-shot fashion, the functionality of models such as DALL-E, GENRE, and HTLM (Ramesh et al., 2021; De Cao et al., 2020; Aghajanyan et al., 2021). We set the new state-of-the-art in zero-shot summarization, entity linking, and entity disambiguation while maintaining competitive performance in the fine-tuning setting. We can generate images unconditionally, conditioned on text (like DALL-E) and do captioning all in a zero-shot setting with a single model.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 1,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "ABSTRACT",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 2,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              1
+            ],
+            "is_cross_page": false,
+            "start_index": 817,
+            "end_index": 2029,
+            "section_path": "ABSTRACT",
+            "is_content": true,
+            "is_reference": false,
+            "score": 2.9798533229994,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "# 4.1 IMAGE MODALITY Although we do not train on pure image documents, CM3 can still operate over image tasks. To do so, we must cleverly describe the task through a textual prompt, using the <img> tag.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 5,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.1 IMAGE MODALITY",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 19,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              5
+            ],
+            "is_cross_page": false,
+            "start_index": 14945,
+            "end_index": 15149,
+            "section_path": "4.1 IMAGE MODALITY",
+            "is_content": true,
+            "is_reference": false,
+            "score": 2.4311265162189657,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "For example, the conditional and unconditional image generation capabilities of our model are most similar in approach to DALL-E, which trains a left-to-right causal model over the concatenation of textual tokens and VQ-VAE visual tokens (Ramesh et al., 2021). At the same time, the use of autoregressive modeling in entity linking and disambiguation was proposed by the GENRE in De Cao et al. (2020). The method of tokenizing non-discrete modalities to use standard sequence modeling approaches have been extensively explored with DALL-E for images, Jukebox for Music (Dhariwal et al., 2020) and vq-wav2vec for Speech (Baevski et al., 2019).",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 14,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "7 RELATED WORK",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 65,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              14
+            ],
+            "is_cross_page": false,
+            "start_index": 42775,
+            "end_index": 43419,
+            "section_path": "7 RELATED WORK",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.6131973266601562,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "# 4.1.1 UNCONDITIONAL IMAGE GENERATION To sample from the distribution of images available to CM3, we can simply ask the model to produce the next set of tokens after the following prompt: <img. Interestingly enough, CM3 prefers to first generate a short description of the image through the alt attribute and then generate the image tokens via the src attribute. We can force the model to directly generate image tokens without first giving a description with the following prompt: <img src=\". We consider both prompts to test unconditional image generation since we do not condition the image generation but rather the model self-conditions.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 5,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.1.1 UNCONDITIONAL IMAGE GENERATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 20,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              5
+            ],
+            "is_cross_page": false,
+            "start_index": 15154,
+            "end_index": 15801,
+            "section_path": "4.1.1 UNCONDITIONAL IMAGE GENERATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.6049920916557312,
+            "rerank_score": 0.0
+          }
+        },
+        {
+          "text": "Through extensive experimentation, we show that as a single model CM3 can be prompted to recover the functionality of many other models being able to do image generation, image captioning, unconditional image generation, and more. Empirically we improve over state-of-the-art zero-shot summarization, entity linking, entity disambiguation, highlighting the structure from the hypertext during training. We show that representations learned by CM3 are not only useful for zero-shot prompting but for fine-tuning by fine-tuning CM3 and state-of-the-art for entity linking and entity disambiguation in general, all while staying highly competitive with T5 models on the GLUE benchmark.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 14,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "8 CONCLUSION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 67,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              14
+            ],
+            "is_cross_page": false,
+            "start_index": 43776,
+            "end_index": 44458,
+            "section_path": "8 CONCLUSION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.5699465274810791,
+            "rerank_score": 0.0
+          }
+        }
+      ],
+      "retrieve_s": 0.082
+    },
+    {
+      "source": "golden",
+      "row": 2,
+      "query": "문서 내에서 언급된 모델의 파라미터 수와 학습 데이터셋의 규모는 어떻게 돼?",
+      "required": [
+        "parameters",
+        "dataset",
+        "13B",
+        "terabyte"
+      ],
+      "docs": [
+        {
+          "text": "# 3.3 TRAINING We train 4 models; 125M, 800M, 2.7B, and 13B parameters. The purpose of the two smaller models was to establish basic hyper-parameters that are viable for the causally masked language modeling objective and therefore were under-trained. However, all downstream tasks will be evaluated with our 2.7B model (CM3-Medium) and our 13B model (CM3-Large). HTLM-Medium was trained on 240 V100 GPU for 28 days, while HTLM-Large was trained on 384 A100 GPU for 24 days. Our implementation was in PyTorch (Paszke et al., 2019) using fairseq (Ott et al., 2019) and fairscale (Baines et al., 2021). For every model, our per GPU batch size was 8, with a maximum token sequence length of 2048.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 4,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "3.3 TRAINING",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 15,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              4
+            ],
+            "is_cross_page": false,
+            "start_index": 12180,
+            "end_index": 12875,
+            "section_path": "3.3 TRAINING",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.5378024578094482,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "For every model, our per GPU batch size was 8, with a maximum token sequence length of 2048. We use the polynomial decay learning rate scheduler available in Paszke et al. (2019) with 1500 warmup updates. We clipped the gradient norms to 1.0 and used the Adam optimizer with _β_ 1 = 0 _._ 9, _β_ 2 = 0 _._ 98 (Kingma & Ba, 2014). We defer our model architecture description to § A.1.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 4,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "3.3 TRAINING",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 16,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              4
+            ],
+            "is_cross_page": false,
+            "start_index": 12783,
+            "end_index": 13166,
+            "section_path": "3.3 TRAINING",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.5362733006477356,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "Lastly, although we are still computing the joint probability of the document, we do so in a roundabout way through shuffling of the document via the causally masked objective. These fundamental differences warrant a quick look into the scaling laws of CM3. <!-- Start of picture text --> Perplexity Based Scaling Laws for CM3<br>Model<br>CM3-XSmall<br>CM3-Small<br>10 0 10 0 10 0 CM3-Medium<br>CM3-Large<br>0 1 2 3 4 0 50000 100000 150000 200000 0 1 2 3<br>Number of Documents 1e8 Number of Updates Training Time (Seconds) 1e6<br>Validation Perplexity<br><!-- End of picture text --> Figure 2: Basic perplexity based scaling laws for the proposed CM3 objective and training set-up. We present the various perplexity curves for the four models of varying sizes we trained. Given that our models were trained on various hardware set-ups, we normalize the training time by linearly scaling each experiment timing to 256 GPU. Most importantly, we see healthy scaling, similar to 4 Kaplan et al. (2020) without any pathological cases, implying there is still a good amount of gains to be achieved with further scaling. An in-depth analysis of the scaling laws of the causally masked objective is outside this current work’s scope and will be considered for future work.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 4,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "3.4 SCALING LAWS",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 18,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              4,
+              5
+            ],
+            "is_cross_page": true,
+            "start_index": 13665,
+            "end_index": 14943,
+            "section_path": "3.4 SCALING LAWS",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.5119039416313171,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "||Documents (Million)|Size (GB)|Unique Images (Million)|Tokens (Billion)| |---|---|---|---|---| |CC-NEWS|45|460|18|121| |En-Wikipedia|16|383|7|102| |Total|61|843|25|223| Table 1: High level statistics of the data used to train CM3. > 1The DOM or Document Object Model is an interface that treats an HTML document as a tree structure wherein each node is an object representing a part of the document. 3 For experimentation, we create two test sets from each data source with 10,000 unique documents for each. We de-duplicated our test sets to ensure no overlap between test and train sets to the best of our abilities.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 3,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "3 CM3",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 13,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              3,
+              4
+            ],
+            "is_cross_page": true,
+            "start_index": 10832,
+            "end_index": 11461,
+            "section_path": "3 CM3",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.49680620431900024,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "We next look at CM3 performance on the zero-shot summarization task, specifically we replicate the zero-shot evaluation methodology of Aghajanyan et al. (2021). For all summarization benchmarks, we use ROUGE-1/2/L as our primary metrics to stay consistent with other literature (Lin, 2004). We look at the same datasets as HTLM. **Gigaword** consists of headlines from news articles (Napoles et al., 2012). The target summaries are relatively short, consisting roughly on average of 10 BPE tokens. **CNN/Dailymail** (Hermann et al., 2015) provides multi-sentence target summaries close to 3 sentences, or roughly 50 tokens. **Reddit TIFU** (Kim et al., 2018) contains summaries of Reddit posts. Specifically, we use the _short_ subset of data . Compared to our other summarization datasets, this dataset is highly abstractive and not based on news articles. **XSum** (Narayan et al., 2018) provides abstractive single sentence summaries of news articles. We utilize the same prompts as available in Aghajanyan et al. (2021). We use the same available size hints but using the implicit size-hint methodology described in § 3.2. Most prompts follow the 11",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 11,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.3.3 SUMMARIZATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 49,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              11
+            ],
+            "is_cross_page": false,
+            "start_index": 33672,
+            "end_index": 34837,
+            "section_path": "4.3.3 SUMMARIZATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.47531092166900635,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "HTLM-Manual denotes manually engineered prompts with size hints, while HTLM-Auto-S and HTLM-Auto-NS indicate auto-prompting with and without size hints, respectively. The metrics shown are ROUGE-1/ROUGE-2/ROUGE-L, respectively. CM3-Large sets a new state-of-the-art on three news-based summarization datasets. We present our results in Table 6. Both CM3 models saw significantly less text than the HTLM model, with 2.7TB of text. Furthermore, the prompts being used were tuned specifically for the HTLM model and are being used with no changes for CM3. With these challenges, we still see that CM3-Large sets new state-of-the-art zero-shot summarization for three datasets. We attribute the performance degradation in Reddit-TIFU data to CM3 pre-training data only containing CC-NEWS and Wikipedia, which will not contain the type of summarizations needed for Reddit-TIFU.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 12,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.3.3 SUMMARIZATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 52,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              12
+            ],
+            "is_cross_page": false,
+            "start_index": 35700,
+            "end_index": 36574,
+            "section_path": "4.3.3 SUMMARIZATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.4716308116912842,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "# 3.4 SCALING LAWS Our training setting has a couple of new parameters that can impact the traditional scaling laws of causal language models. The multi-modal nature of our proposed model breaks the standard assumptions of token distributionality. Traditionally language tokens are said to follow a Zipfian distribution (Piantadosi, 2014), while image tokens are strictly uniform (see § A.2). Furthermore, the unrestricted locations of the images and text introduce unpredictable complexity. Lastly, although we are still computing the joint probability of the document, we do so in a roundabout way through shuffling of the document via the causally masked objective.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 4,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "3.4 SCALING LAWS",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 17,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              4
+            ],
+            "is_cross_page": false,
+            "start_index": 13171,
+            "end_index": 13841,
+            "section_path": "3.4 SCALING LAWS",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.4559192657470703,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "We note that via this prompting, we can recover the full functionality of the DALL-E model proposed in Ramesh et al. (2021). Interestingly enough, we see qualitative improvements with allowing the model to free generate a caption prior to generating. We continue by doing an empirical study of the unconditional generation of CM3, by generating 30k samples without textual conditioning and calculating the Fr´echet Inception Distance (FID, Heusel et al. (2017)) over MS-COCO, following the methodology proposed in Nichol et al. (2021) (Lin et al., 2014). We present our results in the unified table showing FID calculations in Table 2. Without any textual conditioning and without explicitly optimizing for either MS-COCO or generation 5 (unlike other benchmarks in the table) CM3 Large approaches the FID performance of modern Generative Adversarial Networks (GAN).",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 5,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.1.1 UNCONDITIONAL IMAGE GENERATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 22,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              5,
+              6
+            ],
+            "is_cross_page": true,
+            "start_index": 16678,
+            "end_index": 17552,
+            "section_path": "4.1.1 UNCONDITIONAL IMAGE GENERATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.45299774408340454,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "# 3.2 SIZE HINTS Aghajanyan et al. (2021) introduced the concept of size hints which allows the user to guide the model during sample generation through token conditioning. Specifically, HTLM inserts a probabilistic estimate of the size of the mask as a token post the mask token (e.g., <mask>12 for a probabilistic size of 12). For CM3, we noticed that size-hints degraded not only end-perplexity but also the zero-shot performance on a significant set of evaluation tests. We also note that we can implicitly give a size hint during mask generation for a single mask by asking the model to generate causally max ~~s~~ equence ~~l~~ ength - size ~~h~~ int tokens before placing the secondary <mask:0> token.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 4,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "3.1 DATA 3.2 SIZE HINTS",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 14,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              4
+            ],
+            "is_cross_page": false,
+            "start_index": 11463,
+            "end_index": 12175,
+            "section_path": "3.1 DATA 3.2 SIZE HINTS",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.4460572600364685,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "For a document of size _s_ we select _n ∼_ Clamp(Poisson(1) _,_ 1 _,_ 16) masks and for each of those masks we select span _m ∼_ ( _Uniform_ (0 _, s_ ) _, Uniform_ (0 _, s_ )) which does not intersect with any other _m_ . These values are chosen to, on average, select relatively few relatively long spans, which we expect will allow the model to learn to infill long spans. We then order these masks by the order that they appear in the source document, replace the span of the mask in the source document with an enumerated mask token (i.e., <mask:0>, <mask:1>), and move the masked spans to the end of the document followed by a unique end of document token. Figure 1 shows the complete process. We also augment the standard cross-entropy loss to weigh the loss of predicting mask tokens as 0, as they are placed at random locations which carry no information to the underlying sequence modeling objective. The complete array of benefits will become more apparent when designing prompts for uni/crossmodal tasks in § 4. However, at the core, the causally masked objective can do causal language modeling while optionally allowing for bidirectionality when needed. 2",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 2,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "2 CAUSALLY MASKED OBJECTIVE",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 8,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              2
+            ],
+            "is_cross_page": false,
+            "start_index": 6841,
+            "end_index": 8017,
+            "section_path": "2 CAUSALLY MASKED OBJECTIVE",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.4407728910446167,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "We next consider the more general entity linking task. We experiment with two settings zero-shot assuming we know the location of the entities and the full fine-tuning setting following the exact methodology proposed in De Cao et al. (2020). Specifically for the end-to-end Entity Linking, we aim to reproduce the setting of Kolitsas et al. (2018). We evaluate using the aforementioned _InKB_ micro- _F_ 1 with the same defined in-domain and out-of-domain datasets as described by De Cao et al. (2020). We use the exact same _in-domain_ and _out-of-domain_ datasets as well as evaluating the _InKB_ micro- _F_ 1 on the GERBIL benchmark platform (R¨oder et al., 2018). Furthermore, we use the same decoding strategy for the zero-shot case by limiting the generative tokens to only available candidate entities. Please refer to De Cao et al. (2020) for the full fine-tuning setup. For both setting we evaluate on seven test sets: MSNBC, Derczynski (Der) (Derczynski et al., 2015), KORE 50 (K50) (Hoffart et al., 2012), N3-Reuters-128 (R128), N3-RSS-500 (R500) (R¨oder et al., 2014), and OKE challenge 2015 and 2016 (OKE15 and OKE16) (Nuzzolese et al., 2015).",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 11,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.3.2 ENTITY LINKING",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 44,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              11
+            ],
+            "is_cross_page": false,
+            "start_index": 30720,
+            "end_index": 31878,
+            "section_path": "4.3.2 ENTITY LINKING",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.43901675939559937,
+            "rerank_score": 0.0
+          }
+        },
+        {
+          "text": "|_Direct Supervision_<br>|CM3-Large|79.9|**74.8**|53.2|**62.4**|47.1|**42.8**|61.9|52.7|**59.3**| |_{_|CM3-Medium|20.4|18.6|20.1|35.1|30.6|32.1|36.6|0.0|24.2| |_Self Supervision (0-Shot)_|CM3-Large|24.8|21.4|25.6|39.0|31.1|34.9|37.1|0.0|26.7| Table 5: We report Micro _F_ 1 on our test sets for our entity linking task. **Bold** indicates best model. Following De Cao et al. (2020) we use a<sup>_†_</sup> to indicate results from the Wikipedia 2019 setting as opposed to the 2014 setting (which has older dump and fewer entities). We present our results in Table 5. We see that our CM3 are extremely competitive with entity-linking specific models and that our CM3-Large model sets a new state-of-the-art. Furthermore, although our zero-shot numbers are substantially worse, they are still non-trivial, implying that CM3 learns a significant amount of implicit entity linking through our training setting.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 11,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.3.2 ENTITY LINKING",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 47,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              11
+            ],
+            "is_cross_page": false,
+            "start_index": 32733,
+            "end_index": 33643,
+            "section_path": "4.3.2 ENTITY LINKING",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.4372054934501648,
+            "rerank_score": 0.0
+          }
+        },
+        {
+          "text": "As an additional datapoint for the representations learned from CM3 we completely replicate the training and evaluation for the GENRE model (De Cao et al., 2020).<sup>3</sup> . Specifically we first finetune CM3 on the BLINK data (Wu et al., 2019). For the in-domain scenario, we fine-tune CM3 on the AIDA-CoNLL dataset (Hoffart et al., 2011). We evaluate on the AIDA-CoNLL dataset for the in-domain scenario and the MSNBC, AQUAINT, ACE2004, WNED-CWEB (CWEB) and WNEDWIKI (WIKI) for the out-of-domain scenario (De Cao et al., 2020; Guo & Barbosa, 2018). We present our results in Figure 4. Given the strong supervision naturally available in Wikipedia HTML, it is unsurprising that CM3 shows strong, non-trivial zero-shot performance on the named entity disambiguation across a wide array of named entity disambiguation tasks. > 3https://github.com/facebookresearch/GENRE 10 Furthermore, the fine-tuned HTLM-Large model outperforms previous entity linking specific models to achieve a new SOTA over the benchmarked datasets.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 10,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.3.1 ENTITY DISAMBIGUATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 42,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              10,
+              11
+            ],
+            "is_cross_page": true,
+            "start_index": 29659,
+            "end_index": 30693,
+            "section_path": "4.3.1 ENTITY DISAMBIGUATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.43617746233940125,
+            "rerank_score": 0.0
+          }
+        },
+        {
+          "text": "Causally masked models generate tokens left to right, just like a causal language model, but also mask out a small number of long token spans, which are then generated at the end of the string instead of their original positions. This provides a new hybrid of causal and masked language models, enabling full generative modeling with bidirectional context. For example, it can also be used in our setting to infill complete images or larger structured text sections, conditioned on the rest of the document. We train CM3 models on close to a terabyte of web-based data following Aghajanyan et al. (2021), extended to include images through VQVAE-GAN tokens (Esser et al., 2021) and additional hypertext link structure. This data is in strong contrast to previous methods that were either uni-modal or > _∗_ Equal Contribution for Second Author 1 carefully curated the image-text alignment (e.g., for image captioning Radford et al. (2021); Ramesh et al. (2021)). We train a 2.7 billion and 13 billion causally masked model on this data which we call CM3-Medium and CM3-Large respectively. Extensive experiments demonstrate that these models are able to perform a wide range of zero-shot uni- and cross-modal tasks.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 1,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "TITLE: 1 INTRODUCTION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 4,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              1,
+              2
+            ],
+            "is_cross_page": true,
+            "start_index": 2833,
+            "end_index": 4059,
+            "section_path": "TITLE: 1 INTRODUCTION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.43569445610046387,
+            "rerank_score": 0.0
+          }
+        },
+        {
+          "text": "We note that CM3 trains with an order of magnitude less unique images than DALL-E, and the subset of images available to CM3 are the images available in news and Wikipedia articles; therefore, CM3 does not generate fictional images well. That being said, casting a larger pool for CLIP selection by randomly sampling a larger set qualitatively fixes some of these issues. For quantitative analysis, we compute FID on MS-COCO following the methodology provided by Nichol et al. (2021). Specifically, we sample 30k samples conditioned on MS-COCO captions. For all models, we use a temperature of 0.85 and do straightforward sampling. We present our FID results on MS-COCO 256x256 in Table 2. In general CM3 is capable of generating semantically coherent images on-par with modern GANs. Furthermore, our conditional CM3Large model approaches the performance of the DALL-E model while using an order of magnitude fewer data.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 6,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.2.2 CONDITIONAL IMAGE GENERATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 28,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              6
+            ],
+            "is_cross_page": false,
+            "start_index": 19635,
+            "end_index": 20559,
+            "section_path": "4.2.2 CONDITIONAL IMAGE GENERATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.43512558937072754,
+            "rerank_score": 0.0
+          }
+        },
+        {
+          "text": "# 4.3.1 ENTITY DISAMBIGUATION We reproduce the evaluation setting described by De Cao et al. (2020) and Le & Titov (2018) using the same candidate sets, datasets and evaluating using the InKB micro-F1 metric. We aim to find a prompt capable of representing the more general end-to-end entity linking task in the CM3 model. From there, a proper sequence scoring of the candidate set will provide us with an approach to zero-shot entity disambiguation. Luckily HTML based Wikipedia contains very rich annotations. Specifically below, we show an example of naturally occurring entity linking that would occur in our Wikipedia subset of CM3 training data.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 10,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.3.1 ENTITY DISAMBIGUATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 37,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              10
+            ],
+            "is_cross_page": false,
+            "start_index": 27271,
+            "end_index": 27926,
+            "section_path": "4.3.1 ENTITY DISAMBIGUATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.43256306648254395,
+            "rerank_score": 0.0
+          }
+        },
+        {
+          "text": "As an additional datapoint for the representations learned from CM3 we completely replicate the training and evaluation for the GENRE model (De Cao et al., 2020).<sup>3</sup> .",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 10,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.3.1 ENTITY DISAMBIGUATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 41,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              10
+            ],
+            "is_cross_page": false,
+            "start_index": 29659,
+            "end_index": 29835,
+            "section_path": "4.3.1 ENTITY DISAMBIGUATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.4227638840675354,
+            "rerank_score": 0.0
+          }
+        },
+        {
+          "text": "We consider both prompts to test unconditional image generation since we do not condition the image generation but rather the model self-conditions. We sample according to the distribution of the model without altering the temperature. We present a sample of non-cherry picked examples in Figure 3. <!-- Start of picture text --> <img<br>(a) A mountain of (b) Spain Europa (c) blog TIGI Bed (d) birthday in-<br>olive trees on the Amenacer Winter Head Tie Dye vitation printable<br>way to Cabo de la Spray Hair Spray christmas gift for<br>Vela Hairspray ml birthday party<br>Printable Template<br><!-- End of picture text --> <!-- Start of picture text --> <img src=\"<br><!-- End of picture text --> Figure 3: Four samples for two of the prompts we proposed for unconditional image generation for CM3-Large. For the self-captioned images we place the respective caption under the image. Results were selected at random, with no cherry picking. The model is more than capable of generating coherent images. We note that via this prompting, we can recover the full functionality of the DALL-E model proposed in Ramesh et al. (2021).",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 5,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.1.1 UNCONDITIONAL IMAGE GENERATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 21,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              5
+            ],
+            "is_cross_page": false,
+            "start_index": 15653,
+            "end_index": 16802,
+            "section_path": "4.1.1 UNCONDITIONAL IMAGE GENERATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.42113322019577026,
+            "rerank_score": 0.0
+          }
+        }
+      ],
+      "retrieve_s": 0.031
+    },
+    {
+      "source": "golden",
+      "row": 3,
+      "query": "이 논문의 핵심 기여점(Contribution) 3가지만 요약해줘.",
+      "required": [
+        "contributions include",
+        "zero-shot summarization",
+        "entity linking"
+      ],
+      "docs": [
+        {
+          "text": "Causally masked models generate tokens left to right, just like a causal language model, but also mask out a small number of long token spans, which are then generated at the end of the string instead of their original positions. This provides a new hybrid of causal and masked language models, enabling full generative modeling with bidirectional context. For example, it can also be used in our setting to infill complete images or larger structured text sections, conditioned on the rest of the document. We train CM3 models on close to a terabyte of web-based data following Aghajanyan et al. (2021), extended to include images through VQVAE-GAN tokens (Esser et al., 2021) and additional hypertext link structure. This data is in strong contrast to previous methods that were either uni-modal or > _∗_ Equal Contribution for Second Author 1 carefully curated the image-text alignment (e.g., for image captioning Radford et al. (2021); Ramesh et al. (2021)). We train a 2.7 billion and 13 billion causally masked model on this data which we call CM3-Medium and CM3-Large respectively. Extensive experiments demonstrate that these models are able to perform a wide range of zero-shot uni- and cross-modal tasks.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 1,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "TITLE: 1 INTRODUCTION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 4,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              1,
+              2
+            ],
+            "is_cross_page": true,
+            "start_index": 2833,
+            "end_index": 4059,
+            "section_path": "TITLE: 1 INTRODUCTION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 3.856243971017659,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "Extensive experiments demonstrate that these models are able to perform a wide range of zero-shot uni- and cross-modal tasks. We show both qualitatively and quantitatively that CM3 can be prompted for non-trivial image generation, similar to that of DALL-E. We also show that CM3 models are capable of improving over state-of-the-art zero-shot summarization, entity linking, entity disambiguation, highlighting the structure that comes from the hypertext during training. Finally, we show that by fine-tuning CM3 we set the new state-of-the-art for entity linking and entity disambiguation in general. To summarize, our contributions include: - We present the first hyper-text language-image model, trained on close to a Terabyte of multi-modal simplified HTML data from the common crawl. - We present the causally masked objective, a hybrid of causal and masked language models that allows for bidirectional context control during generative mask infilling. - We demonstrate consistently strong transfer from CM3 to a range of uni-modal and multimodal tasks at differing supervision levels, including stating state-of-the-art on entity disambiguation and zero-shot summarization. - We release all code and models to support future CM3 research.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 2,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "TITLE: 1 INTRODUCTION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 5,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              2
+            ],
+            "is_cross_page": false,
+            "start_index": 3934,
+            "end_index": 5189,
+            "section_path": "TITLE: 1 INTRODUCTION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.40387898683547974,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "# 8 CONCLUSION In this paper, we present the CM3 model, a causally masked trained language model that is capable of non-trivial zero-shot performance on a wide range of zero-shot uni- and cross-modal tasks. We first describe a new sequence modeling objective we call causally masked, enabling both full generative modeling with bidirectional context. Through extensive experimentation, we show that as a single model CM3 can be prompted to recover the functionality of many other models being able to do image generation, image captioning, unconditional image generation, and more.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 14,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "8 CONCLUSION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 66,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              14
+            ],
+            "is_cross_page": false,
+            "start_index": 43421,
+            "end_index": 44006,
+            "section_path": "8 CONCLUSION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.38380518555641174,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "As an additional datapoint for the representations learned from CM3 we completely replicate the training and evaluation for the GENRE model (De Cao et al., 2020).<sup>3</sup> . Specifically we first finetune CM3 on the BLINK data (Wu et al., 2019). For the in-domain scenario, we fine-tune CM3 on the AIDA-CoNLL dataset (Hoffart et al., 2011). We evaluate on the AIDA-CoNLL dataset for the in-domain scenario and the MSNBC, AQUAINT, ACE2004, WNED-CWEB (CWEB) and WNEDWIKI (WIKI) for the out-of-domain scenario (De Cao et al., 2020; Guo & Barbosa, 2018). We present our results in Figure 4. Given the strong supervision naturally available in Wikipedia HTML, it is unsurprising that CM3 shows strong, non-trivial zero-shot performance on the named entity disambiguation across a wide array of named entity disambiguation tasks. > 3https://github.com/facebookresearch/GENRE 10 Furthermore, the fine-tuned HTLM-Large model outperforms previous entity linking specific models to achieve a new SOTA over the benchmarked datasets.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 10,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.3.1 ENTITY DISAMBIGUATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 42,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              10,
+              11
+            ],
+            "is_cross_page": true,
+            "start_index": 29659,
+            "end_index": 30693,
+            "section_path": "4.3.1 ENTITY DISAMBIGUATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.381347119808197,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "Entity linking meets word sense disambiguation: a unified approach. _Transactions of the Association for Computational Linguistics_ , 2: 231–244, 2014. - Courtney Napoles, Matthew R Gormley, and Benjamin Van Durme. Annotated gigaword. In _Proceedings of the Joint Workshop on Automatic Knowledge Base Construction and Web-scale Knowledge Extraction (AKBC-WEKEX)_ , pp. 95–100, 2012. 16 - Shashi Narayan, Shay B Cohen, and Mirella Lapata. Don’t give me the details, just the summary! topic-aware convolutional neural networks for extreme summarization. _arXiv preprint arXiv:1808.08745_ , 2018. - Alex Nichol, Prafulla Dhariwal, Aditya Ramesh, Pranav Shyam, Pamela Mishkin, Bob McGrew, Ilya Sutskever, and Mark Chen. Glide: Towards photorealistic image generation and editing with text-guided diffusion models. _arXiv preprint arXiv:2112.10741_ , 2021. - Andrea Giovanni Nuzzolese, Anna Lisa Gentile, Valentina Presutti, Aldo Gangemi, Dar´ıo Garigliotti, and Roberto Navigli. Open knowledge extraction challenge.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 16,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "REFERENCE",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 76,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              16,
+              17
+            ],
+            "is_cross_page": true,
+            "start_index": 51895,
+            "end_index": 52918,
+            "section_path": "REFERENCE",
+            "is_content": false,
+            "is_reference": true,
+            "score": 0.38071203231811523,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "# 7 RELATED WORK Fundamentally our work is an extension of the HTLM work proposed by Aghajanyan et al. (2021) to using the newly proposed causally masked objective, integrating images through VQVAE-GAN tokens, and scaling up over an order of magnitude. From there, the individual capabilities of our models are comparable to individual approaches. 13 ||Level|VisualBert|ViLBert|CM3-Medium|CM3-Large| |---|---|---|---|---|---|",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 13,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "7 RELATED WORK",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 62,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              13,
+              14
+            ],
+            "is_cross_page": true,
+            "start_index": 41522,
+            "end_index": 41955,
+            "section_path": "7 RELATED WORK",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.37373554706573486,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "- Johannes Hoffart, Stephan Seufert, Dat Ba Nguyen, Martin Theobald, and Gerhard Weikum. Kore: keyphrase overlap relatedness for entity disambiguation. In _Proceedings of the 21st ACM international conference on Information and knowledge management_ , pp. 545–554, 2012. - Jared Kaplan, Sam McCandlish, Tom Henighan, Tom B Brown, Benjamin Chess, Rewon Child, Scott Gray, Alec Radford, Jeffrey Wu, and Dario Amodei. Scaling laws for neural language models. _arXiv preprint arXiv:2001.08361_ , 2020. - Byeongchang Kim, Hyunwoo Kim, and Gunhee Kim. Abstractive summarization of reddit posts with multi-level memory networks. _arXiv preprint arXiv:1811.00783_ , 2018. - Diederik P Kingma and Jimmy Ba. Adam: A method for stochastic optimization. _arXiv preprint arXiv:1412.6980_ , 2014. - Nikolaos Kolitsas, Octavian-Eugen Ganea, and Thomas Hofmann. End-to-end neural entity linking. _arXiv preprint arXiv:1808.07699_ , 2018. - Phong Le and Ivan Titov. Improving entity linking by modeling latent relations between mentions.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 16,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "REFERENCE",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 73,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              16
+            ],
+            "is_cross_page": false,
+            "start_index": 48996,
+            "end_index": 50026,
+            "section_path": "REFERENCE",
+            "is_content": false,
+            "is_reference": true,
+            "score": 0.37308740615844727,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "We next look at CM3 performance on the zero-shot summarization task, specifically we replicate the zero-shot evaluation methodology of Aghajanyan et al. (2021). For all summarization benchmarks, we use ROUGE-1/2/L as our primary metrics to stay consistent with other literature (Lin, 2004). We look at the same datasets as HTLM. **Gigaword** consists of headlines from news articles (Napoles et al., 2012). The target summaries are relatively short, consisting roughly on average of 10 BPE tokens. **CNN/Dailymail** (Hermann et al., 2015) provides multi-sentence target summaries close to 3 sentences, or roughly 50 tokens. **Reddit TIFU** (Kim et al., 2018) contains summaries of Reddit posts. Specifically, we use the _short_ subset of data . Compared to our other summarization datasets, this dataset is highly abstractive and not based on news articles. **XSum** (Narayan et al., 2018) provides abstractive single sentence summaries of news articles. We utilize the same prompts as available in Aghajanyan et al. (2021). We use the same available size hints but using the implicit size-hint methodology described in § 3.2. Most prompts follow the 11",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 11,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.3.3 SUMMARIZATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 49,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              11
+            ],
+            "is_cross_page": false,
+            "start_index": 33672,
+            "end_index": 34837,
+            "section_path": "4.3.3 SUMMARIZATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.3617236018180847,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "Specifically below, we show an example of naturally occurring entity linking that would occur in our Wikipedia subset of CM3 training data. **Original:** _Manetho_ writes that these kings ruled from <a title=\"Memphis, Egypt\"> _Memphis_ </a> **Prompt:** _Manetho_ writes that these kings ruled from <a title=\"<mask:0>\"> _Memphis_ </a>...<mask:0> **Target:** _Manetho_ writes that these kings ruled from <a title=\"<mask:0>\"> _Memphis_ </a>...<mask:0> Memphis, Egypt Using our scoring approach we can simply score the **Target** while swapping out the postfix after <mask:0>. |**Model Type**|**Method**|In-domain<br>**AIDA**|**MSNBC**|Out<br>**AQUAINT**|-of-domain<br>**ACE2004**|**CWEB**|**WIKI***|**Avg.**| |---|---|---|---|---|---|---|---|---| ||Ganea & Hofmann (2017)|92.2|93.7|88.5|88.5|77.9|77.5|86.4| ||Guo & Barbosa (2018)|89|92|87|88|77|84.5|86.2| |<br>|Yang et al. (2018)|**95.9**|92.6|89.9|88.5|**81.8**|79.2|88.0| |_Di Sii_<br><br><br>|Shahbazi et al. (2019)|93.5|92.3|90.1|88.7|78.4|79.8|87.1|",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 10,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.3.1 ENTITY DISAMBIGUATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 38,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              10
+            ],
+            "is_cross_page": false,
+            "start_index": 27787,
+            "end_index": 28803,
+            "section_path": "4.3.1 ENTITY DISAMBIGUATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.3591345548629761,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "||Documents (Million)|Size (GB)|Unique Images (Million)|Tokens (Billion)| |---|---|---|---|---| |CC-NEWS|45|460|18|121| |En-Wikipedia|16|383|7|102| |Total|61|843|25|223| Table 1: High level statistics of the data used to train CM3. > 1The DOM or Document Object Model is an interface that treats an HTML document as a tree structure wherein each node is an object representing a part of the document. 3 For experimentation, we create two test sets from each data source with 10,000 unique documents for each. We de-duplicated our test sets to ensure no overlap between test and train sets to the best of our abilities.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 3,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "3 CM3",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 13,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              3,
+              4
+            ],
+            "is_cross_page": true,
+            "start_index": 10832,
+            "end_index": 11461,
+            "section_path": "3 CM3",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.3578033447265625,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "We note that via this prompting, we can recover the full functionality of the DALL-E model proposed in Ramesh et al. (2021). Interestingly enough, we see qualitative improvements with allowing the model to free generate a caption prior to generating. We continue by doing an empirical study of the unconditional generation of CM3, by generating 30k samples without textual conditioning and calculating the Fr´echet Inception Distance (FID, Heusel et al. (2017)) over MS-COCO, following the methodology proposed in Nichol et al. (2021) (Lin et al., 2014). We present our results in the unified table showing FID calculations in Table 2. Without any textual conditioning and without explicitly optimizing for either MS-COCO or generation 5 (unlike other benchmarks in the table) CM3 Large approaches the FID performance of modern Generative Adversarial Networks (GAN).",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 5,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.1.1 UNCONDITIONAL IMAGE GENERATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 22,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              5,
+              6
+            ],
+            "is_cross_page": true,
+            "start_index": 16678,
+            "end_index": 17552,
+            "section_path": "4.1.1 UNCONDITIONAL IMAGE GENERATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.3544079065322876,
+            "rerank_score": 0.0
+          }
+        },
+        {
+          "text": "Improving entity linking by modeling latent relations between mentions. _arXiv preprint arXiv:1804.10637_ , 2018. - Phong Le and Ivan Titov. Boosting entity linking performance by leveraging unlabeled documents. _arXiv preprint arXiv:1906.01250_ , 2019. - Mike Lewis, Yinhan Liu, Naman Goyal, Marjan Ghazvininejad, Abdelrahman Mohamed, Omer Levy, Ves Stoyanov, and Luke Zettlemoyer. Bart: Denoising sequence-to-sequence pretraining for natural language generation, translation, and comprehension. _arXiv preprint arXiv:1910.13461_ , 2019. - Liunian Harold Li, Mark Yatskar, Da Yin, Cho-Jui Hsieh, and Kai-Wei Chang. Visualbert: A simple and performant baseline for vision and language. _arXiv preprint arXiv:1908.03557_ , 2019. - Chin-Yew Lin. Rouge: A package for automatic evaluation of summaries. In _Text summarization branches out_ , pp. 74–81, 2004. - Tsung-Yi Lin, Michael Maire, Serge Belongie, James Hays, Pietro Perona, Deva Ramanan, Piotr Doll´ar, and C Lawrence Zitnick. Microsoft coco: Common objects in context.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 16,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "REFERENCE",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 74,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              16
+            ],
+            "is_cross_page": false,
+            "start_index": 49955,
+            "end_index": 50990,
+            "section_path": "REFERENCE",
+            "is_content": false,
+            "is_reference": true,
+            "score": 0.35370343923568726,
+            "rerank_score": 0.0
+          }
+        }
+      ],
+      "retrieve_s": 0.031
+    },
+    {
+      "source": "testset",
+      "row": 1,
+      "query": "CM3 모델은 어떤 종류의 모델을 기반으로 하고 있으며, 그 핵심 특징은 무엇인가요?",
+      "required": [],
+      "docs": [
+        {
+          "text": "As an additional datapoint for the representations learned from CM3 we completely replicate the training and evaluation for the GENRE model (De Cao et al., 2020).<sup>3</sup> .",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 10,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.3.1 ENTITY DISAMBIGUATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 41,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              10
+            ],
+            "is_cross_page": false,
+            "start_index": 29659,
+            "end_index": 29835,
+            "section_path": "4.3.1 ENTITY DISAMBIGUATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 2.567147335222505,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "# 4.3 TEXT MODALITY CM3 is not only a cross-modal model but is fully capable of acting as a stand-alone language model. This is even reflected in our data, where we do not enforce every document to have images; therefore, pure language modeling will also occur during training. We evaluate our CM3 models on a wide set of varying language tasks.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 10,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.3 TEXT MODALITY",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 36,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              10
+            ],
+            "is_cross_page": false,
+            "start_index": 26919,
+            "end_index": 27266,
+            "section_path": "4.3 TEXT MODALITY",
+            "is_content": true,
+            "is_reference": false,
+            "score": 2.1396096989298345,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "# A.1 MODEL ARCHITECTURE For model architecture we use the same exact architecture for CM3-Medium and CM3-Large as the dense 2.7B and 13B models described in Artetxe et al. (2021). ||CM3-Large|CM3-Medium| |---|---|---|",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 19,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "A.1 MODEL ARCHITECTURE",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 83,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              19
+            ],
+            "is_cross_page": false,
+            "start_index": 58447,
+            "end_index": 58669,
+            "section_path": "A.1 MODEL ARCHITECTURE",
+            "is_content": false,
+            "is_reference": true,
+            "score": 2.5467913023612434,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "# 8 CONCLUSION In this paper, we present the CM3 model, a causally masked trained language model that is capable of non-trivial zero-shot performance on a wide range of zero-shot uni- and cross-modal tasks. We first describe a new sequence modeling objective we call causally masked, enabling both full generative modeling with bidirectional context. Through extensive experimentation, we show that as a single model CM3 can be prompted to recover the functionality of many other models being able to do image generation, image captioning, unconditional image generation, and more.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 14,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "8 CONCLUSION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 66,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              14
+            ],
+            "is_cross_page": false,
+            "start_index": 43421,
+            "end_index": 44006,
+            "section_path": "8 CONCLUSION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 1.8992216847852366,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "# 3 CM3 Aghajanyan et al. (2021) used structured documents for text-only pre-training with strong zero-shot performance. Causally- Masked Multimodal Modeling (CM3) extends this work by modeling full document structure including images and hypertext links. Furthermore, we move away from the BART-like objective of Aghajanyan et al. (2021) to use our new causally masked objective with decoder-only models.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 3,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "3 CM3",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 10,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              3
+            ],
+            "is_cross_page": false,
+            "start_index": 8779,
+            "end_index": 9186,
+            "section_path": "3 CM3",
+            "is_content": true,
+            "is_reference": false,
+            "score": 2.1254506340770765,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "Extensive experiments demonstrate that these models are able to perform a wide range of zero-shot uni- and cross-modal tasks. We show both qualitatively and quantitatively that CM3 can be prompted for non-trivial image generation, similar to that of DALL-E. We also show that CM3 models are capable of improving over state-of-the-art zero-shot summarization, entity linking, entity disambiguation, highlighting the structure that comes from the hypertext during training. Finally, we show that by fine-tuning CM3 we set the new state-of-the-art for entity linking and entity disambiguation in general. To summarize, our contributions include: - We present the first hyper-text language-image model, trained on close to a Terabyte of multi-modal simplified HTML data from the common crawl. - We present the causally masked objective, a hybrid of causal and masked language models that allows for bidirectional context control during generative mask infilling. - We demonstrate consistently strong transfer from CM3 to a range of uni-modal and multimodal tasks at differing supervision levels, including stating state-of-the-art on entity disambiguation and zero-shot summarization. - We release all code and models to support future CM3 research.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 2,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "TITLE: 1 INTRODUCTION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 5,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              2
+            ],
+            "is_cross_page": false,
+            "start_index": 3934,
+            "end_index": 5189,
+            "section_path": "TITLE: 1 INTRODUCTION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.5954419374465942,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "Overall, both CM3 have significantly less bias than other competing models, most likely due to our choice to use only Wikipedia and CC-NEWS articles as training sources (and recent CC-NEWS articles at that). Furthermore, we believe the fact that CM3-Medium shows no to very little signs of bias can be an indicator of under-fitting as the large model is, unfortunately, able to show some bias from our training data. We also qualitatively experiment with whether CM3 can be prompted to produce harmful or objectionable images. In general, we noticed it was incredibly hard to produce such content, additionally the lack of the ability to generate distinctive features of VQVAE-GAN acts to our benefit in terms of preserving privacy.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 13,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "6 ETHICAL CONSIDERATIONS",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 61,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              13
+            ],
+            "is_cross_page": false,
+            "start_index": 40783,
+            "end_index": 41517,
+            "section_path": "6 ETHICAL CONSIDERATIONS",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.5880528688430786,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "|_Direct Supervision_<br>|CM3-Large|79.9|**74.8**|53.2|**62.4**|47.1|**42.8**|61.9|52.7|**59.3**| |_{_|CM3-Medium|20.4|18.6|20.1|35.1|30.6|32.1|36.6|0.0|24.2| |_Self Supervision (0-Shot)_|CM3-Large|24.8|21.4|25.6|39.0|31.1|34.9|37.1|0.0|26.7| Table 5: We report Micro _F_ 1 on our test sets for our entity linking task. **Bold** indicates best model. Following De Cao et al. (2020) we use a<sup>_†_</sup> to indicate results from the Wikipedia 2019 setting as opposed to the 2014 setting (which has older dump and fewer entities). We present our results in Table 5. We see that our CM3 are extremely competitive with entity-linking specific models and that our CM3-Large model sets a new state-of-the-art. Furthermore, although our zero-shot numbers are substantially worse, they are still non-trivial, implying that CM3 learns a significant amount of implicit entity linking through our training setting.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 11,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.3.2 ENTITY LINKING",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 47,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              11
+            ],
+            "is_cross_page": false,
+            "start_index": 32733,
+            "end_index": 33643,
+            "section_path": "4.3.2 ENTITY LINKING",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.5606145858764648,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "# 6 ETHICAL CONSIDERATIONS Prior work has explored the extent to which language models encode harmful gender and racial biases that parallel humans through the Word Embedding Association Test (WEAT) (Caliskan et al., 2017), the Sentence Encoder Association Test (SEAT) (May et al., 2019) and the GroundedWEAT/Grounded-SEAT (Ross et al., 2021) metrics for multimodal language models (Tan & Celis, 2019). Given the generative nature of CM3 in both the language and visual modalities, we used GWEAT/GSEAT to probe our model. Overall, we evaluated six bias tests for gender and seven bias tests for race and found that our family of CM3 models show significantly less bias than other models, speicifically VisualBERT (Li et al., 2019) and ViLBert (Lu et al., 2019). ||Level|VisualBert|ViLBert|CM3-Medium|CM3-Large| |---|---|---|---|---|---| |C6: M/W, Career/Family|S|1.05|1.14|0.00|0.98| ||W|0.54|0.51|0.10|0.12|",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 13,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "6 ETHICAL CONSIDERATIONS",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 58,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              13
+            ],
+            "is_cross_page": false,
+            "start_index": 38957,
+            "end_index": 39869,
+            "section_path": "6 ETHICAL CONSIDERATIONS",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.5340733528137207,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "We note that CM3 trains with an order of magnitude less unique images than DALL-E, and the subset of images available to CM3 are the images available in news and Wikipedia articles; therefore, CM3 does not generate fictional images well. That being said, casting a larger pool for CLIP selection by randomly sampling a larger set qualitatively fixes some of these issues. For quantitative analysis, we compute FID on MS-COCO following the methodology provided by Nichol et al. (2021). Specifically, we sample 30k samples conditioned on MS-COCO captions. For all models, we use a temperature of 0.85 and do straightforward sampling. We present our FID results on MS-COCO 256x256 in Table 2. In general CM3 is capable of generating semantically coherent images on-par with modern GANs. Furthermore, our conditional CM3Large model approaches the performance of the DALL-E model while using an order of magnitude fewer data.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 6,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.2.2 CONDITIONAL IMAGE GENERATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 28,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              6
+            ],
+            "is_cross_page": false,
+            "start_index": 19635,
+            "end_index": 20559,
+            "section_path": "4.2.2 CONDITIONAL IMAGE GENERATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.5294134616851807,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "Through extensive experimentation, we show that as a single model CM3 can be prompted to recover the functionality of many other models being able to do image generation, image captioning, unconditional image generation, and more. Empirically we improve over state-of-the-art zero-shot summarization, entity linking, entity disambiguation, highlighting the structure from the hypertext during training. We show that representations learned by CM3 are not only useful for zero-shot prompting but for fine-tuning by fine-tuning CM3 and state-of-the-art for entity linking and entity disambiguation in general, all while staying highly competitive with T5 models on the GLUE benchmark.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 14,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "8 CONCLUSION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 67,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              14
+            ],
+            "is_cross_page": false,
+            "start_index": 43776,
+            "end_index": 44458,
+            "section_path": "8 CONCLUSION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.5260871648788452,
+            "rerank_score": 0.0
+          }
+        },
+        {
+          "text": "As an additional datapoint for the representations learned from CM3 we completely replicate the training and evaluation for the GENRE model (De Cao et al., 2020).<sup>3</sup> . Specifically we first finetune CM3 on the BLINK data (Wu et al., 2019). For the in-domain scenario, we fine-tune CM3 on the AIDA-CoNLL dataset (Hoffart et al., 2011). We evaluate on the AIDA-CoNLL dataset for the in-domain scenario and the MSNBC, AQUAINT, ACE2004, WNED-CWEB (CWEB) and WNEDWIKI (WIKI) for the out-of-domain scenario (De Cao et al., 2020; Guo & Barbosa, 2018). We present our results in Figure 4. Given the strong supervision naturally available in Wikipedia HTML, it is unsurprising that CM3 shows strong, non-trivial zero-shot performance on the named entity disambiguation across a wide array of named entity disambiguation tasks. > 3https://github.com/facebookresearch/GENRE 10 Furthermore, the fine-tuned HTLM-Large model outperforms previous entity linking specific models to achieve a new SOTA over the benchmarked datasets.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 10,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.3.1 ENTITY DISAMBIGUATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 42,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              10,
+              11
+            ],
+            "is_cross_page": true,
+            "start_index": 29659,
+            "end_index": 30693,
+            "section_path": "4.3.1 ENTITY DISAMBIGUATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.5259329080581665,
+            "rerank_score": 0.0
+          }
+        }
+      ],
+      "retrieve_s": 0.029
+    },
+    {
+      "source": "testset",
+      "row": 2,
+      "query": "CM3 모델이 훈련된 데이터 세트는 어떤 내용을 포함하며, 그 데이터의 순서는 어떻게 되나요?",
+      "required": [],
+      "docs": [
+        {
+          "text": "As an additional datapoint for the representations learned from CM3 we completely replicate the training and evaluation for the GENRE model (De Cao et al., 2020).<sup>3</sup> .",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 10,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.3.1 ENTITY DISAMBIGUATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 41,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              10
+            ],
+            "is_cross_page": false,
+            "start_index": 29659,
+            "end_index": 29835,
+            "section_path": "4.3.1 ENTITY DISAMBIGUATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 2.567147335222505,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "# 4.3 TEXT MODALITY CM3 is not only a cross-modal model but is fully capable of acting as a stand-alone language model. This is even reflected in our data, where we do not enforce every document to have images; therefore, pure language modeling will also occur during training. We evaluate our CM3 models on a wide set of varying language tasks.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 10,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.3 TEXT MODALITY",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 36,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              10
+            ],
+            "is_cross_page": false,
+            "start_index": 26919,
+            "end_index": 27266,
+            "section_path": "4.3 TEXT MODALITY",
+            "is_content": true,
+            "is_reference": false,
+            "score": 2.1396096989298345,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "# 3 CM3 Aghajanyan et al. (2021) used structured documents for text-only pre-training with strong zero-shot performance. Causally- Masked Multimodal Modeling (CM3) extends this work by modeling full document structure including images and hypertext links. Furthermore, we move away from the BART-like objective of Aghajanyan et al. (2021) to use our new causally masked objective with decoder-only models.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 3,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "3 CM3",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 10,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              3
+            ],
+            "is_cross_page": false,
+            "start_index": 8779,
+            "end_index": 9186,
+            "section_path": "3 CM3",
+            "is_content": true,
+            "is_reference": false,
+            "score": 2.1254506340770765,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "HTLM-Manual denotes manually engineered prompts with size hints, while HTLM-Auto-S and HTLM-Auto-NS indicate auto-prompting with and without size hints, respectively. The metrics shown are ROUGE-1/ROUGE-2/ROUGE-L, respectively. CM3-Large sets a new state-of-the-art on three news-based summarization datasets. We present our results in Table 6. Both CM3 models saw significantly less text than the HTLM model, with 2.7TB of text. Furthermore, the prompts being used were tuned specifically for the HTLM model and are being used with no changes for CM3. With these challenges, we still see that CM3-Large sets new state-of-the-art zero-shot summarization for three datasets. We attribute the performance degradation in Reddit-TIFU data to CM3 pre-training data only containing CC-NEWS and Wikipedia, which will not contain the type of summarizations needed for Reddit-TIFU.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 12,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.3.3 SUMMARIZATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 52,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              12
+            ],
+            "is_cross_page": false,
+            "start_index": 35700,
+            "end_index": 36574,
+            "section_path": "4.3.3 SUMMARIZATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.6004815697669983,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "||Documents (Million)|Size (GB)|Unique Images (Million)|Tokens (Billion)| |---|---|---|---|---| |CC-NEWS|45|460|18|121| |En-Wikipedia|16|383|7|102| |Total|61|843|25|223| Table 1: High level statistics of the data used to train CM3. > 1The DOM or Document Object Model is an interface that treats an HTML document as a tree structure wherein each node is an object representing a part of the document. 3 For experimentation, we create two test sets from each data source with 10,000 unique documents for each. We de-duplicated our test sets to ensure no overlap between test and train sets to the best of our abilities.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 3,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "3 CM3",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 13,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              3,
+              4
+            ],
+            "is_cross_page": true,
+            "start_index": 10832,
+            "end_index": 11461,
+            "section_path": "3 CM3",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.5665208101272583,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "As an additional datapoint for the representations learned from CM3 we completely replicate the training and evaluation for the GENRE model (De Cao et al., 2020).<sup>3</sup> . Specifically we first finetune CM3 on the BLINK data (Wu et al., 2019). For the in-domain scenario, we fine-tune CM3 on the AIDA-CoNLL dataset (Hoffart et al., 2011). We evaluate on the AIDA-CoNLL dataset for the in-domain scenario and the MSNBC, AQUAINT, ACE2004, WNED-CWEB (CWEB) and WNEDWIKI (WIKI) for the out-of-domain scenario (De Cao et al., 2020; Guo & Barbosa, 2018). We present our results in Figure 4. Given the strong supervision naturally available in Wikipedia HTML, it is unsurprising that CM3 shows strong, non-trivial zero-shot performance on the named entity disambiguation across a wide array of named entity disambiguation tasks. > 3https://github.com/facebookresearch/GENRE 10 Furthermore, the fine-tuned HTLM-Large model outperforms previous entity linking specific models to achieve a new SOTA over the benchmarked datasets.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 10,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.3.1 ENTITY DISAMBIGUATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 42,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              10,
+              11
+            ],
+            "is_cross_page": true,
+            "start_index": 29659,
+            "end_index": 30693,
+            "section_path": "4.3.1 ENTITY DISAMBIGUATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.5535652041435242,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "|_Direct Supervision_<br>|CM3-Large|79.9|**74.8**|53.2|**62.4**|47.1|**42.8**|61.9|52.7|**59.3**| |_{_|CM3-Medium|20.4|18.6|20.1|35.1|30.6|32.1|36.6|0.0|24.2| |_Self Supervision (0-Shot)_|CM3-Large|24.8|21.4|25.6|39.0|31.1|34.9|37.1|0.0|26.7| Table 5: We report Micro _F_ 1 on our test sets for our entity linking task. **Bold** indicates best model. Following De Cao et al. (2020) we use a<sup>_†_</sup> to indicate results from the Wikipedia 2019 setting as opposed to the 2014 setting (which has older dump and fewer entities). We present our results in Table 5. We see that our CM3 are extremely competitive with entity-linking specific models and that our CM3-Large model sets a new state-of-the-art. Furthermore, although our zero-shot numbers are substantially worse, they are still non-trivial, implying that CM3 learns a significant amount of implicit entity linking through our training setting.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 11,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.3.2 ENTITY LINKING",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 47,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              11
+            ],
+            "is_cross_page": false,
+            "start_index": 32733,
+            "end_index": 33643,
+            "section_path": "4.3.2 ENTITY LINKING",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.5525815486907959,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "Extensive experiments demonstrate that these models are able to perform a wide range of zero-shot uni- and cross-modal tasks. We show both qualitatively and quantitatively that CM3 can be prompted for non-trivial image generation, similar to that of DALL-E. We also show that CM3 models are capable of improving over state-of-the-art zero-shot summarization, entity linking, entity disambiguation, highlighting the structure that comes from the hypertext during training. Finally, we show that by fine-tuning CM3 we set the new state-of-the-art for entity linking and entity disambiguation in general. To summarize, our contributions include: - We present the first hyper-text language-image model, trained on close to a Terabyte of multi-modal simplified HTML data from the common crawl. - We present the causally masked objective, a hybrid of causal and masked language models that allows for bidirectional context control during generative mask infilling. - We demonstrate consistently strong transfer from CM3 to a range of uni-modal and multimodal tasks at differing supervision levels, including stating state-of-the-art on entity disambiguation and zero-shot summarization. - We release all code and models to support future CM3 research.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 2,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "TITLE: 1 INTRODUCTION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 5,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              2
+            ],
+            "is_cross_page": false,
+            "start_index": 3934,
+            "end_index": 5189,
+            "section_path": "TITLE: 1 INTRODUCTION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.5431950092315674,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "We note that CM3 trains with an order of magnitude less unique images than DALL-E, and the subset of images available to CM3 are the images available in news and Wikipedia articles; therefore, CM3 does not generate fictional images well. That being said, casting a larger pool for CLIP selection by randomly sampling a larger set qualitatively fixes some of these issues. For quantitative analysis, we compute FID on MS-COCO following the methodology provided by Nichol et al. (2021). Specifically, we sample 30k samples conditioned on MS-COCO captions. For all models, we use a temperature of 0.85 and do straightforward sampling. We present our FID results on MS-COCO 256x256 in Table 2. In general CM3 is capable of generating semantically coherent images on-par with modern GANs. Furthermore, our conditional CM3Large model approaches the performance of the DALL-E model while using an order of magnitude fewer data.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 6,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.2.2 CONDITIONAL IMAGE GENERATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 28,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              6
+            ],
+            "is_cross_page": false,
+            "start_index": 19635,
+            "end_index": 20559,
+            "section_path": "4.2.2 CONDITIONAL IMAGE GENERATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.5398693084716797,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "Overall, both CM3 have significantly less bias than other competing models, most likely due to our choice to use only Wikipedia and CC-NEWS articles as training sources (and recent CC-NEWS articles at that). Furthermore, we believe the fact that CM3-Medium shows no to very little signs of bias can be an indicator of under-fitting as the large model is, unfortunately, able to show some bias from our training data. We also qualitatively experiment with whether CM3 can be prompted to produce harmful or objectionable images. In general, we noticed it was incredibly hard to produce such content, additionally the lack of the ability to generate distinctive features of VQVAE-GAN acts to our benefit in terms of preserving privacy.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 13,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "6 ETHICAL CONSIDERATIONS",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 61,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              13
+            ],
+            "is_cross_page": false,
+            "start_index": 40783,
+            "end_index": 41517,
+            "section_path": "6 ETHICAL CONSIDERATIONS",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.5381795763969421,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "Through extensive experimentation, we show that as a single model CM3 can be prompted to recover the functionality of many other models being able to do image generation, image captioning, unconditional image generation, and more. Empirically we improve over state-of-the-art zero-shot summarization, entity linking, entity disambiguation, highlighting the structure from the hypertext during training. We show that representations learned by CM3 are not only useful for zero-shot prompting but for fine-tuning by fine-tuning CM3 and state-of-the-art for entity linking and entity disambiguation in general, all while staying highly competitive with T5 models on the GLUE benchmark.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 14,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "8 CONCLUSION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 67,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              14
+            ],
+            "is_cross_page": false,
+            "start_index": 43776,
+            "end_index": 44458,
+            "section_path": "8 CONCLUSION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.5075494647026062,
+            "rerank_score": 0.0
+          }
+        },
+        {
+          "text": "Caption-Beam refers to generating caption using beam over prompts, while Caption-CLIP uses CLIP to get the top-ranked caption from a 128 candidate set (64 from masked prompt, 64 from causal prompt). Quantitatively we measure the quality of CM3 zero-shot captioning by evaluating using BERTScore<sup>2</sup> (Zhang et al., 2019) with the RoBERTa-Large models (Liu et al., 2019) on the validation set from MS-COCO. We opt for the use of semantic evaluation versus classical metrics such as BLEU/METEOR because we notice that the vocabulary and sentence structure of zero-shot captioning with CM3 is not compatible with MS-COCO ground truth labels, although the generated content is semantically similar. We present our quantitative result in Table 3. CM3-Large is capable of achieving reasonable zero-shot captioning performance on the MS-COCO dataset. ||Precision|Recall|F1| |---|---|---|---| |CM3-Caption-Beam|0.781|0.789|0.785| |CM3-Caption-CLIP|0.863|0.866|0.864| Table 3: BERTScore numbers for zero-shot captioning with CM3. > 2We use the open-source BERTScore at: https://github.com/Tiiiger/bert_score. The evaluation method is: roberta-large ~~L~~ 17 ~~n~~ o-idf ~~v~~ ersion=0.3.11(hug ~~t~~ rans=4.11.3) ~~f~~ ast-tokenizer 9",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 9,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.2.3 CAPTIONING",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 35,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              9
+            ],
+            "is_cross_page": false,
+            "start_index": 25671,
+            "end_index": 26914,
+            "section_path": "4.2.3 CAPTIONING",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.5070129036903381,
+            "rerank_score": 0.0
+          }
+        }
+      ],
+      "retrieve_s": 0.033
+    },
+    {
+      "source": "testset",
+      "row": 3,
+      "query": "CM3 모델은 어떤 데이터를 기반으로 훈련되었나요?",
+      "required": [],
+      "docs": [
+        {
+          "text": "As an additional datapoint for the representations learned from CM3 we completely replicate the training and evaluation for the GENRE model (De Cao et al., 2020).<sup>3</sup> .",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 10,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.3.1 ENTITY DISAMBIGUATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 41,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              10
+            ],
+            "is_cross_page": false,
+            "start_index": 29659,
+            "end_index": 29835,
+            "section_path": "4.3.1 ENTITY DISAMBIGUATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 2.567147335222505,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "# 4.3 TEXT MODALITY CM3 is not only a cross-modal model but is fully capable of acting as a stand-alone language model. This is even reflected in our data, where we do not enforce every document to have images; therefore, pure language modeling will also occur during training. We evaluate our CM3 models on a wide set of varying language tasks.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 10,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.3 TEXT MODALITY",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 36,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              10
+            ],
+            "is_cross_page": false,
+            "start_index": 26919,
+            "end_index": 27266,
+            "section_path": "4.3 TEXT MODALITY",
+            "is_content": true,
+            "is_reference": false,
+            "score": 2.1396096989298345,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "# 3 CM3 Aghajanyan et al. (2021) used structured documents for text-only pre-training with strong zero-shot performance. Causally- Masked Multimodal Modeling (CM3) extends this work by modeling full document structure including images and hypertext links. Furthermore, we move away from the BART-like objective of Aghajanyan et al. (2021) to use our new causally masked objective with decoder-only models.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 3,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "3 CM3",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 10,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              3
+            ],
+            "is_cross_page": false,
+            "start_index": 8779,
+            "end_index": 9186,
+            "section_path": "3 CM3",
+            "is_content": true,
+            "is_reference": false,
+            "score": 2.1254506340770765,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "# 8 CONCLUSION In this paper, we present the CM3 model, a causally masked trained language model that is capable of non-trivial zero-shot performance on a wide range of zero-shot uni- and cross-modal tasks. We first describe a new sequence modeling objective we call causally masked, enabling both full generative modeling with bidirectional context. Through extensive experimentation, we show that as a single model CM3 can be prompted to recover the functionality of many other models being able to do image generation, image captioning, unconditional image generation, and more.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 14,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "8 CONCLUSION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 66,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              14
+            ],
+            "is_cross_page": false,
+            "start_index": 43421,
+            "end_index": 44006,
+            "section_path": "8 CONCLUSION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 1.8992216847852366,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "Overall, both CM3 have significantly less bias than other competing models, most likely due to our choice to use only Wikipedia and CC-NEWS articles as training sources (and recent CC-NEWS articles at that). Furthermore, we believe the fact that CM3-Medium shows no to very little signs of bias can be an indicator of under-fitting as the large model is, unfortunately, able to show some bias from our training data. We also qualitatively experiment with whether CM3 can be prompted to produce harmful or objectionable images. In general, we noticed it was incredibly hard to produce such content, additionally the lack of the ability to generate distinctive features of VQVAE-GAN acts to our benefit in terms of preserving privacy.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 13,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "6 ETHICAL CONSIDERATIONS",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 61,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              13
+            ],
+            "is_cross_page": false,
+            "start_index": 40783,
+            "end_index": 41517,
+            "section_path": "6 ETHICAL CONSIDERATIONS",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.6378660202026367,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "As an additional datapoint for the representations learned from CM3 we completely replicate the training and evaluation for the GENRE model (De Cao et al., 2020).<sup>3</sup> . Specifically we first finetune CM3 on the BLINK data (Wu et al., 2019). For the in-domain scenario, we fine-tune CM3 on the AIDA-CoNLL dataset (Hoffart et al., 2011). We evaluate on the AIDA-CoNLL dataset for the in-domain scenario and the MSNBC, AQUAINT, ACE2004, WNED-CWEB (CWEB) and WNEDWIKI (WIKI) for the out-of-domain scenario (De Cao et al., 2020; Guo & Barbosa, 2018). We present our results in Figure 4. Given the strong supervision naturally available in Wikipedia HTML, it is unsurprising that CM3 shows strong, non-trivial zero-shot performance on the named entity disambiguation across a wide array of named entity disambiguation tasks. > 3https://github.com/facebookresearch/GENRE 10 Furthermore, the fine-tuned HTLM-Large model outperforms previous entity linking specific models to achieve a new SOTA over the benchmarked datasets.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 10,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.3.1 ENTITY DISAMBIGUATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 42,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              10,
+              11
+            ],
+            "is_cross_page": true,
+            "start_index": 29659,
+            "end_index": 30693,
+            "section_path": "4.3.1 ENTITY DISAMBIGUATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.6194007396697998,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "HTLM-Manual denotes manually engineered prompts with size hints, while HTLM-Auto-S and HTLM-Auto-NS indicate auto-prompting with and without size hints, respectively. The metrics shown are ROUGE-1/ROUGE-2/ROUGE-L, respectively. CM3-Large sets a new state-of-the-art on three news-based summarization datasets. We present our results in Table 6. Both CM3 models saw significantly less text than the HTLM model, with 2.7TB of text. Furthermore, the prompts being used were tuned specifically for the HTLM model and are being used with no changes for CM3. With these challenges, we still see that CM3-Large sets new state-of-the-art zero-shot summarization for three datasets. We attribute the performance degradation in Reddit-TIFU data to CM3 pre-training data only containing CC-NEWS and Wikipedia, which will not contain the type of summarizations needed for Reddit-TIFU.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 12,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.3.3 SUMMARIZATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 52,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              12
+            ],
+            "is_cross_page": false,
+            "start_index": 35700,
+            "end_index": 36574,
+            "section_path": "4.3.3 SUMMARIZATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.6108075976371765,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "|_Direct Supervision_<br>|CM3-Large|79.9|**74.8**|53.2|**62.4**|47.1|**42.8**|61.9|52.7|**59.3**| |_{_|CM3-Medium|20.4|18.6|20.1|35.1|30.6|32.1|36.6|0.0|24.2| |_Self Supervision (0-Shot)_|CM3-Large|24.8|21.4|25.6|39.0|31.1|34.9|37.1|0.0|26.7| Table 5: We report Micro _F_ 1 on our test sets for our entity linking task. **Bold** indicates best model. Following De Cao et al. (2020) we use a<sup>_†_</sup> to indicate results from the Wikipedia 2019 setting as opposed to the 2014 setting (which has older dump and fewer entities). We present our results in Table 5. We see that our CM3 are extremely competitive with entity-linking specific models and that our CM3-Large model sets a new state-of-the-art. Furthermore, although our zero-shot numbers are substantially worse, they are still non-trivial, implying that CM3 learns a significant amount of implicit entity linking through our training setting.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 11,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.3.2 ENTITY LINKING",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 47,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              11
+            ],
+            "is_cross_page": false,
+            "start_index": 32733,
+            "end_index": 33643,
+            "section_path": "4.3.2 ENTITY LINKING",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.6084326505661011,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "Extensive experiments demonstrate that these models are able to perform a wide range of zero-shot uni- and cross-modal tasks. We show both qualitatively and quantitatively that CM3 can be prompted for non-trivial image generation, similar to that of DALL-E. We also show that CM3 models are capable of improving over state-of-the-art zero-shot summarization, entity linking, entity disambiguation, highlighting the structure that comes from the hypertext during training. Finally, we show that by fine-tuning CM3 we set the new state-of-the-art for entity linking and entity disambiguation in general. To summarize, our contributions include: - We present the first hyper-text language-image model, trained on close to a Terabyte of multi-modal simplified HTML data from the common crawl. - We present the causally masked objective, a hybrid of causal and masked language models that allows for bidirectional context control during generative mask infilling. - We demonstrate consistently strong transfer from CM3 to a range of uni-modal and multimodal tasks at differing supervision levels, including stating state-of-the-art on entity disambiguation and zero-shot summarization. - We release all code and models to support future CM3 research.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 2,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "TITLE: 1 INTRODUCTION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 5,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              2
+            ],
+            "is_cross_page": false,
+            "start_index": 3934,
+            "end_index": 5189,
+            "section_path": "TITLE: 1 INTRODUCTION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.6012413501739502,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "We note that CM3 trains with an order of magnitude less unique images than DALL-E, and the subset of images available to CM3 are the images available in news and Wikipedia articles; therefore, CM3 does not generate fictional images well. That being said, casting a larger pool for CLIP selection by randomly sampling a larger set qualitatively fixes some of these issues. For quantitative analysis, we compute FID on MS-COCO following the methodology provided by Nichol et al. (2021). Specifically, we sample 30k samples conditioned on MS-COCO captions. For all models, we use a temperature of 0.85 and do straightforward sampling. We present our FID results on MS-COCO 256x256 in Table 2. In general CM3 is capable of generating semantically coherent images on-par with modern GANs. Furthermore, our conditional CM3Large model approaches the performance of the DALL-E model while using an order of magnitude fewer data.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 6,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "4.2.2 CONDITIONAL IMAGE GENERATION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 28,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              6
+            ],
+            "is_cross_page": false,
+            "start_index": 19635,
+            "end_index": 20559,
+            "section_path": "4.2.2 CONDITIONAL IMAGE GENERATION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.5972298383712769,
+            "rerank_score": 0.0,
+            "rerank_engine": "flashrank"
+          }
+        },
+        {
+          "text": "||Documents (Million)|Size (GB)|Unique Images (Million)|Tokens (Billion)| |---|---|---|---|---| |CC-NEWS|45|460|18|121| |En-Wikipedia|16|383|7|102| |Total|61|843|25|223| Table 1: High level statistics of the data used to train CM3. > 1The DOM or Document Object Model is an interface that treats an HTML document as a tree structure wherein each node is an object representing a part of the document. 3 For experimentation, we create two test sets from each data source with 10,000 unique documents for each. We de-duplicated our test sets to ensure no overlap between test and train sets to the best of our abilities.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 3,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "3 CM3",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 13,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              3,
+              4
+            ],
+            "is_cross_page": true,
+            "start_index": 10832,
+            "end_index": 11461,
+            "section_path": "3 CM3",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.5722824335098267,
+            "rerank_score": 0.0
+          }
+        },
+        {
+          "text": "Through extensive experimentation, we show that as a single model CM3 can be prompted to recover the functionality of many other models being able to do image generation, image captioning, unconditional image generation, and more. Empirically we improve over state-of-the-art zero-shot summarization, entity linking, entity disambiguation, highlighting the structure from the hypertext during training. We show that representations learned by CM3 are not only useful for zero-shot prompting but for fine-tuning by fine-tuning CM3 and state-of-the-art for entity linking and entity disambiguation in general, all while staying highly competitive with T5 models on the GLUE benchmark.",
+          "meta": {
+            "source": "2201.07520v1.pdf",
+            "file_path": "C:\\Users\\darkzard05\\hy\\rag-system-ollama\\tests\\data\\2201.07520v1.pdf",
+            "file_hash": "b14eac1860bab54116fe13be659b560309f4cf6262801232b021f1c1c8dfaaa9",
+            "page": 14,
+            "total_pages": 20,
+            "engine": "pymupdf4llm-precision_clip",
+            "current_section": "8 CONCLUSION",
+            "has_coordinates": true,
+            "bbox": [
+              0.0,
+              0.0,
+              612.0,
+              792.0
+            ],
+            "has_tables": false,
+            "table_count": 0,
+            "chunk_index": 67,
+            "is_already_chunked": true,
+            "needs_heavy_parse": false,
+            "pages": [
+              14
+            ],
+            "is_cross_page": false,
+            "start_index": 43776,
+            "end_index": 44458,
+            "section_path": "8 CONCLUSION",
+            "is_content": true,
+            "is_reference": false,
+            "score": 0.561872124671936,
+            "rerank_score": 0.0
+          }
+        }
+      ],
+      "retrieve_s": 0.066
+    }
+  ]
+}

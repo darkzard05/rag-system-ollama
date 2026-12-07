@@ -1,0 +1,32 @@
+{
+  "events": 11,
+  "complete_transitions_in_running_path": 0,
+  "variants": {
+    "A_baseline": {
+      "label": "trace.pdf · Ready[new]",
+      "caption": "Analysis took 7s",
+      "visible_lines": 2,
+      "visible_chars": 38
+    },
+    "B_one_line": {
+      "label": "trace.pdf · Ready[new] · 7s",
+      "caption": null,
+      "visible_lines": 1,
+      "visible_chars": 27
+    },
+    "C_step_summary": {
+      "label": "trace.pdf · Ready[new]",
+      "caption": "✓ Extract · ✓ Chunk · ✓ Index · ✓ Finalize · 7s",
+      "visible_lines": 2,
+      "visible_chars": 69
+    },
+    "D_ready_prompt": {
+      "label": "trace.pdf · Analysis complete[new]",
+      "caption": "Ask anything about the document. · 7s",
+      "visible_lines": 2,
+      "visible_chars": 71
+    }
+  },
+  "trace": "reports\\build_event_trace_20261124_203451.json",
+  "lang": "en"
+}

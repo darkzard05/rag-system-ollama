@@ -1,0 +1,41 @@
+{
+  "label": "diag_parallel",
+  "pdf": "tests\\data\\2201.07520v1.pdf",
+  "embedder": "fake",
+  "runs": 2,
+  "pages": 20,
+  "chunks": 70,
+  "median": {
+    "extract_ms": 6593.527850001919,
+    "chunk_ms": 2823.3510499994736,
+    "token_count_cpu_ms": 1007.8125,
+    "rough_pass_pages_ms": 15.625,
+    "rough_pass_chunks_ms": 0.0
+  },
+  "runs_detail": [
+    {
+      "stage_ms": {
+        "extract": 7000.481400002172,
+        "chunk": 5451.871199999005,
+        "rough_pass_all_pages": 15.625,
+        "rough_pass_all_chunks": 0.0
+      },
+      "token_calls": 76,
+      "token_texts": 873,
+      "token_chars": 315259,
+      "token_cpu_ms": 1343.75
+    },
+    {
+      "stage_ms": {
+        "extract": 6186.574300001666,
+        "chunk": 194.83089999994263,
+        "rough_pass_all_pages": 15.625,
+        "rough_pass_all_chunks": 0.0
+      },
+      "token_calls": 76,
+      "token_texts": 873,
+      "token_chars": 315259,
+      "token_cpu_ms": 671.875
+    }
+  ]
+}

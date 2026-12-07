@@ -1,0 +1,77 @@
+{
+  "label": "ab2_fixed_2",
+  "pdf": "tests\\data\\2201.07520v1.pdf",
+  "embedder": "fake",
+  "runs": 5,
+  "pages": 20,
+  "chunks": 70,
+  "median": {
+    "extract_ms": 6422.15330000181,
+    "chunk_ms": 190.6453000010515,
+    "token_count_cpu_ms": 328.125,
+    "rough_pass_pages_ms": 0.0,
+    "rough_pass_chunks_ms": 15.625
+  },
+  "runs_detail": [
+    {
+      "stage_ms": {
+        "extract": 7343.128699998488,
+        "chunk": 5231.778099998337,
+        "rough_pass_all_pages": 0.0,
+        "rough_pass_all_chunks": 15.625
+      },
+      "token_calls": 76,
+      "token_texts": 873,
+      "token_chars": 315259,
+      "token_cpu_ms": 968.75
+    },
+    {
+      "stage_ms": {
+        "extract": 6398.15919999819,
+        "chunk": 191.00220000109402,
+        "rough_pass_all_pages": 15.625,
+        "rough_pass_all_chunks": 15.625
+      },
+      "token_calls": 76,
+      "token_texts": 873,
+      "token_chars": 315259,
+      "token_cpu_ms": 31.25
+    },
+    {
+      "stage_ms": {
+        "extract": 6432.654899999761,
+        "chunk": 173.0542000004789,
+        "rough_pass_all_pages": 0.0,
+        "rough_pass_all_chunks": 0.0
+      },
+      "token_calls": 76,
+      "token_texts": 873,
+      "token_chars": 315259,
+      "token_cpu_ms": 375.0
+    },
+    {
+      "stage_ms": {
+        "extract": 6242.361099997652,
+        "chunk": 178.5186999986763,
+        "rough_pass_all_pages": 0.0,
+        "rough_pass_all_chunks": 15.625
+      },
+      "token_calls": 76,
+      "token_texts": 873,
+      "token_chars": 315259,
+      "token_cpu_ms": 312.5
+    },
+    {
+      "stage_ms": {
+        "extract": 6422.15330000181,
+        "chunk": 190.6453000010515,
+        "rough_pass_all_pages": 0.0,
+        "rough_pass_all_chunks": 15.625
+      },
+      "token_calls": 76,
+      "token_texts": 873,
+      "token_chars": 315259,
+      "token_cpu_ms": 328.125
+    }
+  ]
+}

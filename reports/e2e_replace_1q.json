@@ -1,0 +1,98 @@
+{
+  "timestamp_utc": "2026-11-13T01:59:11.615742+00:00",
+  "mode": "full",
+  "model": "qwen3:4b-instruct-2507-q4_K_M",
+  "embedding_model": "nomic-embed-text-v2-moe",
+  "build_elapsed_s": 0.622,
+  "build_cache_used": true,
+  "queries": [
+    {
+      "query": "CM3 모델이 이미지를 학습할 때 사용하는 구체적인 원리와 토큰화 방식은 뭐야? 기존 DALL-E와는 어떤 차이가 있어?",
+      "response_chars": 1309,
+      "documents": 8,
+      "elapsed_s": 159.98,
+      "ttft_s": 4.15,
+      "stream_chars": 981,
+      "stream_chunks": 125,
+      "citation_items": 4,
+      "final_citations": 4
+    }
+  ],
+  "report": {
+    "strict": false,
+    "overall": "PASS",
+    "counts": {
+      "PASS": 12,
+      "FAIL": 0,
+      "WARN": 1,
+      "SKIP": 0
+    },
+    "checks": [
+      {
+        "name": "build: return contract",
+        "status": "PASS",
+        "detail": "msg=\"'2201.07520v1.pdf' 캐시 데이터 로드 완료\" cache_used=True"
+      },
+      {
+        "name": "build: events emitted",
+        "status": "PASS",
+        "detail": "n=4 phases=['indexing', 'registering', 'registering', 'registering']"
+      },
+      {
+        "name": "build: final stage complete",
+        "status": "PASS",
+        "detail": "last=registering@100"
+      },
+      {
+        "name": "build: fresh stage set",
+        "status": "PASS",
+        "detail": "cache hit phases=['registering', 'indexing']"
+      },
+      {
+        "name": "build: session commit",
+        "status": "PASS",
+        "detail": "file_hash=b14eac1860ba... pdf_path='C:\\\\Users\\\\DARKZA~1\\\\AppData\\\\Local\\\\Temp\\\\tmpuxy7k03f.pdf'"
+      },
+      {
+        "name": "build: second build cache hit",
+        "status": "PASS",
+        "detail": "cache_used=True"
+      },
+      {
+        "name": "query[1]: result keys",
+        "status": "PASS",
+        "detail": "keys=['context', 'documents', 'performance', 'response', 'thought']"
+      },
+      {
+        "name": "query[1]: response non-empty",
+        "status": "PASS",
+        "detail": "chars=1309"
+      },
+      {
+        "name": "query[1]: documents retrieved",
+        "status": "PASS",
+        "detail": "n=8"
+      },
+      {
+        "name": "query[1]: required_chunks in context",
+        "status": "WARN",
+        "detail": "missing=['VQVAE-GAN', 'tokenize']"
+      },
+      {
+        "name": "stream: content received",
+        "status": "PASS",
+        "detail": "chars=981"
+      },
+      {
+        "name": "stream: citations received",
+        "status": "PASS",
+        "detail": "items=4 final=4"
+      },
+      {
+        "name": "build: duration recorded",
+        "status": "PASS",
+        "detail": "0.62s"
+      }
+    ]
+  }
+}

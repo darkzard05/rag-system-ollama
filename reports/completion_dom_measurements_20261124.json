@@ -1,0 +1,343 @@
+{
+  "url": "http://127.0.0.1:8517",
+  "runs_per_variant": {
+    "en": 5,
+    "ko": 1,
+    "running": 1
+  },
+  "timestamp": "2026-11-24T20:42:39",
+  "samples": {
+    "A_baseline|en|11": {
+      "runs": 5,
+      "indicator_height_median": 40,
+      "indicator_height_range": [
+        40,
+        40
+      ],
+      "overflow_px_range": [
+        173,
+        173
+      ],
+      "caption_count": 1,
+      "caption_text": [
+        "Analysis took 7s"
+      ],
+      "hidden_details_text": "Analysis took 7s",
+      "label": "checktrace.pdf · Ready [new]",
+      "sentinel": true,
+      "was_visible_rate": 1.0,
+      "scroller_found": true
+    },
+    "B_one_line|en|11": {
+      "runs": 5,
+      "indicator_height_median": 40,
+      "indicator_height_range": [
+        40,
+        40
+      ],
+      "overflow_px_range": [
+        173,
+        173
+      ],
+      "caption_count": 0,
+      "caption_text": [],
+      "hidden_details_text": "",
+      "label": "checktrace.pdf · Ready [new] · 7s",
+      "sentinel": true,
+      "was_visible_rate": 1.0,
+      "scroller_found": true
+    },
+    "C_step_summary|en|11": {
+      "runs": 5,
+      "indicator_height_median": 40,
+      "indicator_height_range": [
+        40,
+        40
+      ],
+      "overflow_px_range": [
+        173,
+        173
+      ],
+      "caption_count": 1,
+      "caption_text": [
+        "✓ Extract · ✓ Chunk · ✓ Index · ✓ Finalize · 7s"
+      ],
+      "hidden_details_text": "✓ Extract · ✓ Chunk · ✓ Index · ✓ Finalize · 7s",
+      "label": "checktrace.pdf · Ready [new]",
+      "sentinel": true,
+      "was_visible_rate": 1.0,
+      "scroller_found": true
+    },
+    "D_ready_prompt|en|11": {
+      "runs": 5,
+      "indicator_height_median": 40,
+      "indicator_height_range": [
+        40,
+        40
+      ],
+      "overflow_px_range": [
+        173,
+        173
+      ],
+      "caption_count": 1,
+      "caption_text": [
+        "Ask anything about the document. · 7s"
+      ],
+      "hidden_details_text": "Ask anything about the document. · 7s",
+      "label": "checktrace.pdf · Analysis complete [new]",
+      "sentinel": true,
+      "was_visible_rate": 1.0,
+      "scroller_found": true
+    },
+    "A_baseline|en|10": {
+      "runs": 1,
+      "indicator_height_median": 127,
+      "indicator_height_range": [
+        127,
+        127
+      ],
+      "overflow_px_range": [
+        260,
+        260
+      ],
+      "caption_count": 1,
+      "caption_text": [
+        "Extract"
+      ],
+      "hidden_details_text": "Extract",
+      "label": "trace.pdf · Analyzing document",
+      "sentinel": true,
+      "was_visible_rate": 1.0,
+      "scroller_found": true
+    },
+    "B_one_line|en|10": {
+      "runs": 1,
+      "indicator_height_median": 127,
+      "indicator_height_range": [
+        127,
+        127
+      ],
+      "overflow_px_range": [
+        260,
+        260
+      ],
+      "caption_count": 1,
+      "caption_text": [
+        "Extract"
+      ],
+      "hidden_details_text": "Extract",
+      "label": "trace.pdf · Analyzing document",
+      "sentinel": true,
+      "was_visible_rate": 1.0,
+      "scroller_found": true
+    },
+    "C_step_summary|en|10": {
+      "runs": 1,
+      "indicator_height_median": 127,
+      "indicator_height_range": [
+        127,
+        127
+      ],
+      "overflow_px_range": [
+        260,
+        260
+      ],
+      "caption_count": 1,
+      "caption_text": [
+        "Extract"
+      ],
+      "hidden_details_text": "Extract",
+      "label": "trace.pdf · Analyzing document",
+      "sentinel": true,
+      "was_visible_rate": 1.0,
+      "scroller_found": true
+    },
+    "D_ready_prompt|en|10": {
+      "runs": 1,
+      "indicator_height_median": 127,
+      "indicator_height_range": [
+        127,
+        127
+      ],
+      "overflow_px_range": [
+        260,
+        260
+      ],
+      "caption_count": 1,
+      "caption_text": [
+        "Extract"
+      ],
+      "hidden_details_text": "Extract",
+      "label": "trace.pdf · Analyzing document",
+      "sentinel": true,
+      "was_visible_rate": 1.0,
+      "scroller_found": true
+    },
+    "A_baseline|ko|11": {
+      "runs": 1,
+      "indicator_height_median": 40,
+      "indicator_height_range": [
+        40,
+        40
+      ],
+      "overflow_px_range": [
+        173,
+        173
+      ],
+      "caption_count": 1,
+      "caption_text": [
+        "분석 소요 시간: 7초"
+      ],
+      "hidden_details_text": "분석 소요 시간: 7초",
+      "label": "checktrace.pdf · 준비 완료 [new]",
+      "sentinel": true,
+      "was_visible_rate": 1.0,
+      "scroller_found": true
+    },
+    "B_one_line|ko|11": {
+      "runs": 1,
+      "indicator_height_median": 40,
+      "indicator_height_range": [
+        40,
+        40
+      ],
+      "overflow_px_range": [
+        173,
+        173
+      ],
+      "caption_count": 0,
+      "caption_text": [],
+      "hidden_details_text": "",
+      "label": "checktrace.pdf · 준비 완료 [new] · 7s",
+      "sentinel": true,
+      "was_visible_rate": 1.0,
+      "scroller_found": true
+    },
+    "C_step_summary|ko|11": {
+      "runs": 1,
+      "indicator_height_median": 40,
+      "indicator_height_range": [
+        40,
+        40
+      ],
+      "overflow_px_range": [
+        173,
+        173
+      ],
+      "caption_count": 1,
+      "caption_text": [
+        "✓ 추출 · ✓ 청킹 · ✓ 인덱싱 · ✓ 마무리 · 7s"
+      ],
+      "hidden_details_text": "✓ 추출 · ✓ 청킹 · ✓ 인덱싱 · ✓ 마무리 · 7s",
+      "label": "checktrace.pdf · 준비 완료 [new]",
+      "sentinel": true,
+      "was_visible_rate": 1.0,
+      "scroller_found": true
+    },
+    "D_ready_prompt|ko|11": {
+      "runs": 1,
+      "indicator_height_median": 40,
+      "indicator_height_range": [
+        40,
+        40
+      ],
+      "overflow_px_range": [
+        173,
+        173
+      ],
+      "caption_count": 1,
+      "caption_text": [
+        "문서 내용에 대해 궁금한 점을 질문해 보세요. · 7s"
+      ],
+      "hidden_details_text": "문서 내용에 대해 궁금한 점을 질문해 보세요. · 7s",
+      "label": "checktrace.pdf · 분석 완료 [new]",
+      "sentinel": true,
+      "was_visible_rate": 1.0,
+      "scroller_found": true
+    },
+    "A_baseline|ko|10": {
+      "runs": 1,
+      "indicator_height_median": 127,
+      "indicator_height_range": [
+        127,
+        127
+      ],
+      "overflow_px_range": [
+        260,
+        260
+      ],
+      "caption_count": 1,
+      "caption_text": [
+        "추출"
+      ],
+      "hidden_details_text": "추출",
+      "label": "trace.pdf · 문서 분석 중",
+      "sentinel": true,
+      "was_visible_rate": 1.0,
+      "scroller_found": true
+    },
+    "B_one_line|ko|10": {
+      "runs": 1,
+      "indicator_height_median": 127,
+      "indicator_height_range": [
+        127,
+        127
+      ],
+      "overflow_px_range": [
+        260,
+        260
+      ],
+      "caption_count": 1,
+      "caption_text": [
+        "추출"
+      ],
+      "hidden_details_text": "추출",
+      "label": "trace.pdf · 문서 분석 중",
+      "sentinel": true,
+      "was_visible_rate": 1.0,
+      "scroller_found": true
+    },
+    "C_step_summary|ko|10": {
+      "runs": 1,
+      "indicator_height_median": 127,
+      "indicator_height_range": [
+        127,
+        127
+      ],
+      "overflow_px_range": [
+        260,
+        260
+      ],
+      "caption_count": 1,
+      "caption_text": [
+        "추출"
+      ],
+      "hidden_details_text": "추출",
+      "label": "trace.pdf · 문서 분석 중",
+      "sentinel": true,
+      "was_visible_rate": 1.0,
+      "scroller_found": true
+    },
+    "D_ready_prompt|ko|10": {
+      "runs": 1,
+      "indicator_height_median": 127,
+      "indicator_height_range": [
+        127,
+        127
+      ],
+      "overflow_px_range": [
+        260,
+        260
+      ],
+      "caption_count": 1,
+      "caption_text": [
+        "추출"
+      ],
+      "hidden_details_text": "추출",
+      "label": "trace.pdf · 문서 분석 중",
+      "sentinel": true,
+      "was_visible_rate": 1.0,
+      "scroller_found": true
+    }
+  }
+}

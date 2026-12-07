@@ -1,0 +1,800 @@
+{
+  "meta": {
+    "script": "scripts/evaluation/eval_quality.py",
+    "tag": "p4_flashrank_llm",
+    "timestamp": "2026-11-06T12:10:42",
+    "contract_version": 1,
+    "answer_mode": "display",
+    "pdf": "tests/data/2201.07520v1.pdf",
+    "testset_n": 5,
+    "no_llm": false,
+    "model": "qwen3:4b-instruct-2507-q4_K_M",
+    "embedder": "nomic-embed-text-v2-moe",
+    "judge_model": "qwen3:4b-instruct-2507-q4_K_M",
+    "num_predict": 2048,
+    "num_ctx": 8192,
+    "truncation_threshold": 1843.2,
+    "timeout_seconds": 180.0,
+    "golden_total": 5,
+    "testset_total": 5
+  },
+  "questions": [
+    {
+      "source": "golden",
+      "row": 1,
+      "query": "CM3 모델이 이미지를 학습할 때 사용하는 구체적인 원리와 토큰화 방식은 뭐야? 기존 DALL-E와는 어떤 차이가 있어?",
+      "out_of_doc": false,
+      "ground_truth": null,
+      "degenerate": {
+        "is_degenerate": false,
+        "reason": null,
+        "status": "포함"
+      },
+      "note": null,
+      "skipped_no_llm": false,
+      "retrieval": {
+        "doc_count": 5,
+        "max_rerank_score": 0.9245,
+        "documents": [
+          {
+            "page": 6,
+            "section": "4.2.2 CONDITIONAL IMAGE GENERATION",
+            "rerank_score": 0.9244696497917175
+          },
+          {
+            "page": 6,
+            "section": "4.2.2 CONDITIONAL IMAGE GENERATION",
+            "rerank_score": 0.9074779152870178
+          },
+          {
+            "page": 5,
+            "section": "4.1.1 UNCONDITIONAL IMAGE GENERATION",
+            "rerank_score": 0.8746068477630615
+          },
+          {
+            "page": 6,
+            "section": "4.1.2 IMAGE IN-FILLING",
+            "rerank_score": 0.8711035847663879
+          },
+          {
+            "page": 2,
+            "section": "TITLE: 1 INTRODUCTION",
+            "rerank_score": 0.863271176815033
+          }
+        ],
+        "relevant": true,
+        "p_at_1": 0,
+        "mrr_at_5": 0.25,
+        "context_recall": 0.5
+      },
+      "answer": "CM3 모델은 'causally masked language modeling'을 사용하여 이미지를 학습하며, 이는 DALL-E의 왼쪽에서 오른쪽 방향의 언어 모델링과 달리, 이미지의 연속 영역을 주변 맥락에 기반으로 조건화할 수 있게 합니다. 토큰화 방식은 문서에서 명시되지 않았으며, 기존 DALL-E와의 차이는 CM3가 학습에 사용되는 이미지 데이터가 뉴스 및 위키백과 기사에만 제한되어 있어, 허구 이미지를 잘 생성하지 못한다는 점에 있습니다. 그러나 CM3는 DALL-E와 유사한 조건적 이미지 생성을 가능하게 하며, 모델의 성능은 DALL-E에 가까운 수준에 도달합니다.",
+      "raw_answer": "{\"final_answer\": \"CM3 모델은 'causally masked language modeling'을 사용하여 이미지를 학습하며, 이는 DALL-E의 왼쪽에서 오른쪽 방향의 언어 모델링과 달리, 이미지의 연속 영역을 주변 맥락에 기반으로 조건화할 수 있게 합니다. 토큰화 방식은 문서에서 명시되지 않았으며, 기존 DALL-E와의 차이는 CM3가 학습에 사용되는 이미지 데이터가 뉴스 및 위키백과 기사에만 제한되어 있어, 허구 이미지를 잘 생성하지 못한다는 점에 있습니다. 그러나 CM3는 DALL-E와 유사한 조건적 이미지 생성을 가능하게 하며, 모델의 성능은 DALL-E에 가까운 수준에 도달합니다.\", \"citations\": [{\"doc_id\": \"700d7c093f658a10\", \"anchor\": \"causally masked language modeling\"}, {\"doc_id\": \"4b12fbdb3d297314\", \"anchor\": \"CM3 trains with less unique images\"}, {\"doc_id\": \"04c68aefab7e3e48\", \"anchor\": \"causally masked objective\"}], \"confidence\": 0.85}",
+      "answer_chars": 324,
+      "raw_answer_chars": 609,
+      "display_extraction_failed": 0,
+      "eval_count": 305,
+      "eval_count_missing": false,
+      "ttft": 13.2375,
+      "ttft_setup": 1.1274,
+      "ttft_e2e": 14.3649,
+      "ttft_display": 13.3997,
+      "ttft_display_e2e": 14.5271,
+      "tps": 49.9916,
+      "truncated": 0,
+      "prompt_tokens_est": 2713,
+      "overflow": 0,
+      "judge": null,
+      "faithfulness": null,
+      "judge_excluded": null,
+      "judge_error": null,
+      "judge_raw": "",
+      "parse_failed": 0,
+      "echo_detected": 0,
+      "over_budget": 0,
+      "error": null
+    },
+    {
+      "source": "golden",
+      "row": 2,
+      "query": "문서 내에서 언급된 모델의 파라미터 수와 학습 데이터셋의 규모는 어떻게 돼?",
+      "out_of_doc": false,
+      "ground_truth": null,
+      "degenerate": {
+        "is_degenerate": false,
+        "reason": null,
+        "status": "포함"
+      },
+      "note": null,
+      "skipped_no_llm": false,
+      "retrieval": {
+        "doc_count": 5,
+        "max_rerank_score": 0.0578,
+        "documents": [
+          {
+            "page": 11,
+            "section": "4.3.2 ENTITY LINKING",
+            "rerank_score": 0.057800207287073135
+          },
+          {
+            "page": 11,
+            "section": "4.3.3 SUMMARIZATION",
+            "rerank_score": 0.057315610349178314
+          },
+          {
+            "page": 2,
+            "section": "2 CAUSALLY MASKED OBJECTIVE",
+            "rerank_score": 0.051703616976737976
+          },
+          {
+            "page": 4,
+            "section": "3.3 TRAINING",
+            "rerank_score": 0.04706459492444992
+          },
+          {
+            "page": 4,
+            "section": "3.3 TRAINING",
+            "rerank_score": 0.04442909359931946
+          }
+        ],
+        "relevant": false,
+        "p_at_1": 0,
+        "mrr_at_5": 0.0,
+        "context_recall": 0.75
+      },
+      "answer": "문서에서 언급된 모델의 파라미터 수는 CM3-Medium(2.7B)과 CM3-Large(13B)로, 학습 데이터셋의 규모는 Gigaword, CNN/Dailymail, Reddit TIFU(short), XSum을 포함하며 각 데이터셋은 평균 10~50 BPE 토큰 정도의 요약을 제공합니다. 이는 모델의 크기와 데이터셋의 특성 간의 상관관계를 반영합니다.",
+      "raw_answer": "{\"final_answer\": \"문서에서 언급된 모델의 파라미터 수는 CM3-Medium(2.7B)과 CM3-Large(13B)로, 학습 데이터셋의 규모는 Gigaword, CNN/Dailymail, Reddit TIFU(short), XSum을 포함하며 각 데이터셋은 평균 10~50 BPE 토큰 정도의 요약을 제공합니다. 이는 모델의 크기와 데이터셋의 특성 간의 상관관계를 반영합니다.\", \"citations\": [{\"doc_id\": \"0a168e4e4088dc49\", \"anchor\": \"2.7B 13B 모델\"}, {\"doc_id\": \"ec11611c408b3dcd\", \"anchor\": \"Gigaword CNN/Dailymail Reddit TIFU XSum\"}], \"confidence\": 0.85}",
+      "answer_chars": 199,
+      "raw_answer_chars": 396,
+      "display_extraction_failed": 0,
+      "eval_count": 216,
+      "eval_count_missing": false,
+      "ttft": 33.2006,
+      "ttft_setup": 0.001,
+      "ttft_e2e": 33.2016,
+      "ttft_display": 33.3618,
+      "ttft_display_e2e": 33.3628,
+      "tps": 48.516,
+      "truncated": 0,
+      "prompt_tokens_est": 2522,
+      "overflow": 0,
+      "judge": null,
+      "faithfulness": null,
+      "judge_excluded": null,
+      "judge_error": null,
+      "judge_raw": "",
+      "parse_failed": 0,
+      "echo_detected": 0,
+      "over_budget": 0,
+      "error": null
+    },
+    {
+      "source": "golden",
+      "row": 3,
+      "query": "이 논문의 핵심 기여점(Contribution) 3가지만 요약해줘.",
+      "out_of_doc": false,
+      "ground_truth": null,
+      "degenerate": {
+        "is_degenerate": false,
+        "reason": null,
+        "status": "포함"
+      },
+      "note": null,
+      "skipped_no_llm": false,
+      "retrieval": {
+        "doc_count": 5,
+        "max_rerank_score": 0.9162,
+        "documents": [
+          {
+            "page": 11,
+            "section": "4.3.3 SUMMARIZATION",
+            "rerank_score": 0.9161681532859802
+          },
+          {
+            "page": 10,
+            "section": "4.3.1 ENTITY DISAMBIGUATION",
+            "rerank_score": 0.8750978112220764
+          },
+          {
+            "page": 3,
+            "section": "3 CM3",
+            "rerank_score": 0.815987229347229
+          },
+          {
+            "page": 13,
+            "section": "7 RELATED WORK",
+            "rerank_score": 0.81070876121521
+          },
+          {
+            "page": 5,
+            "section": "4.1.1 UNCONDITIONAL IMAGE GENERATION",
+            "rerank_score": 0.6152520775794983
+          }
+        ],
+        "relevant": false,
+        "p_at_1": 0,
+        "mrr_at_5": 0.0,
+        "context_recall": 0.6667
+      },
+      "answer": "본 논문의 핵심 기여점은 1) 새로운 'causal masking' 기법을 도입하여 양방향 컨텍스트를 가능하게 하여 전체 생성 모델을 실현한 점, 2) 웹 기반 데이터에 이미지 토큰을 VQVAE-GAN을 통해 통합하여 다모달 학습을 확장한 점, 3) 기존 모델보다 10배 이상 확장된 데이터를 기반으로 CM3-Medium 및 CM3-Large 모델을 개발하고, 이를 통해 다양한 영역의 영역 없이(Zero-shot) 다모달 태스크에서 우수한 성능을 입증한 점입니다.",
+      "raw_answer": "{\"final_answer\": \"본 논문의 핵심 기여점은 1) 새로운 'causal masking' 기법을 도입하여 양방향 컨텍스트를 가능하게 하여 전체 생성 모델을 실현한 점, 2) 웹 기반 데이터에 이미지 토큰을 VQVAE-GAN을 통해 통합하여 다모달 학습을 확장한 점, 3) 기존 모델보다 10배 이상 확장된 데이터를 기반으로 CM3-Medium 및 CM3-Large 모델을 개발하고, 이를 통해 다양한 영역의 영역 없이(Zero-shot) 다모달 태스크에서 우수한 성능을 입증한 점입니다.\", \"citations\": [{\"doc_id\": \"4cb35eadcc7b94b6\", \"anchor\": \"causally masked model\"}, {\"doc_id\": \"654d4fade7cb137b\", \"anchor\": \"VQVAE-GAN tokens\"}, {\"doc_id\": \"659e3e85de4be63c\", \"anchor\": \"CM3-Medium and CM3-Large\"}], \"confidence\": 0.95}",
+      "answer_chars": 260,
+      "raw_answer_chars": 514,
+      "display_extraction_failed": 0,
+      "eval_count": 275,
+      "eval_count_missing": false,
+      "ttft": 4.8177,
+      "ttft_setup": 0.001,
+      "ttft_e2e": 4.8188,
+      "ttft_display": 5.0081,
+      "ttft_display_e2e": 5.0092,
+      "tps": 46.6076,
+      "truncated": 0,
+      "prompt_tokens_est": 2430,
+      "overflow": 0,
+      "judge": null,
+      "faithfulness": null,
+      "judge_excluded": null,
+      "judge_error": null,
+      "judge_raw": "",
+      "parse_failed": 0,
+      "echo_detected": 0,
+      "over_budget": 0,
+      "error": null
+    },
+    {
+      "source": "golden",
+      "row": 4,
+      "query": "안녕, 너는 누구니?",
+      "out_of_doc": false,
+      "ground_truth": null,
+      "degenerate": {
+        "is_degenerate": true,
+        "reason": "빈 엔티티 (expected_key_entities=[])",
+        "status": "제외됨"
+      },
+      "note": null,
+      "skipped_no_llm": false,
+      "retrieval": {
+        "doc_count": 5,
+        "max_rerank_score": 0.0897,
+        "documents": [
+          {
+            "page": 17,
+            "section": "REFERENCE",
+            "rerank_score": 0.08970203250646591
+          },
+          {
+            "page": 16,
+            "section": "REFERENCE",
+            "rerank_score": 0.0887037068605423
+          },
+          {
+            "page": 17,
+            "section": "REFERENCE",
+            "rerank_score": 0.08010853081941605
+          },
+          {
+            "page": 18,
+            "section": "REFERENCE",
+            "rerank_score": 0.07669676095247269
+          },
+          {
+            "page": 16,
+            "section": "REFERENCE",
+            "rerank_score": 0.07122814655303955
+          }
+        ],
+        "relevant": null,
+        "p_at_1": null,
+        "mrr_at_5": null,
+        "context_recall": null
+      },
+      "answer": "문서에 관련 정보가 없습니다",
+      "raw_answer": "{\"final_answer\": \"문서에 관련 정보가 없습니다\", \"citations\": [], \"confidence\": 0.0}",
+      "answer_chars": 15,
+      "raw_answer_chars": 71,
+      "display_extraction_failed": 0,
+      "eval_count": 27,
+      "eval_count_missing": false,
+      "ttft": 37.0572,
+      "ttft_setup": 0.001,
+      "ttft_e2e": 37.0582,
+      "ttft_display": 37.2156,
+      "ttft_display_e2e": 37.2166,
+      "tps": 52.5524,
+      "truncated": 0,
+      "prompt_tokens_est": 2714,
+      "overflow": 0,
+      "judge": null,
+      "faithfulness": null,
+      "judge_excluded": null,
+      "judge_error": null,
+      "judge_raw": "",
+      "parse_failed": 0,
+      "echo_detected": 0,
+      "over_budget": 0,
+      "error": null
+    },
+    {
+      "source": "golden",
+      "row": 5,
+      "query": "이미지 생성 모델의 최신 트렌드에 대해 알려줘.",
+      "out_of_doc": true,
+      "ground_truth": null,
+      "degenerate": {
+        "is_degenerate": false,
+        "reason": null,
+        "status": "포함"
+      },
+      "note": "out-of-doc 스트레스 케이스 (문서 밖 질문, P@1=0 기대)",
+      "skipped_no_llm": false,
+      "retrieval": {
+        "doc_count": 5,
+        "max_rerank_score": 0.0648,
+        "documents": [
+          {
+            "page": 18,
+            "section": "REFERENCE",
+            "rerank_score": 0.06475315988063812
+          },
+          {
+            "page": 2,
+            "section": "TITLE: 1 INTRODUCTION",
+            "rerank_score": 0.06292827427387238
+          },
+          {
+            "page": 15,
+            "section": "REFERENCE",
+            "rerank_score": 0.061292145401239395
+          },
+          {
+            "page": 5,
+            "section": "4.1.1 UNCONDITIONAL IMAGE GENERATION",
+            "rerank_score": 0.061108946800231934
+          },
+          {
+            "page": 6,
+            "section": "4.2.2 CONDITIONAL IMAGE GENERATION",
+            "rerank_score": 0.055471405386924744
+          }
+        ],
+        "relevant": null,
+        "p_at_1": null,
+        "mrr_at_5": null,
+        "context_recall": null
+      },
+      "answer": "제공된 문서에서 이미지 생성 모델의 최신 트렌드에 대한 직접적인 정보가 없습니다.",
+      "raw_answer": "{\"final_answer\": \"제공된 문서에서 이미지 생성 모델의 최신 트렌드에 대한 직접적인 정보가 없습니다.\", \"citations\": [], \"confidence\": 0.0}",
+      "answer_chars": 45,
+      "raw_answer_chars": 101,
+      "display_extraction_failed": 0,
+      "eval_count": 44,
+      "eval_count_missing": false,
+      "ttft": 36.6374,
+      "ttft_setup": 0.0011,
+      "ttft_e2e": 36.6385,
+      "ttft_display": 36.8259,
+      "ttft_display_e2e": 36.827,
+      "tps": 46.1562,
+      "truncated": 0,
+      "prompt_tokens_est": 2813,
+      "overflow": 0,
+      "judge": null,
+      "faithfulness": null,
+      "judge_excluded": null,
+      "judge_error": null,
+      "judge_raw": "",
+      "parse_failed": 0,
+      "echo_detected": 0,
+      "over_budget": 0,
+      "error": null
+    },
+    {
+      "source": "testset",
+      "row": 1,
+      "query": "CM3 모델은 어떤 종류의 모델을 기반으로 하고 있으며, 그 핵심 특징은 무엇인가요?",
+      "out_of_doc": false,
+      "ground_truth": "CM3는 구조화된 다중 모달 문서의 대규모 데이터 세트를 기반으로 훈련된 원인 마스킹 생성 모델입니다. 핵심 특징은 왼쪽에서 오른쪽으로 토큰을 생성하면서, 문자열 끝부분에 생성되는 소수의 긴 토큰 스피언을 원래 위치에서 마스킹하지 않고, 그 위치를 제외한 방식으로 처리하는 것입니다.",
+      "degenerate": {
+        "is_degenerate": false,
+        "reason": null,
+        "status": "포함"
+      },
+      "note": null,
+      "skipped_no_llm": false,
+      "retrieval": {
+        "doc_count": 5,
+        "max_rerank_score": 0.8388,
+        "documents": [
+          {
+            "page": 10,
+            "section": "4.3.1 ENTITY DISAMBIGUATION",
+            "rerank_score": 0.8388359546661377
+          },
+          {
+            "page": 13,
+            "section": "6 ETHICAL CONSIDERATIONS",
+            "rerank_score": 0.8200304508209229
+          },
+          {
+            "page": 14,
+            "section": "8 CONCLUSION",
+            "rerank_score": 0.8199329972267151
+          },
+          {
+            "page": 13,
+            "section": "6 ETHICAL CONSIDERATIONS",
+            "rerank_score": 0.758288562297821
+          },
+          {
+            "page": 6,
+            "section": "4.2.2 CONDITIONAL IMAGE GENERATION",
+            "rerank_score": 0.730436384677887
+          }
+        ],
+        "relevant": null,
+        "p_at_1": null,
+        "mrr_at_5": null,
+        "context_recall": null
+      },
+      "answer": "CM3는 다중 모달리티를 포함한 전체 문서 구조를 모델링하는 '원인 마스킹' 기반의 모델로, 텍스트와 이미지, 하이퍼텍스트 링크를 통합하여 학습합니다. 이는 Aghajanyan 등(2021)의 구조화된 문서 기반 텍스트 전처리 방식을 확장한 것입니다. 핵심 특징은 원인 마스킹을 사용한 디코더 기반 모델 구조이며, 이는 언어와 시각 모달리티에서의 생성 성격을 갖추고 있습니다.",
+      "raw_answer": "{\"final_answer\": \"CM3는 다중 모달리티를 포함한 전체 문서 구조를 모델링하는 '원인 마스킹' 기반의 모델로, 텍스트와 이미지, 하이퍼텍스트 링크를 통합하여 학습합니다. 이는 Aghajanyan 등(2021)의 구조화된 문서 기반 텍스트 전처리 방식을 확장한 것입니다. 핵심 특징은 원인 마스킹을 사용한 디코더 기반 모델 구조이며, 이는 언어와 시각 모달리티에서의 생성 성격을 갖추고 있습니다.\", \"citations\": [{\"doc_id\": \"6daa326dee4d224d\", \"anchor\": \"causally masked objective\"}, {\"doc_id\": \"6daa326dee4d224d\", \"anchor\": \"decoder-only models\"}], \"confidence\": 0.92}",
+      "answer_chars": 210,
+      "raw_answer_chars": 401,
+      "display_extraction_failed": 0,
+      "eval_count": 218,
+      "eval_count_missing": false,
+      "ttft": 5.4433,
+      "ttft_setup": 0.0009,
+      "ttft_e2e": 5.4443,
+      "ttft_display": 5.622,
+      "ttft_display_e2e": 5.623,
+      "tps": 40.4469,
+      "truncated": 0,
+      "prompt_tokens_est": 2514,
+      "overflow": 0,
+      "judge": 4,
+      "faithfulness": 4,
+      "judge_excluded": false,
+      "judge_error": null,
+      "judge_raw": "4",
+      "parse_failed": 0,
+      "echo_detected": 0,
+      "over_budget": 0,
+      "error": null
+    },
+    {
+      "source": "testset",
+      "row": 2,
+      "query": "CM3 모델이 훈련된 데이터 세트는 어떤 내용을 포함하며, 그 데이터의 순서는 어떻게 되나요?",
+      "out_of_doc": false,
+      "ground_truth": "CM3 모델은 대규모 웹 및 위키백과 기사에서 훈련되며, 각 문서는 원래 HTML 소스에서 나타나는 순서대로 텍스트, 하이퍼텍스트 마크업, 하이퍼링크, 그리고 이미지 토큰(비디오-변형-GAN 기반)을 모두 포함합니다.",
+      "degenerate": {
+        "is_degenerate": false,
+        "reason": null,
+        "status": "포함"
+      },
+      "note": null,
+      "skipped_no_llm": false,
+      "retrieval": {
+        "doc_count": 5,
+        "max_rerank_score": 0.843,
+        "documents": [
+          {
+            "page": 14,
+            "section": "8 CONCLUSION",
+            "rerank_score": 0.8430357575416565
+          },
+          {
+            "page": 10,
+            "section": "4.3.1 ENTITY DISAMBIGUATION",
+            "rerank_score": 0.8307403326034546
+          },
+          {
+            "page": 6,
+            "section": "4.2.2 CONDITIONAL IMAGE GENERATION",
+            "rerank_score": 0.8293485045433044
+          },
+          {
+            "page": 13,
+            "section": "6 ETHICAL CONSIDERATIONS",
+            "rerank_score": 0.8275960683822632
+          },
+          {
+            "page": 2,
+            "section": "TITLE: 1 INTRODUCTION",
+            "rerank_score": 0.8064475655555725
+          }
+        ],
+        "relevant": null,
+        "p_at_1": null,
+        "mrr_at_5": null,
+        "context_recall": null
+      },
+      "answer": "CM3 모델은 위키백과와 CC-NEWS 기사들을 훈련 데이터로 사용하며, 이 데이터는 텍스트와 이미지, 하이퍼링크를 포함한 다중 모드의 간단한 HTML 형식으로 구성됩니다. 훈련 데이터의 순서는 일반 크롤링에서 수집된 순서를 따르며, 이는 문서 구조와 하이퍼링크를 포함한 전체 문서 흐름을 반영합니다.",
+      "raw_answer": "{\"final_answer\": \"CM3 모델은 위키백과와 CC-NEWS 기사들을 훈련 데이터로 사용하며, 이 데이터는 텍스트와 이미지, 하이퍼링크를 포함한 다중 모드의 간단한 HTML 형식으로 구성됩니다. 훈련 데이터의 순서는 일반 크롤링에서 수집된 순서를 따르며, 이는 문서 구조와 하이퍼링크를 포함한 전체 문서 흐름을 반영합니다.\", \"citations\": [{\"doc_id\": \"271863c56ab06e1d\", \"anchor\": \"Wikipedia and CC-NEWS articles\"}, {\"doc_id\": \"04c68aefab7e3e48\", \"anchor\": \"multi-modal simplified HTML data\"}], \"confidence\": 0.92}",
+      "answer_chars": 168,
+      "raw_answer_chars": 377,
+      "display_extraction_failed": 0,
+      "eval_count": 190,
+      "eval_count_missing": false,
+      "ttft": 6.0712,
+      "ttft_setup": 0.001,
+      "ttft_e2e": 6.0722,
+      "ttft_display": 6.319,
+      "ttft_display_e2e": 6.32,
+      "tps": 33.0972,
+      "truncated": 0,
+      "prompt_tokens_est": 2631,
+      "overflow": 0,
+      "judge": 4,
+      "faithfulness": 4,
+      "judge_excluded": false,
+      "judge_error": null,
+      "judge_raw": "4",
+      "parse_failed": 0,
+      "echo_detected": 0,
+      "over_budget": 0,
+      "error": null
+    },
+    {
+      "source": "testset",
+      "row": 3,
+      "query": "CM3 모델은 어떤 데이터를 기반으로 훈련되었나요?",
+      "out_of_doc": false,
+      "ground_truth": "CM3 모델은 공통 크롤링에서 수집한 거의 테라바이트의 다중 모달 단순화된 HTML 데이터를 기반으로 훈련되었습니다.",
+      "degenerate": {
+        "is_degenerate": false,
+        "reason": null,
+        "status": "포함"
+      },
+      "note": null,
+      "skipped_no_llm": false,
+      "retrieval": {
+        "doc_count": 5,
+        "max_rerank_score": 0.7912,
+        "documents": [
+          {
+            "page": 3,
+            "section": "3 CM3",
+            "rerank_score": 0.7911733984947205
+          },
+          {
+            "page": 10,
+            "section": "4.3 TEXT MODALITY",
+            "rerank_score": 0.7216962575912476
+          },
+          {
+            "page": 11,
+            "section": "4.3.3 SUMMARIZATION",
+            "rerank_score": 0.7161887288093567
+          },
+          {
+            "page": 19,
+            "section": "A.1 MODEL ARCHITECTURE",
+            "rerank_score": 0.6661299467086792
+          },
+          {
+            "page": 6,
+            "section": "4.2.1 CONDITIONAL IMAGE IN-FILLING",
+            "rerank_score": 0.6270971894264221
+          }
+        ],
+        "relevant": null,
+        "p_at_1": null,
+        "mrr_at_5": null,
+        "context_recall": null
+      },
+      "answer": "CM3 모델은 구조화된 문서를 기반으로 훈련되었으며, 이미지와 하이퍼텍스트 링크를 포함한 전체 문서 구조를 모델링합니다. 이는 Aghajanyan et al. (2021)의 텍스트만을 대상으로 한 작업을 확장한 것입니다.",
+      "raw_answer": "{\"final_answer\": \"CM3 모델은 구조화된 문서를 기반으로 훈련되었으며, 이미지와 하이퍼텍스트 링크를 포함한 전체 문서 구조를 모델링합니다. 이는 Aghajanyan et al. (2021)의 텍스트만을 대상으로 한 작업을 확장한 것입니다.\", \"citations\": [{\"doc_id\": \"6daa326dee4d224d\", \"anchor\": \"structured documents\"}, {\"doc_id\": \"6daa326dee4d224d\", \"anchor\": \"full document structure\"}], \"confidence\": 0.9}",
+      "answer_chars": 123,
+      "raw_answer_chars": 312,
+      "display_extraction_failed": 0,
+      "eval_count": 150,
+      "eval_count_missing": false,
+      "ttft": 3.4354,
+      "ttft_setup": 0.0011,
+      "ttft_e2e": 3.4365,
+      "ttft_display": 3.6662,
+      "ttft_display_e2e": 3.6673,
+      "tps": 32.8408,
+      "truncated": 0,
+      "prompt_tokens_est": 1515,
+      "overflow": 0,
+      "judge": 4,
+      "faithfulness": 4,
+      "judge_excluded": false,
+      "judge_error": null,
+      "judge_raw": "4",
+      "parse_failed": 0,
+      "echo_detected": 0,
+      "over_budget": 0,
+      "error": null
+    },
+    {
+      "source": "testset",
+      "row": 4,
+      "query": "CM3 모델의 훈련에 사용된 목적 함수는 무엇인가요?",
+      "out_of_doc": false,
+      "ground_truth": "CM3 모델의 훈련에 사용된 목적 함수는 인과적 마스킹(causeally masked objective)으로, 인과적 언어 모델과 마스킹 언어 모델의 하이브리드입니다. 이는 생성 마스킹 채우기 동안 양방향 컨텍스트 제어를 가능하게 합니다.",
+      "degenerate": {
+        "is_degenerate": false,
+        "reason": null,
+        "status": "포함"
+      },
+      "note": null,
+      "skipped_no_llm": false,
+      "retrieval": {
+        "doc_count": 5,
+        "max_rerank_score": 0.8829,
+        "documents": [
+          {
+            "page": 4,
+            "section": "3.4 SCALING LAWS",
+            "rerank_score": 0.8829395174980164
+          },
+          {
+            "page": 11,
+            "section": "4.3.2 ENTITY LINKING",
+            "rerank_score": 0.8247916102409363
+          },
+          {
+            "page": 14,
+            "section": "8 CONCLUSION",
+            "rerank_score": 0.805717945098877
+          },
+          {
+            "page": 2,
+            "section": "TITLE: 1 INTRODUCTION",
+            "rerank_score": 0.8054367899894714
+          },
+          {
+            "page": 13,
+            "section": "6 ETHICAL CONSIDERATIONS",
+            "rerank_score": 0.7646681070327759
+          }
+        ],
+        "relevant": null,
+        "p_at_1": null,
+        "mrr_at_5": null,
+        "context_recall": null
+      },
+      "answer": "CM3 모델의 훈련에 사용된 목적 함수는 'causally masked objective'입니다. 이는 정의된 문장에서 'a hybrid of causal and masked language models that allows for bidirectional context control during generative mask infilling'로 설명되며, 문맥에서 명시적으로 제시됩니다.",
+      "raw_answer": "{\"final_answer\": \"CM3 모델의 훈련에 사용된 목적 함수는 'causally masked objective'입니다. 이는 정의된 문장에서 'a hybrid of causal and masked language models that allows for bidirectional context control during generative mask infilling'로 설명되며, 문맥에서 명시적으로 제시됩니다.\", \"citations\": [{\"doc_id\": \"04c68aefab7e3e48\", \"anchor\": \"causally masked objective\"}, {\"doc_id\": \"6daa326dee4d224d\", \"anchor\": \"causally masked objective\"}], \"confidence\": 0.95}",
+      "answer_chars": 218,
+      "raw_answer_chars": 415,
+      "display_extraction_failed": 0,
+      "eval_count": 149,
+      "eval_count_missing": false,
+      "ttft": 6.1509,
+      "ttft_setup": 0.0012,
+      "ttft_e2e": 6.1521,
+      "ttft_display": 6.41,
+      "ttft_display_e2e": 6.4112,
+      "tps": 36.118,
+      "truncated": 0,
+      "prompt_tokens_est": 2676,
+      "overflow": 0,
+      "judge": 5,
+      "faithfulness": 5,
+      "judge_excluded": false,
+      "judge_error": null,
+      "judge_raw": "5",
+      "parse_failed": 0,
+      "echo_detected": 0,
+      "over_budget": 0,
+      "error": null
+    },
+    {
+      "source": "testset",
+      "row": 5,
+      "query": "Monte Melkonian의 정치적 성향과 정체성은 무엇인가요?",
+      "out_of_doc": false,
+      "ground_truth": "Monte Melkonian는 좌파이며, 민족주의적 군사적 인물이었습니다.",
+      "degenerate": {
+        "is_degenerate": false,
+        "reason": null,
+        "status": "포함"
+      },
+      "note": null,
+      "skipped_no_llm": false,
+      "retrieval": {
+        "doc_count": 5,
+        "max_rerank_score": 0.0964,
+        "documents": [
+          {
+            "page": 2,
+            "section": "2 CAUSALLY MASKED OBJECTIVE",
+            "rerank_score": 0.09638813138008118
+          },
+          {
+            "page": 17,
+            "section": "REFERENCE",
+            "rerank_score": 0.054383400827646255
+          },
+          {
+            "page": 15,
+            "section": "REFERENCE",
+            "rerank_score": 0.05397457629442215
+          },
+          {
+            "page": 15,
+            "section": "REFERENCE",
+            "rerank_score": 0.05288742482662201
+          },
+          {
+            "page": 17,
+            "section": "REFERENCE",
+            "rerank_score": 0.05241430923342705
+          }
+        ],
+        "relevant": null,
+        "p_at_1": null,
+        "mrr_at_5": null,
+        "context_recall": null
+      },
+      "answer": "Monte Melkonian은 좌파 정당의 민족주의 운동가로, 정치적 성향은 좌파이며, 정체성은 민족주의입니다. 이는 문서에서 \"Monte Melkonian was a left-wing nationalist militant\"라는 문장에서 확인할 수 있습니다.",
+      "raw_answer": "{\"final_answer\": \"Monte Melkonian은 좌파 정당의 민족주의 운동가로, 정치적 성향은 좌파이며, 정체성은 민족주의입니다. 이는 문서에서 \\\"Monte Melkonian was a left-wing nationalist militant\\\"라는 문장에서 확인할 수 있습니다.\", \"citations\": [{\"doc_id\": \"fb6b8aaba3251732\", \"anchor\": \"left-wing nationalist militant\"}], \"confidence\": 0.95}",
+      "answer_chars": 144,
+      "raw_answer_chars": 277,
+      "display_extraction_failed": 0,
+      "eval_count": 115,
+      "eval_count_missing": false,
+      "ttft": 25.2227,
+      "ttft_setup": 0.0008,
+      "ttft_e2e": 25.2235,
+      "ttft_display": 25.4475,
+      "ttft_display_e2e": 25.4483,
+      "tps": 33.6587,
+      "truncated": 0,
+      "prompt_tokens_est": 2905,
+      "overflow": 0,
+      "judge": 5,
+      "faithfulness": 5,
+      "judge_excluded": false,
+      "judge_error": null,
+      "judge_raw": "5",
+      "parse_failed": 0,
+      "echo_detected": 0,
+      "over_budget": 0,
+      "error": null
+    }
+  ],
+  "aggregates": {
+    "scorable_count": 3,
+    "p_at_1": 0.0,
+    "mrr_at_5": 0.0833,
+    "context_recall": 0.6389,
+    "context_recall_count": 3,
+    "latency_question_count": 9,
+    "avg_ttft": 14.913,
+    "avg_ttft_e2e": 15.0392,
+    "avg_ttft_setup": 0.1262,
+    "avg_ttft_display": 15.1178,
+    "avg_ttft_display_e2e": 15.244,
+    "avg_tps": 40.8259,
+    "avg_answer_chars": 187.8889,
+    "avg_raw_answer_chars": 378.0,
+    "avg_eval_count": 184.6667,
+    "truncated_ratio": 0.0,
+    "truncated_count": 0,
+    "overflow_ratio": 0.0,
+    "overflow_count": 0,
+    "parse_failed_count": 0,
+    "echo_detected_count": 0,
+    "over_budget_count": 0,
+    "judge_avg": 4.4,
+    "judge_count": 5,
+    "faithfulness_avg": 4.4,
+    "faithfulness_count": 5,
+    "eval_count_missing_count": 0,
+    "display_extraction_failed_count": 0,
+    "degenerate": [
+      {
+        "source": "golden",
+        "row": 4,
+        "reason": "빈 엔티티 (expected_key_entities=[])"
+      }
+    ]
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "model": "ms-marco-MultiBERT-L-12",
+  "pool_type": "synthetic",
+  "num_candidates": 18,
+  "query": "cm3가 뭔가요?",
+  "repeat": 3,
+  "per_run_ms": [
+    8065.68,
+    7226.49,
+    6877.89
+  ],
+  "mean_ms": 7390.02,
+  "median_ms": 7226.49,
+  "p95_ms": 8065.68,
+  "providers": [
+    "AzureExecutionProvider",
+    "CPUExecutionProvider"
+  ],
+  "session_info": {
+    "providers": [
+      "CPUExecutionProvider"
+    ],
+    "intra_op_num_threads": 0,
+    "inter_op_num_threads": 0,
+    "execution_mode": "ExecutionMode.ORT_SEQUENTIAL",
+    "graph_optimization_level": "GraphOptimizationLevel.ORT_ENABLE_ALL"
+  },
+  "timestamp": "20261106_092050",
+  "errors": []
+}

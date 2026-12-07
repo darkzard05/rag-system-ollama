@@ -1,0 +1,32 @@
+{
+  "events": 11,
+  "complete_transitions_in_running_path": 0,
+  "variants": {
+    "A_baseline": {
+      "label": "trace.pdf · 준비 완료[new]",
+      "caption": "분석 소요 시간: 7초",
+      "visible_lines": 2,
+      "visible_chars": 34
+    },
+    "B_one_line": {
+      "label": "trace.pdf · 준비 완료[new] · 7s",
+      "caption": null,
+      "visible_lines": 1,
+      "visible_chars": 27
+    },
+    "C_step_summary": {
+      "label": "trace.pdf · 준비 완료[new]",
+      "caption": "✓ 추출 · ✓ 청킹 · ✓ 인덱싱 · ✓ 마무리 · 7s",
+      "visible_lines": 2,
+      "visible_chars": 54
+    },
+    "D_ready_prompt": {
+      "label": "trace.pdf · 분석 완료[new]",
+      "caption": "문서 내용에 대해 궁금한 점을 질문해 보세요. · 7s",
+      "visible_lines": 2,
+      "visible_chars": 52
+    }
+  },
+  "trace": "reports\\build_event_trace_20261124_203451.json",
+  "lang": "ko"
+}

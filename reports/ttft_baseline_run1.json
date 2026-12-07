@@ -1,0 +1,155 @@
+{
+  "timestamp_utc": "2026-11-26T16:09:18.521420+00:00",
+  "mode": "full",
+  "model": "qwen3:4b-instruct-2507-q4_K_M",
+  "embedding_model": "nomic-embed-text-v2-moe",
+  "build_elapsed_s": 0.337,
+  "build_cache_used": true,
+  "queries": [
+    {
+      "query": "CM3 모델이 이미지를 학습할 때 사용하는 구체적인 원리와 토큰화 방식은 뭐야? 기존 DALL-E와는 어떤 차이가 있어?",
+      "response_chars": 736,
+      "documents": 7,
+      "elapsed_s": 36.11,
+      "ttft_s": 0.008,
+      "stream_chars": 736,
+      "stream_chunks": 1,
+      "citation_items": 0,
+      "final_citations": 0
+    },
+    {
+      "query": "문서 내에서 언급된 모델의 파라미터 수와 학습 데이터셋의 규모는 어떻게 돼?",
+      "response_chars": 402,
+      "documents": 7,
+      "elapsed_s": 17.784,
+      "ttft_s": null,
+      "stream_chars": 0,
+      "stream_chunks": 0,
+      "citation_items": 0,
+      "final_citations": 0
+    },
+    {
+      "query": "이 논문의 핵심 기여점(Contribution) 3가지만 요약해줘.",
+      "response_chars": 435,
+      "documents": 6,
+      "elapsed_s": 13.293,
+      "ttft_s": null,
+      "stream_chars": 0,
+      "stream_chunks": 0,
+      "citation_items": 0,
+      "final_citations": 0
+    }
+  ],
+  "report": {
+    "strict": false,
+    "overall": "PASS",
+    "counts": {
+      "PASS": 16,
+      "FAIL": 0,
+      "WARN": 4,
+      "SKIP": 0
+    },
+    "checks": [
+      {
+        "name": "build: return contract",
+        "status": "PASS",
+        "detail": "msg=\"'2201.07520v1.pdf' 캐시 데이터 로드 완료\" cache_used=True"
+      },
+      {
+        "name": "build: events emitted",
+        "status": "PASS",
+        "detail": "n=4 phases=['indexing', 'registering', 'registering', 'registering']"
+      },
+      {
+        "name": "build: final stage complete",
+        "status": "PASS",
+        "detail": "last=registering@100"
+      },
+      {
+        "name": "build: fresh stage set",
+        "status": "PASS",
+        "detail": "cache hit phases=['indexing', 'registering']"
+      },
+      {
+        "name": "build: session commit",
+        "status": "PASS",
+        "detail": "file_hash=b14eac1860ba... pdf_path='C:\\\\Users\\\\DARKZA~1\\\\AppData\\\\Local\\\\Temp\\\\tmpnbr606hq.pdf'"
+      },
+      {
+        "name": "query[1]: result keys",
+        "status": "PASS",
+        "detail": "keys=['context', 'documents', 'performance', 'response', 'thought']"
+      },
+      {
+        "name": "query[1]: response non-empty",
+        "status": "PASS",
+        "detail": "chars=736"
+      },
+      {
+        "name": "query[1]: documents retrieved",
+        "status": "PASS",
+        "detail": "n=7"
+      },
+      {
+        "name": "query[1]: required_chunks in context",
+        "status": "WARN",
+        "detail": "missing=['VQVAE-GAN']"
+      },
+      {
+        "name": "query[2]: result keys",
+        "status": "PASS",
+        "detail": "keys=['context', 'documents', 'performance', 'response', 'thought']"
+      },
+      {
+        "name": "query[2]: response non-empty",
+        "status": "PASS",
+        "detail": "chars=402"
+      },
+      {
+        "name": "query[2]: documents retrieved",
+        "status": "PASS",
+        "detail": "n=7"
+      },
+      {
+        "name": "query[2]: required_chunks in context",
+        "status": "WARN",
+        "detail": "missing=['13B', 'terabyte']"
+      },
+      {
+        "name": "query[3]: result keys",
+        "status": "PASS",
+        "detail": "keys=['context', 'documents', 'performance', 'response', 'thought']"
+      },
+      {
+        "name": "query[3]: response non-empty",
+        "status": "PASS",
+        "detail": "chars=435"
+      },
+      {
+        "name": "query[3]: documents retrieved",
+        "status": "PASS",
+        "detail": "n=6"
+      },
+      {
+        "name": "query[3]: required_chunks in context",
+        "status": "WARN",
+        "detail": "missing=['contributions include']"
+      },
+      {
+        "name": "stream: content received",
+        "status": "PASS",
+        "detail": "chars=736"
+      },
+      {
+        "name": "stream: citations received",
+        "status": "WARN",
+        "detail": "items=0 final=0"
+      },
+      {
+        "name": "build: duration recorded",
+        "status": "PASS",
+        "detail": "0.34s"
+      }
+    ]
+  }
+}

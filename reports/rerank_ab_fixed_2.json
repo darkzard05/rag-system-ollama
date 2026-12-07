@@ -1,0 +1,32 @@
+{
+  "generated_at": "2026-11-28T23:09:38",
+  "pool_type": "real",
+  "candidates": 18,
+  "repeat": 5,
+  "cold_ms": [
+    10268.47,
+    3819.71,
+    3740.29,
+    3738.95,
+    3754.33
+  ],
+  "warm_ms": [
+    0.69,
+    0.62,
+    0.62,
+    0.64,
+    0.71
+  ],
+  "cold_median_ms": 3754.33,
+  "warm_median_ms": 0.64,
+  "cold_range_ms": [
+    3738.95,
+    10268.47
+  ],
+  "warm_range_ms": [
+    0.62,
+    0.71
+  ],
+  "mismatch_pairs": [],
+  "errors": []
+}

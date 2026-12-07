@@ -1,0 +1,76 @@
+{
+  "tool": "bench_stream_scroll",
+  "stream_chunks": 60,
+  "trials": [
+    {
+      "count": 201,
+      "total_ms": 2.5000000074505806,
+      "bySel": {
+        "[data-testid=\"stChatInput\"]": {
+          "count": 67,
+          "total_ms": 1.6000000163912773
+        },
+        ":scope > [data-testid=\"stVerticalBlock\"]": {
+          "count": 67,
+          "total_ms": 0.30000000447034836
+        },
+        "[data-testid=\"stChatInput\"] textarea": {
+          "count": 67,
+          "total_ms": 0.5999999865889549
+        }
+      }
+    },
+    {
+      "count": 222,
+      "total_ms": 1.8000000193715096,
+      "bySel": {
+        "[data-testid=\"stChatInput\"]": {
+          "count": 74,
+          "total_ms": 1.0000000074505806
+        },
+        ":scope > [data-testid=\"stVerticalBlock\"]": {
+          "count": 74,
+          "total_ms": 0.20000000298023224
+        },
+        "[data-testid=\"stChatInput\"] textarea": {
+          "count": 74,
+          "total_ms": 0.6000000089406967
+        }
+      }
+    },
+    {
+      "count": 219,
+      "total_ms": 1.199999988079071,
+      "bySel": {
+        "[data-testid=\"stChatInput\"]": {
+          "count": 73,
+          "total_ms": 0.6999999955296516
+        },
+        ":scope > [data-testid=\"stVerticalBlock\"]": {
+          "count": 73,
+          "total_ms": 0.3999999910593033
+        },
+        "[data-testid=\"stChatInput\"] textarea": {
+          "count": 73,
+          "total_ms": 0.10000000149011612
+        }
+      }
+    }
+  ],
+  "median_calls": 219,
+  "median_total_ms": 1.8000000193715096,
+  "per_trial": [
+    {
+      "count": 201,
+      "total_ms": 2.5
+    },
+    {
+      "count": 222,
+      "total_ms": 1.8
+    },
+    {
+      "count": 219,
+      "total_ms": 1.2
+    }
+  ]
+}
