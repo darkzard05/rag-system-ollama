@@ -1570,6 +1570,11 @@ async def _bg_rebuild_task(
 
         _started_state = SessionManager.get_build_state(session_id=session_id)
         build_token = _started_state.started_at if _started_state is not None else None
+        # Core identity guard for progress events: only this worker's build
+        # token may advance the stored state (see update_build_state).
+        worker_build_token = (
+            _started_state.build_token if _started_state is not None else None
+        )
 
         def _is_current_build() -> bool:
             """True only while this worker's BuildState is still the session's own."""
@@ -1615,7 +1620,10 @@ async def _bg_rebuild_task(
             )
             return
         SessionManager.update_build_state(
-            event, session_id=session_id, status_text=event.status or None
+            event,
+            session_id=session_id,
+            status_text=event.status or None,
+            build_token=worker_build_token,
         )
         if is_terminal(event.phase) or event.phase == BuildPhase.DONE:
             _BUILD_RERUN_LAST.pop(session_id, None)

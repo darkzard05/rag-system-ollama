@@ -977,10 +977,16 @@ class SessionManager:
         event: BuildEvent,
         session_id: str | None = None,
         status_text: str | None = None,
+        build_token: str | None = None,
     ) -> BuildState | None:
         """빌드 이벤트를 반영한다 (3B: 평탄 이중기록 폐지).
 
         ``status_text`` 인자는 하위 호환용으로만 받고 무시한다.
+
+        ``build_token``을 전달하면 호출자가 소유한 빌드와 현재 저장된 빌드가
+        같은 경우에만 이벤트를 적용한다 (finalize 가드와 동일 계약). 오래된
+        워커의 진행 이벤트가 새 빌드의 단계/진행률을 덮어쓰지 않는다.
+        토큰이 없으면 기존 무검사 동작을 유지한다 (레거시 호출부 호환).
         """
         sid = session_id or cls.get_session_id()
         with cls._session_lock_ctx(sid):
@@ -988,6 +994,8 @@ class SessionManager:
             build = st.get("build_state")
             if not isinstance(build, BuildState):
                 return None
+            if build_token is not None and build.build_token != build_token:
+                return copy.copy(build)
             apply_event(build, event)
             _ = status_text
             # The cancel flag is a user request. Recomputing it from a progress

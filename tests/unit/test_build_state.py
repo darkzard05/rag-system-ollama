@@ -194,6 +194,42 @@ def test_finalize_build_state_ignored_after_reset_for_new_file() -> None:
     SessionManager.reset_all_state(sid)
 
 
+def test_update_build_state_ignores_stale_worker_event() -> None:
+    """A late progress event from a replaced build must not advance the new one.
+
+    ``update_build_state`` is the progress-path twin of the finalize guard:
+    when the caller presents the build_token it owns, an event stamped by an
+    older worker is ignored instead of overwriting the current build's
+    phase/pct. Without a token the legacy unguarded behavior is preserved.
+    """
+    sid = "test-build-state-stale-update"
+    SessionManager.reset_all_state(sid)
+    build_a = SessionManager.init_build_state("A.pdf", "hashA", session_id=sid)
+    build_b = SessionManager.init_build_state("B.pdf", "hashB", session_id=sid)
+    assert build_a.build_token != build_b.build_token
+
+    SessionManager.update_build_state(
+        BuildEvent(BuildPhase.INDEXING, 75, "stale", 0.0),
+        session_id=sid,
+        build_token=build_a.build_token,
+    )
+    stored = SessionManager.get_build_state(session_id=sid)
+    assert stored is not None
+    assert stored.phase == BuildPhase.PREPARING
+    assert stored.pct == 0
+
+    SessionManager.update_build_state(
+        BuildEvent(BuildPhase.INDEXING, 75, "fresh", 0.0),
+        session_id=sid,
+        build_token=build_b.build_token,
+    )
+    stored = SessionManager.get_build_state(session_id=sid)
+    assert stored is not None
+    assert stored.phase == BuildPhase.INDEXING
+    assert stored.pct == 75
+    SessionManager.reset_all_state(sid)
+
+
 def test_build_state_accessors_return_copies_not_live_ssot() -> None:
     """Mutating an init/update/finalize return must not tear the stored state."""
     sid = "test-build-state-alias"
