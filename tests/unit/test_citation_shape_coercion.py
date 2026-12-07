@@ -252,3 +252,38 @@ async def test_generate_pass_keeps_answer_on_schema_failure() -> None:
     assert result["parsed_answer"].final_answer == "kept answer"
     finals = [d for n, d in events if n == "citations"]
     assert finals[-1]["citations"] == []
+
+
+@pytest.mark.asyncio
+async def test_generate_pass_streamed_one_based_ids_match_final_mapping() -> None:
+    """1-based subset ids: streamed citations_add must use the final mapping.
+
+    The final normalizer shifts a multi-id 1..N subset down by one, but the
+    streaming filter judged each item alone ([1] → legacy 0-based second
+    doc), so mid-stream references pointed one document too far.
+    """
+    docs = [_doc("docA"), _doc("docB"), _doc("docC")]
+    payload = (
+        '{"final_answer":"real answer",'
+        '"citations":[{"doc_id":1,"anchor":"a"},{"doc_id":2,"anchor":"b"}],'
+        '"confidence":0.9}'
+    )
+    llm = _make_llm(_split(payload, 7))
+    result, events = await _patched_pass(
+        llm=llm,
+        sys_msg=MagicMock(),
+        human_msg=MagicMock(),
+        prompt_version="v1",
+        config={},
+        writer=object(),
+        attempt=1,
+        docs=docs,
+    )
+
+    streamed = [
+        o["doc_id"] for n, d in events if n == "citations_add" for o in d["items"]
+    ]
+    finals = [d for n, d in events if n == "citations"]
+    final_ids = [c["doc_id"] for c in finals[-1]["citations"]]
+    assert final_ids == ["docA", "docB"]
+    assert streamed == final_ids

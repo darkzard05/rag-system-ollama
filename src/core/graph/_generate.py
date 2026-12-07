@@ -226,7 +226,27 @@ def _deduplicate_docs(docs: list[Document]) -> list[Document]:
     return unique
 
 
-def _normalize_citations(citations: list[Any], docs: list[Document]) -> list[Any]:
+def _decide_one_based(numeric_ids: list[int], doc_count: int) -> bool:
+    """1-based 숫자 id 부분집합 판정 (최종 정규화와 스트리밍이 공유).
+
+    A lone positive id is ambiguous (legacy 0-based callers emit [1] for the
+    second doc), so keep the old full-range rule and only extend it to
+    multi-id partial 1..N runs, which small models emit when they cite a
+    subset of the retrieved documents.
+    """
+    return (
+        bool(numeric_ids)
+        and min(numeric_ids) >= 1
+        and (
+            max(numeric_ids) == doc_count
+            or (len(numeric_ids) >= 2 and max(numeric_ids) < doc_count)
+        )
+    )
+
+
+def _normalize_citations(
+    citations: list[Any], docs: list[Document], *, one_based: bool | None = None
+) -> list[Any]:
     """구조화 citations[]를 docs 멤버십 기준으로 정규화·검증한다.
 
     - int / 숫자 문자열(0-based 인덱스)은 위치가 아닌 stable_id로 매핑해
@@ -262,18 +282,10 @@ def _normalize_citations(citations: list[Any], docs: list[Document]) -> list[Any
             and raw not in valid_ids
         )
     ]
-    # A lone positive id is ambiguous (legacy 0-based callers emit [1] for
-    # the second doc), so keep the old full-range rule and only extend it to
-    # multi-id partial 1..N runs, which small models emit when they cite a
-    # subset of the retrieved documents.
-    one_based = (
-        bool(numeric_ids)
-        and min(numeric_ids) >= 1
-        and (
-            max(numeric_ids) == doc_count
-            or (len(numeric_ids) >= 2 and max(numeric_ids) < doc_count)
-        )
-    )
+    # Streaming passes a forced decision computed from the ids seen so far
+    # in the pass; the final normalization decides from the complete list.
+    if one_based is None:
+        one_based = _decide_one_based(numeric_ids, doc_count)
     normalized: list[Any] = []
     dropped_ids: list[Any] = []
 
@@ -326,8 +338,27 @@ def _normalize_citations(citations: list[Any], docs: list[Document]) -> list[Any
     return normalized
 
 
+def _stream_citation_numeric_id(obj: Any, valid_ids: set[str]) -> int | None:
+    """스트리밍 항목의 숫자 doc_id를 꺼낸다 (``_normalize_citations`` 판정과 동일).
+
+    매핑형(``{"doc:<id>": ...}``) 항목은 doc_id 키가 없어 숫자 판정에
+    기여하지 않는다 — 최종 정규화의 numeric_ids 수집과 같은 기준이다.
+    """
+    raw = obj.get("doc_id") if isinstance(obj, dict) else getattr(obj, "doc_id", None)
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+    if (
+        isinstance(raw, str)
+        and raw.isascii()
+        and raw.isdigit()
+        and raw not in valid_ids
+    ):
+        return int(raw)
+    return None
+
+
 def _filter_stream_cite_items(
-    items: list[Any], docs: list[Document] | None
+    items: list[Any], docs: list[Document] | None, *, one_based: bool | None = None
 ) -> list[Any]:
     """스트리밍 인용 페이로드용 fail-closed 필터 (`_normalize_citations` 재사용).
 
@@ -340,7 +371,7 @@ def _filter_stream_cite_items(
         return []
     if docs is None:
         return list(items)
-    kept = _normalize_citations(list(items), docs)
+    kept = _normalize_citations(list(items), docs, one_based=one_based)
     dropped = len(items) - len(kept)
     if dropped:
         logger.debug(
@@ -988,8 +1019,18 @@ async def _generate_pass(
             pending_chunks = 0
             first_content_flushed = False
 
+            # 1-based 부분집합 판정은 항목 목록 전체를 봐야 결정된다. 항목별로
+            # 필터링하면 [1, 2]가 [2]→docB, [3]→docC로 밀려 최종 인용과
+            # 어긋나므로, 숫자 id가 2개 미만인 동안은 보류하고 패스 누적
+            # 숫자 id로 판정을 공유한다.
+            stream_pending_cites: list[tuple[int, Any]] = []
+            stream_numeric_ids: list[int] = []
+            stream_valid_ids = {_doc_stable_id(d) for d in docs} if docs else set()
+
             async def _flush_stream_cites(
                 new_cites: list[tuple[int, Any]],
+                *,
+                final: bool = False,
             ) -> None:
                 """Per-item filter, then dispatch contiguous runs only.
 
@@ -998,9 +1039,32 @@ async def _generate_pass(
                 번호끼리 묶어 여러 이벤트로 보낸다. 중간·꼬리 플러시가
                 모두 이 경로를 공유한다.
                 """
-                runs: list[list[tuple[int, Any]]] = []
                 for index, obj in new_cites:
-                    kept = _filter_stream_cite_items([obj], docs)
+                    stream_pending_cites.append((index, obj))
+                    numeric_id = _stream_citation_numeric_id(obj, stream_valid_ids)
+                    if numeric_id is not None:
+                        stream_numeric_ids.append(numeric_id)
+                if not stream_pending_cites:
+                    return
+                if (
+                    not final
+                    and len(stream_numeric_ids) < 2
+                    and any(
+                        _stream_citation_numeric_id(obj, stream_valid_ids) is not None
+                        for _, obj in stream_pending_cites
+                    )
+                ):
+                    return  # 1-based 판정이 아직 확정되지 않음 — 다음 flush에서
+                forced_one_based = _decide_one_based(
+                    stream_numeric_ids, len(docs) if docs else 0
+                )
+                batch = stream_pending_cites[:]
+                stream_pending_cites.clear()
+                runs: list[list[tuple[int, Any]]] = []
+                for index, obj in batch:
+                    kept = _filter_stream_cite_items(
+                        [obj], docs, one_based=forced_one_based
+                    )
                     if not kept:
                         continue
                     normalized = kept[0]
@@ -1090,7 +1154,9 @@ async def _generate_pass(
             # feed되지 않은 꼬리 citation이 있을 수 있어 최종 스캔도 수행한다.
             if writer is not None and (pending_content or pending_thought):
                 if pending_content:
-                    await _flush_stream_cites(citation_scanner.feed(full_response))
+                    await _flush_stream_cites(
+                        citation_scanner.feed(full_response), final=True
+                    )
                 await _dispatch_event(
                     "response_chunk",
                     {
@@ -1102,7 +1168,9 @@ async def _generate_pass(
                     config=config,
                 )
             elif writer is not None and full_response:
-                await _flush_stream_cites(citation_scanner.feed(full_response))
+                await _flush_stream_cites(
+                    citation_scanner.feed(full_response), final=True
+                )
 
     generate_ms = (t_stream_end := time.perf_counter()) - pass_start
     generate_ms *= 1000
