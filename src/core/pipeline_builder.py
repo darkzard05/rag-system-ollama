@@ -480,7 +480,10 @@ class PipelineBuilder:
                         on_progress,
                         fresh_build=False,
                         on_event=on_event,
+                        check_cancelled=check_cancelled,
+                        cancel=cancel,
                     )
+                    _check()
                     return f"'{file_name}' 캐시 데이터 로드 완료", True
 
         # 2. 신규 문서 로드 (고비용 추출 진입 전 취소 확인)
@@ -605,8 +608,14 @@ class PipelineBuilder:
             on_progress,
             fresh_build=True,
             on_event=on_event,
+            check_cancelled=check_cancelled,
+            cancel=cancel,
         )
         _t_register_ms = (time.perf_counter() - _t0) * 1000.0
+
+        # A cancel landing during register's post-commit work (cache
+        # invalidation / preload) must not be reported as success either.
+        _check()
 
         # 7. 캐시 저장 (엔진 등록 성공 후에만 저장, 동기 I/O이므로 offload)
         if ENABLE_VECTOR_CACHE:
@@ -639,6 +648,8 @@ class PipelineBuilder:
         on_progress: Callable[[int], Any] | None = None,
         fresh_build: bool = False,
         on_event: Callable[[BuildEvent], Any] | None = None,
+        check_cancelled: Callable[[], bool] | None = None,
+        cancel: asyncio.Event | None = None,
     ) -> None:
         """생성된 리소스를 전역 풀에 등록하고 세션을 초기화합니다.
 
@@ -661,6 +672,17 @@ class PipelineBuilder:
             ),
             build_graph(),
         )
+        # A cancel may land while the gather above compiles the graph.
+        # Honor it before the engine is committed via set_engine below —
+        # after that point the cancelled build would report success.
+        if cancel is not None and cancel.is_set():
+            raise asyncio.CancelledError(
+                "파이프라인 구축이 사용자에 의해 취소되었습니다"
+            )
+        if check_cancelled is not None and check_cancelled():
+            raise asyncio.CancelledError(
+                "파이프라인 구축이 사용자에 의해 취소되었습니다"
+            )
         # 엔진과 file_hash 해시 메타데이터를 일관되게 캐싱합니다.
         # EngineCacheManager.get_engine이 해시 불일치(팬텀 상태)를 검출하게 합니다.
         # 지연 import: 단일 캐시 홈은 cache.vector_cache 이며,
