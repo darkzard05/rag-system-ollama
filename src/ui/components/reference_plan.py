@@ -266,10 +266,12 @@ def _evict_if_needed_locked() -> None:
         _PREWARM_TURN_HASH.pop(next(iter(_PREWARM_TURN_HASH)))
     while len(_PREWARM_TURN_FUTURE) > _MAX_ACTIVE_PLANS:
         _PREWARM_TURN_FUTURE.pop(next(iter(_PREWARM_TURN_FUTURE)))
-    while len(_PREWARM_TURN_SEQ) > _MAX_ACTIVE_PLANS:
-        _PREWARM_TURN_SEQ.pop(next(iter(_PREWARM_TURN_SEQ)))
-    while len(_PREWARM_SESSION_SEQ) > _MAX_ACTIVE_PLANS:
-        _PREWARM_SESSION_SEQ.pop(next(iter(_PREWARM_SESSION_SEQ)))
+    # Submission-sequence registries are deliberately not evicted here:
+    # evicting a session's latest sequence would silently disable the
+    # cross-turn guard for its still-pending callbacks (missing reads as
+    # pass). Turn sequences are dropped when their subscription completes
+    # (see _forget_subscription); session sequences are one int per
+    # session id that ever submitted.
 
 
 def _discard_subscriptions_locked(docs_signature: str) -> None:
@@ -415,6 +417,11 @@ def _attach_prewarm_done_callback(
     def _forget_subscription() -> None:
         with _registry_lock:
             _PREWARM_CALLBACK_ATTACHED.discard(key)
+            if (
+                turn_seq is not None
+                and _PREWARM_TURN_SEQ.get((sid, msg_id)) == turn_seq
+            ):
+                _PREWARM_TURN_SEQ.pop((sid, msg_id), None)
 
     def _on_done(done: Future[list[dict[str, Any]]]) -> None:
         from core.session import SessionManager

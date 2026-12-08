@@ -1035,6 +1035,7 @@ async def _generate_pass(
             # 숫자 id로 판정을 공유한다.
             stream_pending_cites: list[tuple[int, Any]] = []
             stream_numeric_ids: list[int] = []
+            stream_last_index = [-1]
             stream_valid_ids = {_doc_stable_id(d) for d in docs} if docs else set()
 
             async def _flush_stream_cites(
@@ -1050,6 +1051,14 @@ async def _generate_pass(
                 모두 이 경로를 공유한다.
                 """
                 for index, obj in new_cites:
+                    if index <= stream_last_index[0]:
+                        # Scanner re-locked a duplicate citations key and
+                        # restarted indices: the discarded array's pending
+                        # items and numeric ids must not pollute this
+                        # array's 1-based decision.
+                        stream_pending_cites.clear()
+                        stream_numeric_ids.clear()
+                    stream_last_index[0] = index
                     stream_pending_cites.append((index, obj))
                     numeric_id = _stream_citation_numeric_id(obj, stream_valid_ids)
                     if numeric_id is not None:

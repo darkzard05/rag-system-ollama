@@ -771,11 +771,13 @@ def _find_element_mapping_key(obj: str) -> tuple[str, int] | None:
 
     Mirrors the mapping-form branch of ``coerce_citation_mapping`` on raw
     text: a string key at the object's own level whose decoded form carries
-    a ``doc:`` token. Returns ``(token, index just after ``:``)``.
+    a ``doc:`` token. Returns ``(token, index just after ``:``)``; duplicate
+    mapping keys take the last value, matching ``json.loads``.
     """
     depth = 0
     in_string = False
     escaped = False
+    found: tuple[str, int] | None = None
     i = 0
     while i < len(obj):
         ch = obj[i]
@@ -824,12 +826,12 @@ def _find_element_mapping_key(obj: str) -> tuple[str, int] | None:
                             while j < len(obj) and obj[j] in " \t\r\n":
                                 j += 1
                             if j < len(obj) and obj[j] == ":":
-                                return token, j + 1
+                                found = (token, j + 1)
                     i = end + 1
                     continue
             in_string = True
         i += 1
-    return None
+    return found
 
 
 def _recover_citations(blob: str) -> list[dict[str, Any]]:
@@ -897,34 +899,41 @@ def _recover_citations(blob: str) -> list[dict[str, Any]]:
             # coerces (doc_id, its aliases, then the {"doc:<id>": ...}
             # mapping form) per element — a doc_id element elsewhere in the
             # array must not suppress a mapping/alias sibling.
-            key_end = -1
-            for id_key in _CITATION_ID_ALIASES:
-                key_end = _find_element_key(obj, id_key)
-                if key_end >= 0:
-                    break
-            mapping = None if key_end >= 0 else _find_element_mapping_key(obj)
-            if key_end < 0 and mapping is None:
-                continue
+            # Mirror coerce_citation_mapping: empty/null alias values are
+            # skipped so the next alias can supply the id.
             # stable_id 는 fast_hash 결과뿐 아니라 메타데이터의 임의 문자열
             # (UUID의 하이픈, "chunk_12" 등)일 수 있다. 16진수/숫자만 허용하면
             # 절단된 JSON 에서 인용 id가 잘려 멤버십 검증에서 드롭된다.
             # _extract_json_string decodes \" and \uXXXX escapes, so an
             # escaped id ("aa\u0061") recovers as the real id, not a token.
-            doc_id: str | None
-            if mapping is not None:
-                doc_id, key_end = mapping
-            else:
-                doc_id, _ = _extract_json_string(obj, key_end)
-                if doc_id is None:
-                    token_m = re.search(r"[^\s,}\]]+", obj[key_end:])
+            doc_id: str | None = None
+            key_end = -1
+            for id_key in _CITATION_ID_ALIASES:
+                kend = _find_element_key(obj, id_key)
+                if kend < 0:
+                    continue
+                value, _ = _extract_json_string(obj, kend)
+                if value is None:
+                    token_m = re.search(r"[^\s,}\]]+", obj[kend:])
                     if not token_m:
                         continue
-                    doc_id = token_m.group(0).strip('"')
+                    token = token_m.group(0).strip('"')
+                    if token == "null":
+                        continue
                     # The token may carry a [doc:<id>] wrapper like the
                     # valid path's coercion strips.
-                    normalized = normalize_doc_id_token(doc_id)
-                    if isinstance(normalized, str):
-                        doc_id = normalized
+                    normalized = normalize_doc_id_token(token)
+                    value = normalized if isinstance(normalized, str) else token
+                if value == "":
+                    continue
+                doc_id = value
+                key_end = kend
+                break
+            mapping = None if doc_id is not None else _find_element_mapping_key(obj)
+            if doc_id is None and mapping is None:
+                continue
+            if mapping is not None:
+                doc_id, key_end = mapping
             anchor = ""
             if mapping is not None:
                 # Mapping form carries the anchor as the key's value.
@@ -938,8 +947,11 @@ def _recover_citations(blob: str) -> list[dict[str, Any]]:
                 if anchor_end < 0:
                     continue
                 _anchor, _ = _extract_json_string(obj, anchor_end)
-                anchor = _anchor or ""
-                break
+                # Mirror the valid path: an empty anchor alias does not
+                # shadow the next alias.
+                if _anchor and _anchor.strip():
+                    anchor = _anchor
+                    break
             citations.append({"doc_id": doc_id, "anchor": anchor})
             continue
         cursor += 1

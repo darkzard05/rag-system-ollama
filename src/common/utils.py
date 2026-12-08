@@ -223,6 +223,34 @@ def safe_cache_resource(func=None, **kwargs):
 
 # 단어 토큰 정규화용 사전 컴파일 정규식 (hot path에서 매 호출 재컴파일 방지).
 _RE_WORD_CLEAN = re.compile(r"[^\w\d]+")
+_PAGE_INT_RE = re.compile(r"\+?\d+(?:\.0+)?")
+
+
+def _strict_page_int(value: Any) -> int | None:
+    """Strict page-number parse for metadata boundaries (never raises).
+
+    ``int(1.9)`` truncates and ``int(inf)`` raises OverflowError, so only
+    integral forms pass: ints, integral finite floats within a sane bound,
+    and plain integer strings (optional all-zero fraction).
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if 1 <= value <= 10**18 else None
+    if isinstance(value, float):
+        if math.isfinite(value) and value.is_integer() and 1 <= value <= 1e18:
+            return int(value)
+        return None
+    if isinstance(value, str):
+        text = value.strip()
+        if _PAGE_INT_RE.fullmatch(text) is None:
+            return None
+        digits = text.lstrip("+").split(".", 1)[0].lstrip("0") or "0"
+        if len(digits) > 18:
+            return None
+        number = int(digits)
+        return number if number >= 1 else None
+    return None
 
 
 def _build_line_boxes(
@@ -405,7 +433,7 @@ def _build_line_boxes(
             bigram_starts.setdefault(
                 (content_tokens[k], content_tokens[k + 1]), []
             ).append(k)
-        painted: set[int] = set()
+        runs: list[tuple[int, int, int]] = []
         for j in range(len(pdf_tokens) - 1):
             starts = bigram_starts.get((pdf_tokens[j], pdf_tokens[j + 1]))
             if not starts:
@@ -418,6 +446,16 @@ def _build_line_boxes(
                     and pdf_tokens[j + run] == content_tokens[k + run]
                 ):
                     run += 1
+                runs.append((j, k, run))
+        # The same run at several loci is ambiguous boilerplate (running
+        # header + footer): paint none of its occurrences, mirroring the
+        # short-span rule. Unique runs still paint.
+        loci_by_run: dict[tuple[int, int], set[int]] = {}
+        for j, k, run in runs:
+            loci_by_run.setdefault((k, run), set()).add(j)
+        painted: set[int] = set()
+        for j, k, run in runs:
+            if len(loci_by_run[(k, run)]) == 1:
                 painted.update(range(j, j + run))
         filtered_coords = [c for idx, c in enumerate(coords) if idx in painted]
 
@@ -530,10 +568,11 @@ def _rehydrate_page_coords(
     pages_raw = meta.get("pages")
     if not pages_raw:
         return {}
-    try:
-        pages = [int(p) for p in pages_raw]
-    except (TypeError, ValueError):
-        return {}
+    pages = [
+        page_num
+        for raw_page in pages_raw
+        if (page_num := _strict_page_int(raw_page)) is not None
+    ]
     if len(pages) <= 1:
         return {}
     file_hash = meta.get("file_hash")
@@ -728,6 +767,14 @@ def extract_annotations_from_docs(
 
     for _i in ranked_indices:
         doc = documents[_i]
+        if (
+            not isinstance(doc, dict)
+            and not hasattr(doc, "metadata")
+            and not hasattr(doc, "page_content")
+        ):
+            # None/scalar documents degrade to no-highlight for that entry
+            # instead of crashing the whole extraction.
+            continue
         raw_meta = (
             getattr(doc, "metadata", {})
             if hasattr(doc, "metadata")
@@ -766,20 +813,21 @@ def extract_annotations_from_docs(
         if not page_coords:
             page_coords = _rehydrate_page_coords(meta, file_path) or None
         if page_coords:
-            for page_val, coords in sorted(page_coords.items()):
-                if coords:
-                    annotations.extend(
-                        _build_line_boxes(
-                            coords, int(page_val), search_content, require_span=True
-                        )
+            strict_pages = [
+                (page_num, coords)
+                for raw_page, coords in page_coords.items()
+                if coords and (page_num := _strict_page_int(raw_page)) is not None
+            ]
+            for page_val, coords in sorted(strict_pages, key=lambda kv: kv[0]):
+                annotations.extend(
+                    _build_line_boxes(
+                        coords, page_val, search_content, require_span=True
                     )
+                )
             continue
 
         # 기존 단일 페이지 경로 (word_coords 또는 on-demand fitz)
-        try:
-            page_val = int(meta.get("page", 1))
-        except (TypeError, ValueError):
-            page_val = 1
+        page_val = _strict_page_int(meta.get("page", 1)) or 1
         all_coords = meta.get("word_coords", [])
         if all_coords:
             annotations.extend(_build_line_boxes(all_coords, page_val, search_content))

@@ -14,6 +14,7 @@ import contextlib
 import hashlib
 import logging
 import math
+import re
 import sqlite3
 import threading
 import time
@@ -117,6 +118,35 @@ def memo_norm_hash(text: str) -> str:
     ).hexdigest()[:16]
 
 
+_MEMO_PAGE_RE = re.compile(r"\+?\d+(?:\.0+)?")
+
+
+def _memo_page_int(raw_page: Any) -> int | None:
+    """Strict memo page parse: integral forms only, never raises.
+
+    ``int(inf)`` raises OverflowError and ``int(1.9)`` truncates, so both
+    must be rejected before conversion; huge digit strings are dropped by
+    significant-length cap instead of hitting the int-conversion limit.
+    """
+    if isinstance(raw_page, bool):
+        return None
+    if isinstance(raw_page, int):
+        return raw_page
+    if isinstance(raw_page, float):
+        if math.isfinite(raw_page) and raw_page.is_integer() and abs(raw_page) <= 1e18:
+            return int(raw_page)
+        return None
+    if isinstance(raw_page, str):
+        text = raw_page.strip()
+        if _MEMO_PAGE_RE.fullmatch(text) is None:
+            return None
+        digits = text.lstrip("+").split(".", 1)[0].lstrip("0") or "0"
+        if len(digits) > 18:
+            return None
+        return int(digits)
+    return None
+
+
 def _valid_annotation_boxes(
     payload: object, page_num: int
 ) -> list[dict[str, Any]] | None:
@@ -138,15 +168,8 @@ def _valid_annotation_boxes(
             continue
         box_page: int | None = None
         if "page" in item:
-            raw_page = item.get("page")
-            if raw_page is None or isinstance(raw_page, bool):
-                continue
-            try:
-                box_page = int(raw_page)
-            except (TypeError, ValueError) as e:
-                logger.debug(f"메모 어노테이션 페이지 파싱 실패: {e}")
-                continue
-            if box_page != page_num:
+            box_page = _memo_page_int(item.get("page"))
+            if box_page is None or box_page != page_num:
                 continue
         geometry: dict[str, float] = {}
         ok = True
@@ -155,6 +178,10 @@ def _valid_annotation_boxes(
                 continue
             value = item.get(key)
             if isinstance(value, bool) or not isinstance(value, (int, float)):
+                ok = False
+                break
+            if isinstance(value, int) and abs(value) > 10**18:
+                # float(huge int) raises OverflowError; drop the entry.
                 ok = False
                 break
             if not math.isfinite(float(value)):
@@ -869,7 +896,7 @@ class CoordCacheManager:
             return False
         try:
             blob = orjson.dumps(valid)
-        except (TypeError, ValueError) as e:
+        except (TypeError, ValueError, OverflowError) as e:
             logger.debug(f"메모 직렬화 실패 ({file_hash}, p{page_num}): {e}")
             return False
         try:
@@ -957,7 +984,7 @@ class CoordCacheManager:
             return
         try:
             blob = orjson.dumps(valid)
-        except (TypeError, ValueError) as e:
+        except (TypeError, ValueError, OverflowError) as e:
             logger.debug(f"메모 직렬화 실패 ({file_hash}, p{page_num}): {e}")
             return
         try:

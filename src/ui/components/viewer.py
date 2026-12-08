@@ -274,6 +274,10 @@ def _valid_annotations(annotations: object) -> list[dict]:
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 ok = False
                 break
+            if isinstance(value, int) and abs(value) > 10**18:
+                # float(huge int) raises OverflowError; drop the entry.
+                ok = False
+                break
             if not math.isfinite(float(value)):
                 ok = False
                 break
