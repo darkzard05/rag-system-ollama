@@ -142,7 +142,7 @@ def render_message(
             # UX-4: 오류 턴 데드엔드 해소 — 재시도 가능 오류면 직전 질문 재전송
             # 버튼을 렌더한다 (중단 턴의 retry_stopped 패턴과 동일 콜백 재사용).
             if role == "assistant":
-                _render_error_retry(msg_id, error)
+                _render_error_retry(msg_id, error, session_id=kwargs.get("session_id"))
             # 오류 안내 다음에 참조를 배치한다 (정상 턴과 동일한 위계).
             if role == "assistant" and (documents or citations):
                 render_reference_list(msg_id, documents, citations)
@@ -175,7 +175,7 @@ def render_message(
                 st.caption(t("caption_stopped_partial"))
             else:
                 st.caption(t("status_stopped"))
-            _render_error_retry(msg_id, None)
+            _render_error_retry(msg_id, None, session_id=kwargs.get("session_id"))
 
         # 문서별 한 줄 요약 참조 목록 (기존 [1][2] 배지 + 지표 캡션 대체).
         if role == "assistant" and (documents or citations):
@@ -193,7 +193,7 @@ def _render_build_error_message(msg: dict[str, Any]) -> None:
 
 def _render_unified_timeline(current_sid: str) -> None:
     _t_tl = time.perf_counter()
-    messages = SessionManager.get_messages() or []
+    messages = SessionManager.get_messages(session_id=current_sid) or []
     n_msgs = len(messages)
 
     # [FAST-PATH] 콜드 스타트 시 messages가 비어있으면 불필요한 루프 없이 온보딩 즉시 렌더링
@@ -317,6 +317,7 @@ def _render_unified_timeline(current_sid: str) -> None:
             cancelled=msg.get("cancelled", False),
             citations=msg.get("citations"),
             process_steps=msg.get("process_steps"),
+            session_id=current_sid,
         )
 
     logger.info(
@@ -421,10 +422,10 @@ def get_stopped_answer_actions() -> dict[str, Any]:
     return retry_actions(message, t("action_retry_answer"), "answer")
 
 
-def _last_user_query() -> str:
+def _last_user_query(session_id: str | None = None) -> str:
     """타임라인에서 가장 최근 사용자 질문을 반환한다 (없으면 "")."""
     try:
-        messages = SessionManager.get_messages() or []
+        messages = SessionManager.get_messages(session_id=session_id) or []
     except (AttributeError, RuntimeError, KeyError):
         return ""
     for msg in reversed(messages):
@@ -435,10 +436,10 @@ def _last_user_query() -> str:
     return ""
 
 
-def _query_for_error_turn(msg_id: str) -> str:
+def _query_for_error_turn(msg_id: str, session_id: str | None = None) -> str:
     """Return the question stored on the error turn itself, if any."""
     try:
-        messages = SessionManager.get_messages() or []
+        messages = SessionManager.get_messages(session_id=session_id) or []
     except (AttributeError, RuntimeError, KeyError):
         return ""
     for msg in reversed(messages):
@@ -449,14 +450,18 @@ def _query_for_error_turn(msg_id: str) -> str:
     return ""
 
 
-def _render_error_retry(msg_id: str, error: object) -> None:
+def _render_error_retry(
+    msg_id: str, error: object, session_id: str | None = None
+) -> None:
     """UX-4: 오류 턴에 직전 질문 재전송 버튼을 렌더한다 (재시도 불가면 생략)."""
     if isinstance(error, dict) and error.get("retryable") is False:
         return
-    query = _query_for_error_turn(msg_id) or _last_user_query()
+    sid = session_id or SessionManager.get_session_id()
+    query = _query_for_error_turn(msg_id, session_id=sid) or _last_user_query(
+        session_id=sid
+    )
     if not query:
         return
-    sid = SessionManager.get_session_id()
     if SessionManager.get("is_generating_answer", False, sid):
         return
     st.button(
