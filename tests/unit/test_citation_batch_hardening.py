@@ -19,10 +19,30 @@ import pytest
 os.environ.setdefault("IS_CI_TEST", "true")
 
 from api.stream_pipeline import StreamChunk, chunk_to_stream_events
-from ui.components.streaming_core import merge_citations_add
+from ui.components.streaming_core import (
+    _merge_citations_add_payload,
+    merge_citations_add,
+)
 
 _EXISTING = [{"doc_id": "keep", "page": 1, "section": "s", "text_span": "t"}]
 _NEW = [{"doc_id": "new", "page": 1, "section": "s", "text_span": "t"}]
+
+
+def test_non_list_items_batch_preserves_existing() -> None:
+    merged = merge_citations_add(list(_EXISTING), items=5, base_index=0, arr_len=0)  # type: ignore[arg-type]
+
+    assert merged == _EXISTING
+
+
+def test_payload_non_list_items_preserves_existing() -> None:
+    merged, _attempt = _merge_citations_add_payload(
+        list(_EXISTING),
+        {"items": 5, "base_index": 0, "arr_len": 0, "attempt": 1},
+        None,
+        1,
+    )
+
+    assert merged == _EXISTING
 
 
 def test_arr_len_zero_batch_with_items_preserves_existing() -> None:
