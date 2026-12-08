@@ -128,11 +128,18 @@ def inject_custom_css() -> None:
     # read the store directly instead of trusting the module-level LANG.
     set_lang(str(SessionManager.get("ui_lang", "en") or "en"))
     notice_json = json.dumps(t("focus_order_notice"))
+    # Session generation bumps on every conversation reset (New Chat,
+    # document switch, Reset All). The JS compares it against the last
+    # generation it saw and clears a stale userScrolledUp latch, so a
+    # reset stream follows the bottom again instead of inheriting the
+    # previous conversation's scroll hold.
+    reset_generation = SessionManager.get_session_generation()
     js = f"""
         <script>
         try {{
             const css = {css_json};
             const a11yNotice = {notice_json};
+            const resetGeneration = {reset_generation};
             const doc = window.parent.document;
             let el = doc.getElementById('main-app-css');
             if (!el) {{
@@ -156,6 +163,15 @@ def inject_custom_css() -> None:
             }}
             const scrollState = window.parent.__chatScrollState;
 
+            // Conversation reset bumps the embedded generation: clear a
+            // latch inherited from the previous conversation so the next
+            // stream (including non-chat-input triggers like retry/worker)
+            // follows the bottom again.
+            if (scrollState.resetGeneration !== resetGeneration) {{
+                scrollState.resetGeneration = resetGeneration;
+                scrollState.userScrolledUp = false;
+            }}
+
             // 기존 옵저버가 있으면 해제 후 재생성 (Rerun 간 메모리 누수 방지)
             if (scrollState.observer) {{
                 scrollState.observer.disconnect();
@@ -170,11 +186,37 @@ def inject_custom_css() -> None:
             // column and lives inside the scroller itself.
             const getChatContainer = () => {{
                 // The scroller block survives token deltas within a run. Cache
-                // it and re-resolve only after Streamlit replaces the node.
-                if (scrollState.container && scrollState.container.isConnected) {{
-                    return scrollState.container;
+                // it, but validate the cache against the chat-input anchor
+                // before reuse: on first load the input may not be mounted
+                // yet, and the `:last-child` fallback below can capture the
+                // PDF column. A connected-but-wrong cache must not pin the
+                // latch/observer to that column forever.
+                const cached = scrollState.container;
+                if (cached && cached.isConnected) {{
+                    const anchor = scrollState.chatInputArea && scrollState.chatInputArea.isConnected
+                        ? scrollState.chatInputArea
+                        : null;
+                    if (anchor && cached.contains(anchor)) {{
+                        return cached;
+                    }}
+                    if (!anchor) {{
+                        const input = doc.querySelector('[data-testid="stChatInput"]');
+                        if (!input) {{
+                            return cached;
+                        }}
+                        if (cached.contains(input)) {{
+                            scrollState.chatInputArea = input;
+                            return cached;
+                        }}
+                        scrollState.chatInputArea = input;
+                    }}
+                    cached.removeEventListener('wheel', cached.__wheelHandler);
+                    cached.removeEventListener('scroll', cached.__scrollSyncHandler);
+                    scrollState.container = null;
                 }}
-                const input = doc.querySelector('[data-testid="stChatInput"]');
+                const input = scrollState.chatInputArea && scrollState.chatInputArea.isConnected
+                    ? scrollState.chatInputArea
+                    : doc.querySelector('[data-testid="stChatInput"]');
                 if (input) {{
                     const col = input.closest('[data-testid="stColumn"]');
                     const vb = col && col.querySelector(':scope > [data-testid="stVerticalBlock"]');
