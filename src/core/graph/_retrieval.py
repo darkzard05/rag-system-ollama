@@ -292,7 +292,7 @@ def _filter_min_section_len(docs: list[Document]) -> list[Document]:
     if kept:
         return kept
     # 모든 문서가 저정보 파편인 경우: 최고 점수 1건으로 컨텍스트 공백 방지.
-    best = max(docs, key=lambda d: float(d.metadata.get("rerank_score", 0.0)))
+    best = max(docs, key=lambda d: _safe_score(d.metadata.get("rerank_score")))
     logger.warning(
         "[RAG] [RETRIEVE] 전 문서가 저정보 파편 — 최고 점수 1건만 유지 (%d건 중, 대표 %d자)",
         len(docs),

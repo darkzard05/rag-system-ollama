@@ -695,7 +695,7 @@ def _apply_ctx_guard(
     if est > token_budget:
         ranked = sorted(
             docs,
-            key=lambda d: float(d.metadata.get("rerank_score", 0.0)),
+            key=lambda d: _safe_score(d.metadata.get("rerank_score")),
             reverse=True,
         )
         over_tokens = est - token_budget
@@ -755,7 +755,7 @@ def _apply_ctx_guard(
         # 블록을 재사용하므로 재렌더·재해시는 없다.
         ranked = sorted(
             docs,
-            key=lambda d: float(d.metadata.get("rerank_score", 0.0)),
+            key=lambda d: _safe_score(d.metadata.get("rerank_score")),
             reverse=True,
         )
         max_removable = max(0, len(ranked) - min_docs_keep)
