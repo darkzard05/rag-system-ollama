@@ -904,12 +904,13 @@ def _coerce_chunk_content(raw: Any) -> str:
     return str(raw)
 
 
-def _strip_json_fence(raw: str) -> str:
+def _strip_json_fence(raw: Any) -> str:
     """LLM 응답에서 ```json / ``` 코드 펜스를 제거합니다. (R: Group 8)
 
     구조화(1.2)와 verify 노드에서 동일 스트리핑을 중복하던 것을 단일 헬퍼로 통합.
+    리스트형 content도 _coerce_chunk_content로 여기서 정규화해 모든 호출부를 보호한다.
     """
-    s = raw.strip()
+    s = _coerce_chunk_content(raw).strip()
     if s.startswith("```json"):
         s = s[7:]
     if s.startswith("```"):
