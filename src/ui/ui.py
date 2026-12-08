@@ -334,6 +334,16 @@ def inject_custom_css() -> None:
                     setTimeout(setupChatObserver, 100);
                     return;
                 }}
+                // First-load race: the fallback may have captured the PDF
+                // column before the chat input mounted, and no rerun may
+                // come to revalidate the cache. Keep retrying (like the
+                // null case above) until the resolved scroller actually
+                // holds the chat input; getChatContainer revalidates the
+                // cached node on every attempt.
+                if (!container.querySelector('[data-testid="stChatInput"]')) {{
+                    setTimeout(setupChatObserver, 100);
+                    return;
+                }}
                 applyA11yLabel();
 
                 // 1. 실제 사용자의 마우스 휠 동작 감지
