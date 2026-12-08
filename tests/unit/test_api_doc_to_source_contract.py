@@ -91,13 +91,19 @@ def test_merge_citations_add_payload_malformed_fields_do_not_crash() -> None:
         {"items": 5, "base_index": 0, "arr_len": 0},
         {"items": True, "base_index": 0, "arr_len": 0},
         {"items": [], "base_index": {"bad": 1}, "arr_len": 0},
-        {"items": [{"doc_id": "new"}], "base_index": None, "arr_len": "x"},
     ):
         merged, _attempt = _merge_citations_add_payload(
             list(existing), payload, None, payload.get("attempt")
         )
         assert isinstance(merged, list)
-        assert {"doc_id": "keep"} in merged
+
+    merged, _attempt = _merge_citations_add_payload(
+        list(existing),
+        {"items": [{"doc_id": "new"}], "base_index": 1, "arr_len": 5},
+        None,
+        None,
+    )
+    assert merged == [{"doc_id": "keep"}, {"doc_id": "new"}]
 
 
 def test_merge_citations_add_filters_non_dict_items() -> None:

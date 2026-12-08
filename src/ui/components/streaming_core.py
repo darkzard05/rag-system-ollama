@@ -659,14 +659,25 @@ def merge_citations_add(
     병합한다 — 생산자(`_generate_pass`) 검증의 두 번째 방어망. `None`이면
     레거시 passthrough(기존 호출·테스트 호환).
     """
+    # Malformed producer fields degrade to a safe no-op batch instead of
+    # crashing the stream or corrupting existing citations.
+    if not isinstance(items, (list, tuple)):
+        items = []
     items = [it for it in items if isinstance(it, dict)]
+    if isinstance(base_index, bool) or not isinstance(base_index, int):
+        try:
+            base_index = int(base_index)
+        except (TypeError, ValueError, OverflowError):
+            base_index = 0
+    if base_index < 0:
+        # A negative base has no valid meaning; clamping would overwrite
+        # existing citations, so drop the batch and keep the list intact.
+        items = []
     if valid_ids is not None:
         items = [it for it in items if str(it.get("doc_id")) in valid_ids]
     merged = list(incr)
     for i, item in enumerate(items):
-        # Clamp negative indexes: merged[-1] would silently overwrite the
-        # last citation (or raise on an empty list).
-        idx = max(0, base_index + i)
+        idx = base_index + i
         if idx < len(merged):
             merged[idx] = item
         else:
@@ -704,9 +715,9 @@ def _merge_citations_add_payload(
     merged = merge_citations_add(
         incr_citations,
         items=payload.get("items") or [],
-        base_index=int(payload.get("base_index", 0) or 0),
+        base_index=payload.get("base_index", 0) or 0,
         arr_len=int(arr_len_raw)
-        if isinstance(arr_len_raw, int)
+        if isinstance(arr_len_raw, int) and not isinstance(arr_len_raw, bool)
         else len(incr_citations),
         valid_ids=valid_ids,
     )
