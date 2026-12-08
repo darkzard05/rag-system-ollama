@@ -273,8 +273,8 @@ class CoordCacheManager:
             logger.info("좌표 캐시 eviction 루프 시작됨")
 
     async def _ensure_worker_started(self) -> None:
-        """백그라운드 워커가 시작되지 않았다면 시작합니다."""
-        if self._worker_task is None:
+        """백그라운드 워커가 시작되지 않았다면 시작합니다 (종료된 워커도 재시작)."""
+        if self._worker_task is None or self._worker_task.done():
             self._worker_task = asyncio.create_task(self._write_behind_worker())
             logger.info("좌표 캐시 백그라운드 워커 시작됨")
 
@@ -325,6 +325,17 @@ class CoordCacheManager:
                     file_hash, page_num, coords, generation=generation
                 )
                 return
+            except TypeError as e:
+                # Unserializable payload (orjson) is deterministic for this
+                # item: drop it without retrying and without killing the
+                # worker that would otherwise stop all later saves.
+                logger.error(
+                    "직렬화 불가 좌표 항목 폐기 (%s, p%s): %s",
+                    file_hash,
+                    page_num,
+                    e,
+                )
+                return
             except (aiosqlite.Error, OSError, RuntimeError) as e:
                 self._conn_healthy = False
                 if attempt == _WRITE_MAX_ATTEMPTS - 1:
@@ -346,6 +357,17 @@ class CoordCacheManager:
                 try:
                     await self._insert_coords_with_retry(
                         file_hash, page_num, coords, generation=generation
+                    )
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    # One bad item must never kill the worker: later saves
+                    # would queue forever behind a dead task.
+                    logger.error(
+                        "좌표 쓰기 항목 처리 실패 (%s, p%s) — 항목만 폐기",
+                        file_hash,
+                        page_num,
+                        exc_info=True,
                     )
                 finally:
                     self._queue.task_done()
@@ -946,16 +968,20 @@ class CoordCacheManager:
         self._eviction_task = None
 
         # 워커 종료 후에도 큐에 잔여분이 있으면(타임아웃/크래시) 직접 기록한다.
-        leftovers: list[tuple[Any, Any, Any]] = []
+        leftovers: list[tuple[Any, ...]] = []
         while not self._queue.empty():
             try:
                 leftovers.append(self._queue.get_nowait())
             except asyncio.QueueEmpty:
                 break
-        for file_hash, page_num, coords in leftovers:
+        for item in leftovers:
+            file_hash, page_num, coords = item[0], item[1], item[2]
+            generation = item[3] if len(item) > 3 else None
             try:
-                await self._insert_coords_impl(file_hash, page_num, coords)
-            except (aiosqlite.Error, OSError, RuntimeError) as e:
+                await self._insert_coords_impl(
+                    file_hash, page_num, coords, generation=generation
+                )
+            except (aiosqlite.Error, OSError, RuntimeError, TypeError) as e:
                 logger.error(
                     f"종료 시 잔여 좌표 기록 실패 ({file_hash}, p{page_num}): {e}"
                 )
