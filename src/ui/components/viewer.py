@@ -44,8 +44,16 @@ def _render_coord_cache_warnings() -> None:
     messages = SessionManager.get_messages() or []
     documents: list = []
     for msg in reversed(messages):
-        if isinstance(msg, dict) and msg.get("documents"):
-            documents = msg["documents"]
+        # Latest completed assistant turn is the source of truth; a
+        # streaming placeholder (documents=[]) must not mask the last
+        # completed turn's failure, and an older turn's failure must not
+        # outlive a newer completed turn that needed no coords.
+        if (
+            isinstance(msg, dict)
+            and msg.get("role") == "assistant"
+            and msg.get("msg_type") == "general"
+        ):
+            documents = msg.get("documents") or []
             break
     if not documents:
         return
