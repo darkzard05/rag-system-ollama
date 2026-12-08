@@ -230,8 +230,9 @@ class BaseResourcePool(Generic[T]):
                 new_res = self._pending_replacements.pop(key)
                 new_size = self._get_resource_size(new_res)
                 if key in self._pool:
-                    self._current_bytes -= self._get_resource_size(self._pool[key])
-                    self._pool.move_to_end(key)
+                    # Pop (not just discount) the old entry: leaving it in
+                    # _pool lets the eviction loop subtract its bytes again.
+                    self._current_bytes -= self._get_resource_size(self._pool.pop(key))
                 while self._current_bytes + new_size > self.byte_limit:
                     if not self._evict_one_locked():
                         break
@@ -346,9 +347,11 @@ class BaseResourcePool(Generic[T]):
                 logger.warning(f"[{self.name}Pool] put 교체 보류 (사용 중 pin): {key}")
                 return False
             if replacing:
-                old_res = self._pool[key]
+                # Pop (not just discount) the old entry: leaving it in
+                # _pool lets the eviction loop below subtract its bytes
+                # a second time and corrupts _current_bytes.
+                old_res = self._pool.pop(key)
                 self._current_bytes -= self._get_resource_size(old_res)
-                self._pool.move_to_end(key)
 
             # 교체는 기존 슬롯을 재사용하므로 항목 수 제한을 적용하지 않습니다.
             # 바이트 제한은 교체 후 크기가 커진 경우에도 여전히 적용합니다.
