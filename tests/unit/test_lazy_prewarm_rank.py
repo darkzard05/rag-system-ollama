@@ -124,6 +124,72 @@ def test_only_cited_pages_in_rank_order(tmp_path) -> None:
     assert sorted({a["page"] for a in annots}) == [1, 3]
 
 
+def _word_at(y: float, text: str) -> tuple[float, float, float, float, str]:
+    return (0.0, y, 20.0, y + 10.0, text)
+
+
+def test_doc_id_citation_does_not_paint_same_page_sibling() -> None:
+    """A doc_id citation ranks only that doc, not every doc on its page."""
+    docs = [
+        {
+            "page_content": "alpha one two three four five",
+            "metadata": {
+                "doc_id": "doc-a",
+                "page": 1,
+                "word_coords": [
+                    _word_at(100.0, w) for w in "alpha one two three four five".split()
+                ],
+            },
+        },
+        {
+            "page_content": "beta six seven eight nine ten",
+            "metadata": {
+                "doc_id": "doc-b",
+                "page": 1,
+                "word_coords": [
+                    _word_at(200.0, w) for w in "beta six seven eight nine ten".split()
+                ],
+            },
+        },
+    ]
+    citations = [{"doc_id": "doc-a", "page": 1}]
+
+    annots = extract_annotations_from_docs(docs, citations)
+
+    assert annots
+    assert all(a["y"] < 150 for a in annots)
+
+
+def test_page_only_citation_still_ranks_docs_on_that_page() -> None:
+    """Page-only citations (no doc_id anywhere) keep the page ranking."""
+    docs = [
+        {
+            "page_content": "alpha one two three four five",
+            "metadata": {
+                "doc_id": "doc-a",
+                "page": 1,
+                "word_coords": [
+                    _word_at(100.0, w) for w in "alpha one two three four five".split()
+                ],
+            },
+        },
+        {
+            "page_content": "beta six seven eight nine ten",
+            "metadata": {
+                "doc_id": "doc-b",
+                "page": 1,
+                "word_coords": [
+                    _word_at(200.0, w) for w in "beta six seven eight nine ten".split()
+                ],
+            },
+        },
+    ]
+
+    annots = extract_annotations_from_docs(docs, [{"page": 1}])
+
+    assert {round(a["y"]) for a in annots} == {100, 200}
+
+
 def test_distinct_files_open_once_each(tmp_path) -> None:
     """Given docs from 2 PDFs / When extracted / Then 1 open per file."""
     pdf_a = tmp_path / "a.pdf"
