@@ -387,6 +387,9 @@ class AuthenticationManager:
                 f"auth state file is corrupt or unreadable: {self._state_file} ({reason})"
             )
 
+        def is_number(value: Any) -> bool:
+            return isinstance(value, (int, float)) and not isinstance(value, bool)
+
         if not isinstance(data, dict):
             raise corrupt("top level is not an object")
         for required in ("users", "sessions", "api_keys", "deny_list"):
@@ -403,6 +406,8 @@ class AuthenticationManager:
                 entry.get("salt"), str
             ):
                 raise corrupt(f"user {user_id!r} entry is malformed")
+            if "is_active" in entry and not isinstance(entry["is_active"], bool):
+                raise corrupt(f"user {user_id!r} is_active is not a boolean")
         self._users = users
 
         sessions = data["sessions"]
@@ -410,6 +415,12 @@ class AuthenticationManager:
             raise corrupt("sessions is not an object")
         restored_sessions: dict[str, Session] = {}
         for sid, s in sessions.items():
+            if (
+                isinstance(s, dict)
+                and "expires_at" in s
+                and not is_number(s["expires_at"])
+            ):
+                raise corrupt(f"session {sid!r} expires_at is not a number")
             session: Session | None = None
             with suppress(TypeError):
                 session = Session(**s)
@@ -424,6 +435,8 @@ class AuthenticationManager:
         for key, t in api_keys.items():
             if not isinstance(t, dict):
                 raise corrupt("api_keys entry is not an object")
+            if t.get("expires_at") is not None and not is_number(t.get("expires_at")):
+                raise corrupt("api_keys entry expires_at is not a number")
             try:
                 restored_keys[key] = _token_from_dict(t)
             except (KeyError, TypeError, ValueError) as e:
@@ -503,6 +516,7 @@ class AuthenticationManager:
 
             # 잠금 확인
             if self._is_user_locked(user_id, ip_address):
+                _dummy_password_verify(password)
                 return None
 
             # 비밀번호 검증
@@ -734,8 +748,7 @@ class AuthenticationManager:
             if token_string:
                 self._deny_list.add(token_string)
 
-            self._save_state()
-            return True
+            return self._save_state()
 
     def upsert_admin_credentials(
         self, user_id: str, username: str, password: str
