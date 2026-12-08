@@ -121,6 +121,25 @@ def test_malformed_dict_token_self_cleans(
     assert SessionManager.get("pdf_target_page", session_id=SID) is None
 
 
+def test_malformed_token_shapes_self_clean(
+    pdf_state: dict[str, object],
+) -> None:
+    """깨진 page/ts/레거시 토큰은 예외 없이 폐기되고 폴스루한다."""
+    for token in (
+        {"page": "abc", "source": "manual", "ts": 1.0},
+        {"page": 3, "source": "manual", "ts": "abc"},
+        {"page": 3.5, "source": "manual", "ts": 1.0},
+        "abc",
+    ):
+        _set_token(token)
+        SessionManager.set("current_page", 2, SID)
+
+        state = viewer_module._resolve_pdf_state()
+        assert state is not None
+        assert state["current_page"] == 2
+        assert SessionManager.get("pdf_target_page", session_id=SID) is None
+
+
 def test_token_cleaned_when_no_pdf_loaded(
     pdf_state: dict[str, object],
 ) -> None:
