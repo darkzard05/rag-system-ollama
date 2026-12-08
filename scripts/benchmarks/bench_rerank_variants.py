@@ -1,13 +1,15 @@
 """Compare FlashRank rerank variants on real retrieved candidate pools.
 
 For each golden/fixed question the script builds the pipeline once (vector
-cache hit expected), retrieves the hybrid candidate pool exactly like
-``retrieve_and_rerank`` (BM25 + FAISS k=18, weighted RRF), then scores the
+cache hit expected) and retrieves the candidate pool with the production
+fidelity of ``retrieve_and_rerank``: dynamic query weights (preprocess
+signal classes), BM25 + FAISS k=18, reference-chunk drop, weighted RRF,
+and the dynamic top-k selector (12 or 18 candidates). It then scores the
 same pool with several Ranker variants (max_length / ONNX threads),
 alternating rounds. Reports per-variant median latency, top-10 overlap vs
-the production variant (ml384, 8 threads), and golden ``required_chunks``
-presence in the variant top-10 (case-insensitive substring, same proxy as
-``verify_full_pipeline``).
+the production variant (derived from live config, not hardcoded), and
+golden ``required_chunks`` presence in the variant top-10 (case-insensitive
+substring, same proxy as ``verify_full_pipeline``).
 
 Usage:
     python scripts/benchmarks/bench_rerank_variants.py --rounds 3
@@ -36,15 +38,41 @@ from src.core.rag_core import RAGSystem  # noqa: E402
 from src.core.session import SessionManager  # noqa: E402
 
 PDF_PATH = ROOT / "tests" / "data" / "2201.07520v1.pdf"
-BASELINE = "ml384_t8_n18"
 
-VARIANTS: list[tuple[str, int, int, int]] = [
-    ("ml384_t8_n18", 384, 8, 18),
-    ("ml384_t8_n12", 384, 8, 12),
-    ("ml384_t8_n10", 384, 8, 10),
-    ("ml256_t8_n12", 256, 8, 12),
-    ("ml384_t12_n18", 384, 12, 18),
-]
+
+def _production_variant() -> tuple[int, int]:
+    """(max_length, threads) production currently runs, from live config."""
+    from src.common.config import (
+        RERANKER_MAX_LENGTH,
+        RERANKER_ONNX_INTRA_OP_THREADS,
+    )
+
+    return RERANKER_MAX_LENGTH, RERANKER_ONNX_INTRA_OP_THREADS
+
+
+def _variant_specs() -> list[tuple[str, int, int]]:
+    """(name, max_length, threads); baseline mirrors live production config."""
+    prod_ml, prod_threads = _production_variant()
+    specs: list[tuple[str, int, int]] = [
+        (f"prod_ml{prod_ml}_t{prod_threads}", prod_ml, prod_threads),
+        ("ml384_t8", 384, 8),
+        ("ml256_t8", 256, 8),
+        ("ml192_t8", 192, 8),
+        ("ml384_t12", 384, 12),
+    ]
+    # Dedupe while preserving order (production may equal a sweep point).
+    seen: set[tuple[int, int]] = set()
+    out: list[tuple[str, int, int]] = []
+    for name, ml, th in specs:
+        if (ml, th) in seen:
+            continue
+        seen.add((ml, th))
+        out.append((name, ml, th))
+    return out
+
+
+BASELINE = _variant_specs()[0][0]
+VARIANTS: list[tuple[str, int, int]] = _variant_specs()
 
 
 def _questions() -> list[tuple[str, list[str]]]:
@@ -71,22 +99,54 @@ def _questions() -> list[tuple[str, list[str]]]:
 
 
 def _build_rankers() -> dict[str, Any]:
+    """Build one Ranker per variant, restoring production globals after.
+
+    ``_build_flashranker`` reads module globals; mutating them without
+    restoring poisons later pool builds in the same process (round-3
+    finding). Save/restore around the whole sweep instead.
+    """
     from core import resource_manager
 
+    saved_length = resource_manager.RERANKER_MAX_LENGTH
+    saved_threads = resource_manager.RERANKER_ONNX_INTRA_OP_THREADS
     rankers: dict[str, Any] = {}
-    for name, max_length, threads, _limit in VARIANTS:
-        resource_manager.RERANKER_MAX_LENGTH = max_length
-        resource_manager.RERANKER_ONNX_INTRA_OP_THREADS = threads
-        rankers[name] = resource_manager._build_flashranker(
-            resource_manager.RERANKER_MODEL_NAME
-        )
+    try:
+        for name, max_length, threads in VARIANTS:
+            resource_manager.RERANKER_MAX_LENGTH = max_length
+            resource_manager.RERANKER_ONNX_INTRA_OP_THREADS = threads
+            rankers[name] = resource_manager._build_flashranker(
+                resource_manager.RERANKER_MODEL_NAME
+            )
+    finally:
+        resource_manager.RERANKER_MAX_LENGTH = saved_length
+        resource_manager.RERANKER_ONNX_INTRA_OP_THREADS = saved_threads
     return rankers
 
 
+def _production_weights(query: str) -> dict[str, float]:
+    """Mirror ``preprocess`` dynamic weighting (round-3 fidelity pin)."""
+    from common.config import DYNAMIC_WEIGHTING_CONFIG, ENSEMBLE_WEIGHTS
+    from common.query_signals import is_keyword_heavy_query, is_semantic_heavy_query
+
+    weights = {"bm25": ENSEMBLE_WEIGHTS[0], "faiss": ENSEMBLE_WEIGHTS[1]}
+    if DYNAMIC_WEIGHTING_CONFIG.get("enabled", True):
+        kw = is_keyword_heavy_query(query)
+        sem = is_semantic_heavy_query(query)
+        if kw and not sem:
+            kw_w = DYNAMIC_WEIGHTING_CONFIG.get("keyword_weight", 0.8)
+            weights = {"bm25": kw_w, "faiss": round(1.0 - kw_w, 1)}
+        elif sem and not kw:
+            sm_w = DYNAMIC_WEIGHTING_CONFIG.get("semantic_weight", 0.8)
+            weights = {"bm25": round(1.0 - sm_w, 1), "faiss": sm_w}
+    return weights
+
+
 async def _candidate_pool(bm25: Any, faiss: Any, query: str) -> list[Any]:
+    """Production-faithful candidate pool for ``retrieve_and_rerank``."""
     from api.schemas import AggregatedSearchResult
-    from common.config import ENSEMBLE_WEIGHTS
+    from common.config import DYNAMIC_TOP_K_CONFIG
     from common.utils import doc_stable_id
+    from core.graph._retrieval import _drop_reference_results
     from core.retriever_factory import search_bm25_with_scores, search_faiss_with_scores
     from core.search_aggregator import AggregationStrategy, SearchResultAggregator
 
@@ -95,9 +155,11 @@ async def _candidate_pool(bm25: Any, faiss: Any, query: str) -> list[Any]:
         search_bm25_with_scores(bm25, query, k),
         search_faiss_with_scores(faiss, query, k),
     )
+    by_source = {"bm25": results[0], "faiss": results[1]}
+    by_source, _dropped = _drop_reference_results(by_source)
     source_results: dict[str, list[AggregatedSearchResult]] = {}
     doc_map: dict[str, Any] = {}
-    for source, res in zip(("bm25", "faiss"), results, strict=True):
+    for source, res in by_source.items():
         nodes = []
         for doc in res:
             doc_id = doc_stable_id(doc)
@@ -117,9 +179,19 @@ async def _candidate_pool(bm25: Any, faiss: Any, query: str) -> list[Any]:
         source_results,
         strategy=AggregationStrategy.WEIGHTED_RRF,
         top_k=k,
-        weights={"bm25": ENSEMBLE_WEIGHTS[0], "faiss": ENSEMBLE_WEIGHTS[1]},
+        weights=_production_weights(query),
     )
-    return [doc_map[r.doc_id] for r in aggregated[:k] if r.doc_id in doc_map]
+    gap_threshold = float(DYNAMIC_TOP_K_CONFIG.get("gap_threshold", 0.0015))
+    min_candidates = int(DYNAMIC_TOP_K_CONFIG.get("min_candidates", 12))
+    max_candidates = int(DYNAMIC_TOP_K_CONFIG.get("max_candidates", 18))
+    if len(aggregated) >= 10:
+        score_gap = aggregated[0].aggregated_score - aggregated[9].aggregated_score
+        dynamic_top_k = min_candidates if score_gap > gap_threshold else max_candidates
+    else:
+        dynamic_top_k = min_candidates
+    return [
+        doc_map[r.doc_id] for r in aggregated[:dynamic_top_k] if r.doc_id in doc_map
+    ]
 
 
 def _score(ranker: Any, query: str, texts: list[str]) -> list[int]:
@@ -153,8 +225,7 @@ async def main_async(rounds: int) -> dict[str, Any]:
 
     rankers = _build_rankers()
     questions = _questions()
-    times: dict[str, list[float]] = {name: [] for name, _, _, _ in VARIANTS}
-    limits: dict[str, int] = {name: limit for name, _, _, limit in VARIANTS}
+    times: dict[str, list[float]] = {name: [] for name, _, _ in VARIANTS}
     detail: list[dict[str, Any]] = []
 
     for query, required in questions:
@@ -164,7 +235,7 @@ async def main_async(rounds: int) -> dict[str, Any]:
         for _ in range(rounds):
             for name, ranker in rankers.items():
                 t0 = time.perf_counter()
-                orders[name] = _score(ranker, query, texts[: limits[name]])
+                orders[name] = _score(ranker, query, texts)
                 times[name].append((time.perf_counter() - t0) * 1000.0)
         baseline_top10 = set(orders[BASELINE][:10])
         row: dict[str, Any] = {
