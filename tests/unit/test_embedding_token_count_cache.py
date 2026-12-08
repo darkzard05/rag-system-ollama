@@ -119,15 +119,30 @@ def test_stale_capture_cannot_roll_back_completed_swap(monkeypatch):
 
 
 def test_fallback_counts_not_cached_under_raising_tokenizer(monkeypatch):
-    class RaisingTokenizer:
-        def __call__(self, texts, add_special_tokens=False):
-            raise RuntimeError("boom")
+    """Same-object recovery must expose a wrongly cached fallback.
 
-    _install(monkeypatch, RaisingTokenizer())
+    The first version of this test swapped in a *different* tokenizer
+    object for the second call, so the identity-clear alone made it pass
+    even if fallbacks were cached. The contract is about the same
+    tokenizer recovering: a flaky tokenizer that raises once and then
+    works must yield real counts on the second call.
+    """
+
+    class FlakyTokenizer:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def __call__(self, texts, add_special_tokens=False):
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("transient boom")
+            return {"input_ids": [[0] * len(t) for t in texts]}
+
+    flaky = FlakyTokenizer()
+    _install(monkeypatch, flaky)
     counts = chunking._embedding_token_counts(["hello world"])
     # rough fallback path still yields a positive count.
     assert counts[0] > 0
 
-    fake = _CountingTokenizer(per_char=1)
-    _install(monkeypatch, fake)
     assert chunking._embedding_token_counts(["hello world"]) == [11]
+    assert flaky.calls == 2
