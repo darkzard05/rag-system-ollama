@@ -19,6 +19,7 @@ from httpx import ASGITransport, AsyncClient
 import api._deps as deps
 import api.routes_docs as routes_docs
 from api._deps import verify_token
+from common.exceptions import VectorStoreError
 from core.document_processor import compute_file_hash
 from core.session import SessionManager
 
@@ -126,3 +127,65 @@ async def test_build_rejected_upload_leaves_nothing_behind(_upload_env, monkeypa
             data={"session_id": SID},
         )
         assert resp_bob.status_code == 200, resp_bob.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "exc_type", [VectorStoreError("index down"), RuntimeError("build blew up")]
+)
+async def test_any_build_failure_cleans_up_and_returns_json(
+    _upload_env, monkeypatch, exc_type
+):
+    _holder, tmp_path, srv = _upload_env
+    good = _good_pdf()
+    good_hash = compute_file_hash("", data=good)
+
+    fake_rag = MagicMock()
+    fake_rag.return_value.build_pipeline = AsyncMock(side_effect=exc_type)
+    for name in ("api.api_server", "src.api.api_server"):
+        mod = sys.modules.get(name)
+        if mod is not None:
+            monkeypatch.setattr(mod, "RAGSystem", fake_rag)
+
+    transport = ASGITransport(srv.app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.post(
+            "/api/v1/upload",
+            files={"file": ("good.pdf", io.BytesIO(good), "application/pdf")},
+            data={"session_id": SID},
+        )
+
+        assert resp.status_code == 500
+        assert resp.json() == {"detail": "문서 업로드 처리 중 오류가 발생했습니다."}
+        assert not (tmp_path / f"{good_hash}.pdf").exists()
+        with deps._owners_lock:
+            assert good_hash not in deps._file_owners
+            assert SID not in deps._session_owners
+        assert SessionManager.session_exists(SID) is False
+
+
+@pytest.mark.asyncio
+async def test_rejected_upload_preserves_preexisting_shared_file(_upload_env):
+    holder, tmp_path, srv = _upload_env
+    blank = _blank_pdf()
+    blank_hash = compute_file_hash("", data=blank)
+    persisted = tmp_path / f"{blank_hash}.pdf"
+    persisted.write_bytes(blank)
+    deps._bind_file_owner(blank_hash, "bob")
+
+    transport = ASGITransport(srv.app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.post(
+            "/api/v1/upload",
+            files={"file": ("blank.pdf", io.BytesIO(blank), "application/pdf")},
+            data={"session_id": SID},
+        )
+        assert resp.status_code == 400
+
+        assert persisted.exists()
+        with deps._owners_lock:
+            entry = deps._file_owners.get(blank_hash)
+            assert entry is not None
+            assert "bob" in entry[2]
+            assert "alice" not in entry[2]
+            assert SID not in deps._session_owners
