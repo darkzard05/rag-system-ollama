@@ -40,6 +40,32 @@ def test_initial_yank_fires_once_then_respects_latch() -> None:
     assert "scrollToBottom(false)" in src
 
 
+def test_cached_container_validated_against_chat_input() -> None:
+    """First-load fallback cache must not pin the wrong scroller forever.
+
+    getChatContainer revalidates the cached node against the chat-input
+    anchor before reuse, so a `:last-child` fallback captured before the
+    chat column mounted is replaced once the input appears.
+    """
+    src = _js_source()
+    assert "cached.contains(anchor)" in src
+    assert "cached.contains(input)" in src
+
+
+def test_conversation_reset_clears_scroll_latch() -> None:
+    """A session-generation bump clears a stale userScrolledUp latch.
+
+    inject_custom_css embeds the current session generation; when it
+    differs from the generation the JS last saw (New Chat / document
+    switch / Reset All), the latch resets so the next stream follows
+    the bottom again.
+    """
+    src = _js_source()
+    assert "get_session_generation" in src
+    assert "const resetGeneration = " in src
+    assert "scrollState.resetGeneration !== resetGeneration" in src
+
+
 def test_css_failure_keeps_deterministic_probe_slots() -> None:
     """CSS load failure falls back to empty CSS and still emits probes."""
     with (
