@@ -244,25 +244,40 @@ def _has_crossing_rules(
     h_segments: list[tuple[float, float, float]],
     v_segments: list[tuple[float, float, float]],
 ) -> bool:
-    """True when merged rules form a grid: >=2 horizontals crossed by
-    >=2 verticals that span between them (or vice versa)."""
+    """True when some pair of horizontals is crossed by >=2 verticals.
+
+    The span test is per h-pair, not page-wide: an unrelated rule above
+    or below the table must not poison the grid verdict (round-2 pin —
+    two tables on one page, or a stray header rule near a narrow grid).
+    """
     if len(h_segments) < _TABLE_MIN_HLINES or len(v_segments) < _TABLE_MIN_VLINES:
         return False
-    h_top = min(f for f, _, _ in h_segments)
-    h_bot = max(f for f, _, _ in h_segments)
     tol = _TABLE_RULE_MERGE_TOL_PT
-
-    crossing_v = [
-        seg for seg in v_segments if seg[1] <= h_top + tol and seg[2] >= h_bot - tol
-    ]
-    if len(crossing_v) < _TABLE_MIN_VLINES:
-        return False
-    crossing_h = [
-        seg
-        for seg in h_segments
-        if any(lo - tol <= seg[0] <= hi + tol for _, lo, hi in crossing_v)
-    ]
-    return len(crossing_h) >= _TABLE_MIN_HLINES
+    for i in range(len(h_segments)):
+        for j in range(i + 1, len(h_segments)):
+            lo_y, hi_y = sorted((h_segments[i][0], h_segments[j][0]))
+            if hi_y - lo_y <= tol:
+                continue
+            crossing = sum(
+                1
+                for _f, vlo, vhi in v_segments
+                if vlo <= lo_y + tol and vhi >= hi_y - tol
+            )
+            if crossing >= _TABLE_MIN_VLINES:
+                return True
+    for i in range(len(v_segments)):
+        for j in range(i + 1, len(v_segments)):
+            lo_x, hi_x = sorted((v_segments[i][0], v_segments[j][0]))
+            if hi_x - lo_x <= tol:
+                continue
+            crossing = sum(
+                1
+                for _f, hlo, hhi in h_segments
+                if hlo <= lo_x + tol and hhi >= hi_x - tol
+            )
+            if crossing >= _TABLE_MIN_HLINES:
+                return True
+    return False
 
 
 def _has_booktabs_rules(
@@ -375,14 +390,23 @@ def _to_markdown_pages(
     except Exception:
         return _call(pages, table_strategy)
     if not candidates:
-        return _call(pages, None)
+        try:
+            return _call(pages, None)
+        except Exception:
+            return _call(pages, table_strategy)
     if len(candidates) == len(pages):
         return _call(pages, table_strategy)
 
     plain_positions = [i for i, p in enumerate(pages) if p not in candidates]
     strict_positions = [i for i, p in enumerate(pages) if p in candidates]
-    plain_chunks = _call([pages[i] for i in plain_positions], None)
-    strict_chunks = _call([pages[i] for i in strict_positions], table_strategy)
+    try:
+        plain_chunks = _call([pages[i] for i in plain_positions], None)
+        strict_chunks = _call([pages[i] for i in strict_positions], table_strategy)
+    except Exception:
+        # A failed sub-extraction must not leak into the upstream
+        # lines/graphics_limit=0 retry — it rewrites the whole document
+        # under a different strategy. Degrade to the configured call.
+        return _call(pages, table_strategy)
     if not isinstance(plain_chunks, list) or not isinstance(strict_chunks, list):
         return _call(pages, table_strategy)
     if len(plain_chunks) != len(plain_positions) or len(strict_chunks) != len(

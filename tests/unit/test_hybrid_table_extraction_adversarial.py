@@ -152,6 +152,87 @@ def test_duplicate_pages_keep_positions_and_identity(tmp_path: object) -> None:
         doc.close()
 
 
+def test_narrow_grid_with_stray_rule_routes_strict(tmp_path: object) -> None:
+    """A stray rule far from the table must not poison the grid test.
+
+    The crossing check used the page-wide min/max hline span, so one
+    unrelated long rule above a narrow cell grid made every vertical
+    fail the span test (interrogate round-2 finding). Per-pair span
+    checks keep the grid a candidate.
+    """
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    page.draw_line((50, 60), (550, 60), width=0.8)  # stray long rule
+    x0, y0, cw, rh, cols, rows = 100, 200, 40, 20, 2, 3
+    for r in range(rows + 1):
+        for c in range(cols):
+            page.draw_line(
+                (x0 + c * cw, y0 + r * rh), (x0 + (c + 1) * cw, y0 + r * rh), width=0.8
+            )
+    for c in range(cols + 1):
+        for r in range(rows):
+            page.draw_line(
+                (x0 + c * cw, y0 + r * rh), (x0 + c * cw, y0 + (r + 1) * rh), width=0.8
+            )
+    vals = [["A1X", "B1X"], ["A2X", "B2X"], ["A3X", "B3X"]]
+    for r in range(rows):
+        for c in range(cols):
+            page.insert_text(
+                (x0 + c * cw + 4, y0 + r * rh + 14), vals[r][c], fontsize=10
+            )
+    _filler(doc)
+    path = str(tmp_path / "stray.pdf")  # type: ignore[operator]
+    doc.save(path)
+    doc.close()
+    doc = pymupdf.open(path)
+    try:
+        _assert_equal(doc, [0, 1], PROD_STRATEGY)
+    finally:
+        doc.close()
+
+
+def test_plain_subcall_failure_falls_back_to_strict(
+    monkeypatch: object,
+) -> None:
+    """A raising plain sub-extraction must degrade to the configured
+    strategy for the whole range, not leak into the lines/gl0 retry
+    upstream (interrogate round-2 finding)."""
+    from types import SimpleNamespace
+
+    from core import document_processor as dp
+
+    page = SimpleNamespace(get_drawings=lambda: [{"items": []}])
+
+    class _Doc:
+        def __len__(self) -> int:
+            return 3
+
+        def __getitem__(self, idx: int) -> object:
+            return page
+
+    calls: list[tuple] = []
+
+    def fake_to_markdown(
+        doc: object, *, pages: list, table_strategy: object, **kw: object
+    ) -> list:
+        calls.append((list(pages), table_strategy))
+        if table_strategy is None:
+            raise RuntimeError("plain-path boom (graphics_limit exceeded)")
+        return [
+            {"text": f"p{p}-{table_strategy}", "metadata": {"page": p + 1}}
+            for p in pages
+        ]
+
+    monkeypatch.setattr("pymupdf4llm.to_markdown", fake_to_markdown)  # type: ignore[attr-defined]
+    chunks = dp._to_markdown_pages(_Doc(), [0, 1, 2], table_strategy="lines_strict")
+    assert [c["text"] for c in chunks] == [
+        "p0-lines_strict",
+        "p1-lines_strict",
+        "p2-lines_strict",
+    ]
+    assert calls[-1] == ([0, 1, 2], "lines_strict")
+
+
 def test_text_strategy_passthrough(tmp_path: object) -> None:
     """Borderless 'text' strategy: hybrid must not replace it with plain."""
     doc = pymupdf.open()
