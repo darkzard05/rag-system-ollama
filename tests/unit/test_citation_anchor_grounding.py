@@ -45,3 +45,12 @@ def test_whitespace_only_anchor_falls_back_to_source_text() -> None:
     )
     out = _enrich_citations([{"doc_id": "spaced", "anchor": "   "}], [spaced])
     assert out[0]["text_span"] == "alpha   beta"
+
+
+def test_unknown_doc_id_is_dropped_not_preserved_verbatim() -> None:
+    """Enrichment must not carry a fabricated span/page for an unknown doc."""
+    out = _enrich_citations(
+        [{"doc_id": "zzz", "anchor": "x", "text_span": "FAKE", "page": 99}],
+        [_DOC],
+    )
+    assert out == []

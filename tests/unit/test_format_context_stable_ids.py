@@ -9,7 +9,11 @@
 
 from langchain_core.documents import Document
 
-from core.graph.graph_builder import _doc_stable_id, _validate_cited_doc_ids, format_context
+from core.graph.graph_builder import (
+    _doc_stable_id,
+    _validate_cited_doc_ids,
+    format_context,
+)
 
 
 def _make_doc(stable_id: str, content: str, page: int = 1) -> Document:
@@ -85,6 +89,20 @@ def test_validate_rejects_unknown_stable_id():
     invalid = _validate_cited_doc_ids(answer, [a, b])
 
     assert invalid == ["chunk_Z"]
+
+
+def test_validate_rejects_unknown_id_in_variant_shapes():
+    """Uppercase marker and punctuation-bearing fake ids are still invalid."""
+    a = _make_doc("chunk_A", "alpha body")
+
+    assert _validate_cited_doc_ids("see [DOC:chunk_Z] end", [a]) == ["chunk_Z"]
+    assert _validate_cited_doc_ids("see [doc:chunk_A.evil] end", [a]) == [
+        "chunk_A.evil"
+    ]
+    assert _validate_cited_doc_ids("see [doc:chunk_Z:evil] end", [a]) == [
+        "chunk_Z:evil"
+    ]
+    assert _validate_cited_doc_ids("see [doc:chunk_A] end", [a]) == []
 
 
 def test_validate_rejects_when_no_docs_but_citation_present():
