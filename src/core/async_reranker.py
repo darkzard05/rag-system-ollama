@@ -85,6 +85,24 @@ def _set_cached_emb(
         _doc_emb_cache.popitem(last=False)
 
 
+def _normalize_embedding(vec: Any, dim: int) -> np.ndarray | None:
+    """임베딩 벡터를 1-D float32 배열로 정규화한다 (불가하면 None).
+
+    임베더/메타데이터/캐시 어디에서 왔든 비수치·스칼라·차원 불일치는
+    None으로 떨어뜨려 호출자가 폴백(재계산/영벡터)을 적용하게 한다.
+    NaN/Inf 원소는 0으로 눌러 점수 NaN 전파를 막는다.
+    """
+    try:
+        arr = np.asarray(vec, dtype="float32")
+    except (TypeError, ValueError):
+        return None
+    if arr.ndim != 1 or arr.size == 0:
+        return None
+    if dim > 0 and arr.shape[0] != dim:
+        return None
+    return np.nan_to_num(arr, nan=0.0, posinf=0.0, neginf=0.0)
+
+
 class AsyncSemanticReranker:
     """비동기 임베딩 기반 시맨틱 리랭커 (스레드 풀 미사용)."""
 
@@ -109,11 +127,21 @@ class AsyncSemanticReranker:
             return [], []
 
         documents = [_copy_document(doc) for doc in documents]
-        query_vec = await self._get_query_embedding(query)
-        doc_vecs = await self._get_doc_embeddings(
-            documents, dim=int(query_vec.shape[0])
-        )
-        similarities = self._cosine_similarity_batch(query_vec, doc_vecs)
+        try:
+            query_vec = await self._get_query_embedding(query)
+            doc_vecs = await self._get_doc_embeddings(
+                documents, dim=int(query_vec.shape[0])
+            )
+            similarities = self._cosine_similarity_batch(query_vec, doc_vecs)
+        except Exception:
+            # A broken embedder must not take the whole query down:
+            # degrade to the pre-rerank order with neutral scores.
+            logger.warning(
+                "[RERANK] semantic rerank 실패 — 원본 순서 유지", exc_info=True
+            )
+            for doc in documents:
+                doc.metadata["rerank_score"] = 0.0
+            return documents, [0.0] * len(documents)
 
         ranked_indices = np.argsort(similarities)[::-1][:top_k]
         ranked_docs = [documents[i] for i in ranked_indices]
@@ -145,7 +173,9 @@ class AsyncSemanticReranker:
         coordinator = get_resource_manager()
         async with coordinator.use_embedder(embedder=self.embedder):
             vec = await asyncio.to_thread(self.embedder.embed_query, query)
-        vec_np = np.array(vec, dtype="float32")
+        vec_np = _normalize_embedding(vec, 0)
+        if vec_np is None:
+            raise ValueError("invalid query embedding")
         self._query_emb_cache[key] = vec_np
         self._query_emb_cache.move_to_end(key)
         if len(self._query_emb_cache) > _QUERY_EMB_CACHE_MAX:
@@ -171,22 +201,22 @@ class AsyncSemanticReranker:
             meta_hash = doc.metadata.get("embedding_text_hash", content_hash)
 
             # 1. Metadata FIRST: 정규화 해시 일치 + dim 일치 시 재사용
-            # (스칼라 등 비시퀀스 메타데이터는 캐시 미스로 취급해 재계산한다)
-            if (
-                isinstance(meta_vec, (list, tuple))
-                and meta_hash == content_hash
-                and (dim == 0 or len(meta_vec) == dim)
-            ):
-                vecs[i] = np.array(meta_vec, dtype="float32")
-                continue
+            # (스칼라/비수치 등 정규화 불가 메타데이터는 캐시 미스로 취급해 재계산한다)
+            if meta_hash == content_hash:
+                meta_np = _normalize_embedding(meta_vec, dim)
+                if meta_np is not None:
+                    vecs[i] = meta_np
+                    continue
 
             # 2. Module-level persistent cache
             cached_vec = _get_cached_emb(content, model, text_hash=content_hash)
-            if cached_vec is not None and (dim == 0 or len(cached_vec) == dim):
-                vecs[i] = np.array(cached_vec, dtype="float32")
-                doc.metadata["embedding_vector"] = cached_vec
-                doc.metadata["embedding_text_hash"] = content_hash
-                continue
+            if cached_vec is not None:
+                cached_np = _normalize_embedding(cached_vec, dim)
+                if cached_np is not None:
+                    vecs[i] = cached_np
+                    doc.metadata["embedding_vector"] = cached_vec
+                    doc.metadata["embedding_text_hash"] = content_hash
+                    continue
 
             # 3. Need to compute
             texts.append(content)
@@ -196,30 +226,52 @@ class AsyncSemanticReranker:
         if texts:
             # [R3b-06] batch_size 단위로 분할해 embed_documents 호출 — 후보 풀 확대 시
             # 단일 대형 배열 요청(Ollama /api/embed 한도) 회귀를 방지한다.
-            embedded: list[list[float]] = []
+            embedded_raw: list[Any] = []
             from core.resource_manager import get_resource_manager
 
             coordinator = get_resource_manager()
             for start in range(0, len(texts), self.batch_size):
                 batch = texts[start : start + self.batch_size]
                 async with coordinator.use_embedder(embedder=self.embedder):
-                    embedded.extend(
-                        await asyncio.to_thread(self.embedder.embed_documents, batch)
+                    try:
+                        batch_vecs = await asyncio.to_thread(
+                            self.embedder.embed_documents, batch
+                        )
+                    except Exception:
+                        logger.warning(
+                            "[RERANK] embed_documents 실패 — 영벡터 폴백",
+                            exc_info=True,
+                        )
+                        batch_vecs = None
+                if batch_vecs is None:
+                    continue
+                try:
+                    embedded_raw.extend(list(batch_vecs))
+                except TypeError:
+                    logger.warning(
+                        "[RERANK] embed_documents 반환이 순회 불가 — 영벡터 폴백"
                     )
-            if len(embedded) < len(texts):
-                # 임베더가 텍스트보다 적은 벡터를 반환했다: 부족분은 영벡터
-                # 폴백으로 채워 rerank 전체가 죽지 않게 한다.
+            normalized = [_normalize_embedding(v, dim) for v in embedded_raw]
+            pad_dim = dim
+            if pad_dim <= 0:
+                pad_dim = next((len(n) for n in normalized if n is not None), 0)
+            if len(normalized) < len(texts) or any(
+                n is None for n in normalized[: len(texts)]
+            ):
+                # 부족/무효 벡터는 영벡터 폴백으로 채워 rerank 전체가 죽지 않게 한다.
                 logger.warning(
-                    "[RERANK] embed_documents 반환 부족 (%d/%d) — 영벡터 폴백",
-                    len(embedded),
+                    "[RERANK] embed_documents 반환 부족/무효 (%d/%d) — 영벡터 폴백",
+                    len(embedded_raw),
                     len(texts),
                 )
-                pad_dim = dim if dim > 0 else (len(embedded[0]) if embedded else 0)
-                embedded.extend([[0.0] * pad_dim] * (len(texts) - len(embedded)))
-            for idx, vec, c_hash in zip(
-                indices_needing_emb, embedded, text_hashes, strict=False
+            for pos, (idx, c_hash) in enumerate(
+                zip(indices_needing_emb, text_hashes, strict=True)
             ):
-                vec_np = np.array(vec, dtype="float32")
+                vec_np = normalized[pos] if pos < len(normalized) else None
+                if vec_np is None:
+                    # Invalid/missing vectors are not cached or stamped.
+                    vecs[idx] = np.zeros(pad_dim, dtype="float32")
+                    continue
                 vecs[idx] = vec_np
                 vec_list = vec_np.tolist()
                 documents[idx].metadata["embedding_vector"] = vec_list
