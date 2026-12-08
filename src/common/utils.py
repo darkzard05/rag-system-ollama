@@ -246,18 +246,32 @@ def _build_line_boxes(
     최소 절반 이상 일치하지 않으면 폴백 없이 빈 목록을 반환한다.
     """
     # The coord cache is a JSON boundary. Drop truncated entries so one bad
-    # tuple cannot abort the whole highlight extraction.
+    # tuple cannot abort the whole highlight extraction. Legacy cache rows
+    # may be dicts (to_coord5 passes them through); accept those too or the
+    # whole page silently loses its highlights.
     normalized: list[tuple[float, float, float, float, str]] = []
     for coord in coords:
-        if not isinstance(coord, (list, tuple)) or len(coord) < 5:
+        if isinstance(coord, dict):
+            raw: tuple[Any, Any, Any, Any, Any] = (
+                coord.get("x0"),
+                coord.get("y0"),
+                coord.get("x1"),
+                coord.get("y1"),
+                coord.get("word", coord.get("w", coord.get("text", ""))),
+            )
+        elif isinstance(coord, (list, tuple)) and len(coord) >= 5:
+            raw = (coord[0], coord[1], coord[2], coord[3], coord[4])
+        else:
+            continue
+        if any(value is None for value in raw[:4]):
             continue
         with contextlib.suppress(TypeError, ValueError, OverflowError):
             box = (
-                float(coord[0]),
-                float(coord[1]),
-                float(coord[2]),
-                float(coord[3]),
-                str(coord[4]),
+                float(raw[0]),
+                float(raw[1]),
+                float(raw[2]),
+                float(raw[3]),
+                str(raw[4]),
             )
             if all(math.isfinite(value) for value in box[:4]):
                 normalized.append(box)
@@ -281,36 +295,72 @@ def _build_line_boxes(
     pdf_tokens = [_RE_WORD_CLEAN.sub("", str(c[4]).lower()) for c in coords]
 
     # 2. PDF 단어 리스트에서 현재 청크가 시작되는 최적의 지점 검색 (Sliding Window)
+    # 세 가지 정렬을 모두 본다. 전체 윈도우가 페이지 안에 들어가는 시작점,
+    # 페이지 꼬리에서 잘리는 시작점(청크가 다음 페이지로 이어짐), 그리고
+    # 페이지 머리에서 시작하는 이어짐(청크 앞부분이 이전 페이지에 있음).
+    # 어느 하나도 조기에 확정하지 않는다 — 80% 근사 일치는 뒤의 완전 일치를
+    # 가릴 수 있다.
+    n_pdf = len(pdf_tokens)
+    n_content = len(content_tokens)
+    window_size = min(20, n_content)  # 시작 부분 20단어로 지점 탐색
     best_start = -1
     max_match = 0
-    window_size = min(20, len(content_tokens))  # 시작 부분 20단어로 지점 탐색
-
-    for j in range(len(pdf_tokens) - len(content_tokens) + 1):
-        current_match = 0
-        for k in range(window_size):
-            if pdf_tokens[j + k] == content_tokens[k]:
-                current_match += 1
-
-        if current_match > max_match:
-            max_match = current_match
-            best_start = j
-
-        # 80% 이상 일치하면 즉시 시작점으로 확정 (성능 최적화)
-        if current_match >= window_size * 0.8:
-            best_start = j
-            break
+    best_partial: tuple[int, float, int, int] | None = None
+    for j in range(n_pdf):
+        compared = min(window_size, n_pdf - j, n_content)
+        if compared <= 0:
+            continue
+        current_match = sum(
+            pdf_tokens[j + k] == content_tokens[k] for k in range(compared)
+        )
+        if compared == window_size:
+            if current_match > max_match:
+                max_match = current_match
+                best_start = j
+        elif compared >= 2:
+            proportion = current_match / compared
+            if current_match >= math.ceil(0.8 * compared) and (
+                best_partial is None
+                or (current_match, proportion) > (best_partial[0], best_partial[1])
+            ):
+                best_partial = (current_match, proportion, j, n_pdf)
+    best_head: tuple[int, float, int] | None = None
+    for k in range(1, n_content):
+        compared = min(window_size, n_pdf, n_content - k)
+        if compared < 2:
+            continue
+        current_match = sum(
+            pdf_tokens[t] == content_tokens[k + t] for t in range(compared)
+        )
+        proportion = current_match / compared
+        if current_match >= math.ceil(0.8 * compared) and (
+            best_head is None
+            or (current_match, proportion) > (best_head[0], best_head[1])
+        ):
+            best_head = (current_match, proportion, min(n_pdf, n_content - k))
 
     # 3. 매칭된 지점부터 청크 길이만큼의 좌표만 추출
     # 단어 하나의 우연한 일치는 스팬 시작점이 아니다. 절반 미만 일치는
     # 매칭 실패로 취급해 다중 페이지 경로에서 엉뚱한 페이지를 칠하지 않는다.
-    match_floor = max(1, (window_size + 1) // 2)
+    # 두 단어 윈도우는 절반(1개)으로는 엉뚱한 이웃 단어를 함께 칠하므로 전부 요구한다.
+    match_floor = window_size if window_size == 2 else max(1, (window_size + 1) // 2)
     if best_start != -1 and max_match >= match_floor:
-        # 청크 텍스트 내의 실제 단어 개수만큼 좌표를 가져옴
-        filtered_coords = coords[best_start : best_start + len(content_tokens)]
+        # 청크 텍스트 내의 실제 단어 개수만큼 좌표를 가져옴 (페이지 끝에서 절단)
+        filtered_coords = coords[best_start : min(n_pdf, best_start + n_content)]
+    elif best_partial is not None:
+        filtered_coords = coords[best_partial[2] : best_partial[3]]
+    elif best_head is not None:
+        filtered_coords = coords[: best_head[2]]
     elif require_span:
         return []
     else:
-        # 매칭 실패 시에만 기존의 루즈한 필터링으로 폴백 (최소 가시성)
+        # 매칭 실패 시에만 기존의 루즈한 필터링으로 폴백 (최소 가시성).
+        # 단, 청크와 페이지가 연속 단어 쌍을 하나도 공유하지 않으면 공통
+        # 단어의 우연한 일치를 칠하지 않는다.
+        content_bigrams = set(zip(content_tokens, content_tokens[1:], strict=False))
+        pdf_bigrams = set(zip(pdf_tokens, pdf_tokens[1:], strict=False))
+        if not content_bigrams & pdf_bigrams:
+            return []
         # [최적화] 상단에서 계산한 pdf_tokens 재사용(정규식 재실행 0회) +
         # set O(1) 조회로 O(N*K) 선형 탐색을 O(N)으로 축소.
         target_token_set = set(content_tokens[:50])
