@@ -285,8 +285,9 @@ def ordered_reference_view(
         fallback_citations = []
         for d in documents:
             meta = get_doc_metadata(d)
-            sec = meta.get("current_section", "문서 본문")
-            page = meta.get("page", 1)
+            raw_sec = meta.get("current_section", "문서 본문")
+            sec = raw_sec if isinstance(raw_sec, str) else "문서 본문"
+            page = _coerce_page(meta.get("page")) or 1
             key = (sec, page)
             if key not in seen_keys:
                 seen_keys.add(key)

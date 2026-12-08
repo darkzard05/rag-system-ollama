@@ -289,7 +289,9 @@ def test_ordered_view_fallback_tolerates_malformed_doc_section_and_page() -> Non
         },
     ]
     entries, _ = ordered_reference_view(docs, [])
-    assert [e["page"] for e in entries] == [1, 1]
+    # Both docs coerce to the same (default section, page 1) fallback key,
+    # so the fallback dedupes them into one entry instead of crashing.
+    assert [e["page"] for e in entries] == [1]
     assert all(isinstance(e["section"], str) for e in entries)
 
 

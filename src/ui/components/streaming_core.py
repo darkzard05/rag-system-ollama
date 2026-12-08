@@ -654,7 +654,7 @@ def merge_citations_add(
     incr: list[dict[str, Any]],
     *,
     items: list[dict[str, Any]],
-    base_index: int,
+    base_index: int | float | str | None,
     arr_len: int,
     valid_ids: set[Any] | None = None,
 ) -> list[dict[str, Any]]:
@@ -669,20 +669,25 @@ def merge_citations_add(
     if not isinstance(items, (list, tuple)):
         items = []
     items = [it for it in items if isinstance(it, dict)]
-    if isinstance(base_index, bool) or not isinstance(base_index, int):
-        try:
-            base_index = int(base_index)
-        except (TypeError, ValueError, OverflowError):
-            base_index = 0
-    if base_index < 0:
-        # A negative base has no valid meaning; clamping would overwrite
-        # existing citations, so drop the batch and keep the list intact.
+    base: int = 0
+    base_valid = True
+    if isinstance(base_index, bool):
+        base_valid = False
+    elif isinstance(base_index, float) and base_index.is_integer():
+        base = int(base_index)
+    elif isinstance(base_index, int):
+        base = base_index
+    else:
+        # A malformed base has no valid meaning; coercing it to 0 would
+        # overwrite existing citations, so drop the batch and keep intact.
+        base_valid = False
+    if not base_valid or base < 0:
         items = []
     if valid_ids is not None:
         items = [it for it in items if str(it.get("doc_id")) in valid_ids]
     merged = list(incr)
     for i, item in enumerate(items):
-        idx = base_index + i
+        idx = base + i
         if idx < len(merged):
             merged[idx] = item
         else:
@@ -717,13 +722,15 @@ def _merge_citations_add_payload(
         incr_citations = []
         incr_attempt = attempt
     arr_len_raw = payload.get("arr_len")
+    items_raw = payload.get("items")
+    items_list = items_raw if isinstance(items_raw, (list, tuple)) else []
     merged = merge_citations_add(
         incr_citations,
-        items=payload.get("items") or [],
-        base_index=payload.get("base_index", 0) or 0,
+        items=items_raw or [],
+        base_index=payload.get("base_index", 0),
         arr_len=int(arr_len_raw)
         if isinstance(arr_len_raw, int) and not isinstance(arr_len_raw, bool)
-        else len(incr_citations),
+        else len(incr_citations) + len(items_list),
         valid_ids=valid_ids,
     )
     return merged, incr_attempt

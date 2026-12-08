@@ -69,6 +69,8 @@ def doc_stable_id(
     else:
         meta = getattr(doc, "metadata", None) or {}
         content = getattr(doc, page_content_key, "") or ""
+    if not isinstance(meta, dict):
+        meta = {}
     doc_id = meta.get("doc_id")
     if doc_id is not None:
         return str(doc_id)
