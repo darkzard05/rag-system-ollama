@@ -1,9 +1,9 @@
-"""Phase 2: badge<->expander ordering single-source parity.
+"""Phase 2: entries<->expander ordering single-source parity.
 
 - ``ordered_reference_entries`` is the shared ordering (page sort + Branch-D
-  dedup) used by both the expander rows and the ``[1] [2]`` badge line.
-- Badge marker count always equals the expander button count, including the
-  duplicate-page merge case (previously badges used raw input order).
+  dedup) used by the expander rows and the one-line source list.
+- Entry count always equals the expander button count, including the
+  duplicate-page merge case.
 - Ghost skeleton text goes through ``t("ref_ghost_searching")`` (ko/en).
 - Citations-only latest turns auto-expand the generation expander.
 """
@@ -42,11 +42,11 @@ def test_ordered_entries_sorted_and_deduped() -> None:
     assert all({"page", "section", "sid", "excerpt"} <= set(e) for e in entries)
 
 
-def test_badge_count_matches_expander_buttons() -> None:
-    """Badge markers == expander rows for the same merged input."""
+def test_entry_count_matches_expander_buttons() -> None:
+    """Shared entries == expander rows for the same merged input."""
     from ui.components.chat_references import (
         _render_references_content,
-        render_inline_citation_badges,
+        ordered_reference_entries,
     )
 
     body = "동일한 인용 본문 텍스트 " * 20
@@ -58,19 +58,17 @@ def test_badge_count_matches_expander_buttons() -> None:
     with patch("ui.components.chat_references.st") as mock_st:
         assert _render_references_content("msg_par", documents, citations) is True
         n_buttons = mock_st.button.call_count
-    with patch("ui.components.chat_references.st") as mock_st2:
-        assert render_inline_citation_badges(citations, documents) is True
-        line = str(mock_st2.markdown.call_args.args[0])
-    # Branch-D merges identical text -> 1 row / 1 marker (previously 2 markers).
+    entries = ordered_reference_entries(documents, citations)
+    # Branch-D merges identical text -> 1 row / 1 entry.
     assert n_buttons == 1
-    assert line.strip() == "[1]"
+    assert len(entries) == 1
 
 
-def test_badge_distinct_pages_match_expander() -> None:
-    """Distinct pages: N buttons -> '[1] ... [N]' in the same order."""
+def test_distinct_pages_match_expander() -> None:
+    """Distinct pages: N buttons and N entries in the same order."""
     from ui.components.chat_references import (
         _render_references_content,
-        render_inline_citation_badges,
+        ordered_reference_entries,
     )
 
     documents: list[Any] = [_doc(7, "본문 B", "cB"), _doc(3, "본문 A", "cA")]
@@ -81,11 +79,9 @@ def test_badge_distinct_pages_match_expander() -> None:
     with patch("ui.components.chat_references.st") as mock_st:
         assert _render_references_content("msg_ord", documents, citations) is True
         n_buttons = mock_st.button.call_count
-    with patch("ui.components.chat_references.st") as mock_st2:
-        assert render_inline_citation_badges(citations, documents) is True
-        line = str(mock_st2.markdown.call_args.args[0])
+    entries = ordered_reference_entries(documents, citations)
     assert n_buttons == 2
-    assert line.strip() == "[1] [2]"
+    assert [e["page"] for e in entries] == [3, 7]
 
 
 def test_ghost_text_uses_i18n_key() -> None:

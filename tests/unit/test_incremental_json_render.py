@@ -67,52 +67,6 @@ def _make_doc(doc_id: str, page: int, content: str) -> "object":
     return _Doc(doc_id, page, content)
 
 
-def test_citations_array_rendered_by_doc_id():
-    """A response carrying a `citations[]` array must resolve by stable `doc_id`.
-
-    Citation-UX overhaul: the answer body no longer appends the blue
-    full-text ``citation-sources`` block. Stable ``doc_id`` keying (NOT page
-    number) now lives in the inline marker line + expander excerpts, verified
-    here via the marker line: a single horizontal ``[1]`` markdown line keyed
-    by the ``doc_id`` match (page-7 document), never a page-1 mis-link.
-    """
-    from unittest.mock import patch
-
-    from ui.components.chat_references import render_inline_citation_badges
-
-    known_doc_id = "doc_abc123"
-    # Document lives on page 7; badges must key on doc_abc123, never p1.
-    documents = [_make_doc(known_doc_id, 7, "Deep content about topic X.")]
-
-    citations = [
-        {
-            "doc_id": known_doc_id,
-            "text_span": "topic X detail",
-            "section": "§3",
-            "page": 7,
-            "score": 0.91,
-        }
-    ]
-
-    # Inline markers keyed by stable doc_id (doc_abc123 content).
-    with patch("ui.components.chat_references.st") as mock_st:
-        assert render_inline_citation_badges(citations, documents) is True
-    mock_st.badge.assert_not_called()
-    assert mock_st.markdown.call_count == 1
-    assert "[1]" in str(mock_st.markdown.call_args.args[0])
-
-
-def test_citations_array_ignored_without_documents():
-    """When no documents are supplied, no badges are injected."""
-    from unittest.mock import patch
-
-    from ui.components.chat_references import render_inline_citation_badges
-
-    with patch("ui.components.chat_references.st") as mock_st:
-        assert render_inline_citation_badges([], []) is False
-    mock_st.markdown.assert_not_called()
-
-
 # ---------------------------------------------------------------------------
 # DEFECT-1: streaming state-machine scanner tests
 # ---------------------------------------------------------------------------

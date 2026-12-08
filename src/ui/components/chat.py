@@ -767,23 +767,6 @@ def _is_stale_ghost(aux: dict[str, Any], msg_id: str) -> bool:
     return owner is not None and owner != msg_id
 
 
-def _paint_midstream_badges(aux: dict[str, Any]) -> bool:
-    """Mid-stream 인용 배지를 그린다 (단일 markdown, 위젯 없음).
-
-    ``_on_aux`` 스냅샷 게이트 안에서 호출된다: 인용이 도착한 aux에만 반응하고,
-    전체 참조 본문(``_render_references_content`` 버튼 경로)은 finalize에만
-    렌더한다. 스트리밍을 깨뜨리지 않도록 실패는 흡수하고 False를 반환한다.
-    """
-    citations = aux.get("citations") or []
-    if not citations:
-        return False
-    try:
-        return bool(render_inline_citation_badges(citations, aux.get("documents")))
-    except (AttributeError, TypeError, ValueError, RuntimeError) as exc:
-        logger.debug("[CHAT] mid-stream badges 생략: %s", exc)
-        return False
-
-
 def _current_page_annotations(sid: str) -> list[dict[str, Any]]:
     """현재 PDF 뷰어에 표시 중인 페이지의 주석 목록 스냅샷을 반환한다."""
     from ui.components.viewer import _page_scoped_annotations
@@ -1089,7 +1072,6 @@ from ui.components.chat_references import (  # noqa: E402
     _render_references_content,
     normalize_excerpt,
     render_generation_expander,
-    render_inline_citation_badges,
     render_reference_list,
 )
 from ui.components.chat_build import (  # noqa: E402
@@ -1119,7 +1101,6 @@ __all__ = [
     "render_chat_input_area",
     "render_chat_messages_area",
     "render_generation_expander",
-    "render_inline_citation_badges",
     "render_reference_list",
     "render_message",
     "report_rerun_wall_if_pending",

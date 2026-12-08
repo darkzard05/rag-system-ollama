@@ -1,16 +1,10 @@
-"""Task2: mid-stream citation badges (TDD).
-
-Coverage for citation badges painted mid-stream via the _on_aux path
-while the full references body renders only on finalize.
-"""
+"""Aux snapshot gate and finalize-only references body coverage."""
 
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from api.stream_pipeline import StreamChunk
 from core.session import SessionManager
-from ui.components.chat import _paint_midstream_badges
-from ui.components.chat_references import render_inline_citation_badges
 from ui.components.streaming_core import _content_generator
 
 _SID = "task2-caption"
@@ -19,50 +13,6 @@ _MSG = "task2-msg-1"
 
 def _cit(i: int) -> dict:
     return {"doc_id": f"doc-{i}", "section": f"sec-{i}", "page": i + 1}
-
-
-# --- mid-stream badges -------------------------------------------------------
-
-
-def test_midstream_badges_use_caption_only_never_buttons() -> None:
-    """배지는 단일 markdown 캡션만 쓰고 버튼 위젯을 만들지 않는다."""
-    with patch("ui.components.chat_references.st") as mock_st:
-        painted = render_inline_citation_badges([_cit(0), _cit(1)])
-    assert painted is True
-    mock_st.markdown.assert_called_once()
-    mock_st.button.assert_not_called()
-
-
-def test_midstream_badges_nothing_to_paint() -> None:
-    """인용이 없으면 mid-stream에 아무것도 그리지 않는다."""
-    with patch("ui.components.chat_references.st") as mock_st:
-        assert render_inline_citation_badges([]) is False
-        assert render_inline_citation_badges(None) is False
-    mock_st.markdown.assert_not_called()
-
-
-def test_on_aux_path_paints_badges_midstream() -> None:
-    """_on_aux 경로의 paint helper가 인용을 배지로 중계한다."""
-    aux = {
-        "thought": "",
-        "documents": [],
-        "citations": [_cit(0)],
-        "metrics": {},
-        "process_steps": [],
-    }
-    with patch(
-        "ui.components.chat.render_inline_citation_badges", return_value=True
-    ) as paint:
-        assert _paint_midstream_badges(aux) is True
-        paint.assert_called_once_with([_cit(0)], [])
-
-
-def test_on_aux_path_skips_badges_without_citations() -> None:
-    """인용 없는 aux 스냅샷에서는 배지 렌더를 호출하지 않는다."""
-    aux: dict = {"thought": "t", "documents": [], "citations": [], "metrics": {}}
-    with patch("ui.components.chat.render_inline_citation_badges") as paint:
-        assert _paint_midstream_badges(aux) is False
-        paint.assert_not_called()
 
 
 def _doc_like(page: int = 1) -> MagicMock:

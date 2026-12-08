@@ -1,9 +1,9 @@
-"""Reference rows and inline badge markers share one citation order.
+"""Reference rows follow the shared ``ordered_reference_entries`` order.
 
-The pipeline emits ``citations[]`` once. The inline markers number the
-page-sorted entries from ``ordered_reference_entries``; the one-line source
-list must number those same entries, or ``[1]`` points at a different PDF
-page than row ``1``.
+The pipeline emits ``citations[]`` once. Both the one-line source list and
+the expander rows number the page-sorted entries from
+``ordered_reference_entries``; row ``1`` must point at the same PDF page
+as the first entry.
 """
 
 from __future__ import annotations
@@ -21,8 +21,8 @@ def _doc(doc_id: str, page: int) -> MagicMock:
     return doc
 
 
-def test_reference_rows_use_badge_page_order() -> None:
-    """Row numbers match the page order of the inline [n] markers."""
+def test_reference_rows_use_entry_page_order() -> None:
+    """Row numbers match the page order of ordered_reference_entries."""
     documents = [
         _doc("doc-1", 50),
         _doc("doc-2", 40),
@@ -43,12 +43,12 @@ def test_reference_rows_use_badge_page_order() -> None:
         keys = [call.kwargs["key"] for call in mock_st.button.call_args_list]
     row_pages = [int(key.rsplit("_", 1)[1]) for key in keys]
 
-    with patch.object(refs, "st") as mock_st:
-        assert refs.render_inline_citation_badges(citations, documents) is True
-        markers = str(mock_st.markdown.call_args.args[0])
+    entry_pages = [
+        e["page"] for e in refs.ordered_reference_entries(documents, citations)
+    ]
 
-    assert markers == "[1] [2] [3] [4]"
-    assert row_pages == [10, 40, 50, 60]
+    assert entry_pages == [10, 40, 50, 60]
+    assert row_pages == entry_pages
 
 
 def test_badge_order_survives_rerun_with_same_citation_count() -> None:

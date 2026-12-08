@@ -4,9 +4,6 @@ Spec (follow-up to grey-badge overhaul):
 - (a) Citation jump syncs the viewer Page number_input: ``navigate_to_page``
   writes the widget-bound key (``PDF_NAV_INPUT_KEY``) in callback phase so the
   input displays the jumped page instead of staying stale.
-- (b) Answer-end citations render as ONE horizontal small grey text line
-  (``[1] [2] ...``) via a single ``st.markdown`` call — no badge widgets,
-  no inline help/tooltips (hover lives only in the expander).
 - (c) Each expander row keeps its jump button byte-identical
   (label/key/on_click/args) with ``help=`` full excerpt, plus a 1-line
   excerpt line. NOTE: installed Streamlit 1.60 exposes NO ``wrap`` param on
@@ -55,37 +52,6 @@ def test_normalize_excerpt_still_collapses_newlines(session_context: str) -> Non
 
     out = normalize_excerpt("앞 문장.\n\n뒷 문장.\n\t탭 들여쓰기")
     assert out == "앞 문장. 뒷 문장. 탭 들여쓰기"
-
-
-def test_inline_markers_single_horizontal_line(session_context: str) -> None:
-    """Five citations -> exactly one st.markdown call, one horizontal line."""
-    from ui.components.chat_references import render_inline_citation_badges
-
-    citations: list[dict[str, Any]] = [
-        {"doc_id": f"chunk_{i}", "text_span": f"발췌 {i}", "page": i + 1}
-        for i in range(5)
-    ]
-    with patch("ui.components.chat_references.st") as mock_st:
-        rendered = render_inline_citation_badges(citations)
-    assert rendered is True
-    mock_st.badge.assert_not_called()
-    assert mock_st.markdown.call_count == 1
-    body = str(mock_st.markdown.call_args.args[0])
-    for n in range(1, 6):
-        assert f"[{n}]" in body
-    assert "\n" not in body
-    assert mock_st.markdown.call_args.kwargs.get("help") is None
-
-
-def test_inline_markers_empty_renders_nothing(session_context: str) -> None:
-    """No citations -> False, no markdown/badge calls."""
-    from ui.components.chat_references import render_inline_citation_badges
-
-    with patch("ui.components.chat_references.st") as mock_st:
-        assert render_inline_citation_badges(None) is False
-        assert render_inline_citation_badges([]) is False
-    mock_st.markdown.assert_not_called()
-    mock_st.badge.assert_not_called()
 
 
 def test_expander_row_keeps_button_and_adds_excerpt_line(

@@ -37,7 +37,6 @@ __all__ = [
     "ordered_reference_entries",
     "ordered_reference_view",
     "render_generation_expander",
-    "render_inline_citation_badges",
     "render_reference_list",
 ]
 
@@ -102,26 +101,6 @@ def normalize_excerpt(text: object, max_chars: int = 500) -> str:
         cut = _RE_TRAILING_DOTS.sub("", collapsed[:max_chars].rstrip())
         return (cut if cut else collapsed[:max_chars].rstrip()) + "..."
     return collapsed
-
-
-def render_inline_citation_badges(
-    citations: list[dict[str, Any]] | None,
-    documents: list[Any] | None = None,
-) -> bool:
-    """답변 말미 인용 표식을 한 줄의 테마 적응형 텍스트로 렌더한다.
-
-    ``[1] [2] ...`` 형태의 단일 ``st.markdown`` 호출이며, 배지 위젯이나
-    인라인 ``help=``/툴팁을 달지 않는다 — 표식은 익스팬더 행으로의 매핑
-    앵커일 뿐이고, 호버 미리보기는 익스팬더 점프 버튼이 전담한다.
-    번호는 ``ordered_reference_entries`` 단일 소스에서 오므로 익스팬더의
-    페이지 정렬·병합 결과와 개수가 항상 일치한다.
-    """
-    entries = ordered_reference_entries(documents, citations)
-    if not entries:
-        return False
-    markers = " ".join(f"[{idx + 1}]" for idx in range(len(entries)))
-    st.markdown(markers)
-    return True
 
 
 def _handle_page_jump(page: int | str) -> None:

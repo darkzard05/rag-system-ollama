@@ -126,9 +126,6 @@ def test_clean_turn_paints_incremental_citations_and_skips_rerun() -> None:
         patch.object(streaming_core, "stream_chunks", return_value=iter(chunks)),
         patch.object(chat_module, "_finalize_pdf_side_effects", MagicMock()),
         patch.object(chat_module, "render_generation_expander", MagicMock()),
-        patch.object(
-            chat_module, "render_inline_citation_badges", MagicMock(return_value=True)
-        ),
         patch.object(chat_module, "_render_references_content", MagicMock()),
         patch.object(streaming_core, "_note_reference_prewarm", MagicMock()),
     ):
