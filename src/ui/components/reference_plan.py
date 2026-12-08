@@ -406,8 +406,10 @@ def _attach_prewarm_done_callback(
 
     try:
         pre_persistence = not (SessionManager.get("messages", [], sid) or [])
+        turn_generation = SessionManager.get_session_generation(sid)
     except (AttributeError, TypeError, ValueError):
         pre_persistence = False
+        turn_generation = None
 
     def _forget_subscription() -> None:
         with _registry_lock:
@@ -458,7 +460,9 @@ def _attach_prewarm_done_callback(
             _forget_subscription()
             return
         try:
-            _make_prewarm_done_callback(sid, docs_signature, file_hash, msg_id)(done)
+            _make_prewarm_done_callback(
+                sid, docs_signature, file_hash, msg_id, turn_generation
+            )(done)
         finally:
             _forget_subscription()
 
@@ -482,6 +486,7 @@ def _make_prewarm_done_callback(
     docs_signature: str,
     file_hash: str | None = None,
     msg_id: str | None = None,
+    turn_generation: int | None = None,
 ) -> Callable[[Future[list[dict[str, Any]]]], None]:
     """prewarm 완료 시 ``SessionManager.pdf_annotations`` 를 채운다.
 
@@ -538,6 +543,17 @@ def _make_prewarm_done_callback(
                 if state is None:
                     return
                 if msg_id is not None:
+                    # Conversation reset bumps the session generation;
+                    # a stale turn from before the reset must not write.
+                    if (
+                        turn_generation is not None
+                        and SessionManager.get_session_generation(sid)
+                        != turn_generation
+                    ):
+                        logger.debug(
+                            "[PREFETCH] 리셋된 대화의 하이드레이션 생략: %s", msg_id
+                        )
+                        return
                     turn = next(
                         (
                             m
@@ -546,11 +562,21 @@ def _make_prewarm_done_callback(
                         ),
                         None,
                     )
-                    if turn is None or turn.get("error"):
+                    if turn is not None and turn.get("error"):
                         logger.debug(
                             "[PREFETCH] 턴 상태 변경으로 하이드레이션 생략: %s", msg_id
                         )
                         return
+                    if turn is None and state.get("messages"):
+                        # Turn vanished from a non-empty timeline (reset
+                        # and reseeded, or replaced): stale hydration.
+                        logger.debug(
+                            "[PREFETCH] 사라진 턴의 하이드레이션 생략: %s", msg_id
+                        )
+                        return
+                    # turn None + empty timeline + same generation:
+                    # pre-persistence streaming, allowed (attach wrapper
+                    # already validated this shape).
                 existing = state.get("pdf_annotations")
                 if isinstance(existing, dict):
                     had_annotations = bool(existing.get("annotations"))
