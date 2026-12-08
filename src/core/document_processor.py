@@ -379,18 +379,22 @@ def _to_markdown_pages(
     if len(candidates) == len(pages):
         return _call(pages, table_strategy)
 
-    plain_pages = [p for p in pages if p not in candidates]
-    strict_pages = [p for p in pages if p in candidates]
-    plain_chunks = _call(plain_pages, None)
-    strict_chunks = _call(strict_pages, table_strategy)
+    plain_positions = [i for i, p in enumerate(pages) if p not in candidates]
+    strict_positions = [i for i, p in enumerate(pages) if p in candidates]
+    plain_chunks = _call([pages[i] for i in plain_positions], None)
+    strict_chunks = _call([pages[i] for i in strict_positions], table_strategy)
     if not isinstance(plain_chunks, list) or not isinstance(strict_chunks, list):
         return _call(pages, table_strategy)
-    if len(plain_chunks) != len(plain_pages) or len(strict_chunks) != len(strict_pages):
+    if len(plain_chunks) != len(plain_positions) or len(strict_chunks) != len(
+        strict_positions
+    ):
         return _call(pages, table_strategy)
-    by_page: dict[int, Any] = {}
-    by_page.update(zip(plain_pages, plain_chunks, strict=True))
-    by_page.update(zip(strict_pages, strict_chunks, strict=True))
-    return [by_page[p] for p in pages]
+    merged: list[Any] = [None] * len(pages)
+    for pos, chunk in zip(plain_positions, plain_chunks, strict=True):
+        merged[pos] = chunk
+    for pos, chunk in zip(strict_positions, strict_chunks, strict=True):
+        merged[pos] = chunk
+    return merged
 
 
 def _extract_markdown_range(

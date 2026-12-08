@@ -129,6 +129,29 @@ def test_booktabs_rules_route_strict(tmp_path: object) -> None:
         doc.close()
 
 
+def test_duplicate_pages_keep_positions_and_identity(tmp_path: object) -> None:
+    """Duplicate page indices: hybrid must keep per-position results.
+
+    The page-keyed merge aliased duplicates to one object and dropped
+    the first position's result (interrogate finding). Positional merge
+    must match the direct call position by position.
+    """
+    doc = pymupdf.open()
+    _filler(doc, "PAGEZERO text")
+    path = str(tmp_path / "dup.pdf")  # type: ignore[operator]
+    doc.save(path)
+    doc.close()
+    doc = pymupdf.open(path)
+    try:
+        direct = pymupdf4llm.to_markdown(  # type: ignore[attr-defined]
+            doc, pages=[0, 0, 0], table_strategy=PROD_STRATEGY, **KW
+        )
+        hybrid = _to_markdown_pages(doc, [0, 0, 0], table_strategy=PROD_STRATEGY, **KW)
+        assert _texts(hybrid) == _texts(direct)
+    finally:
+        doc.close()
+
+
 def test_text_strategy_passthrough(tmp_path: object) -> None:
     """Borderless 'text' strategy: hybrid must not replace it with plain."""
     doc = pymupdf.open()
