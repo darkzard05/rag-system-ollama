@@ -210,8 +210,20 @@ def _finalize_pdf_side_effects(sid: str, msg_id: str) -> None:
     # 오류 턴 또는 문서 없음 → 주석 생략
     if has_error:
         # Drop the turn's active plan so the already-submitted prewarm
-        # callback cannot hydrate annotations for this error turn.
+        # callback cannot hydrate annotations for this error turn. If the
+        # extraction already completed mid-stream (before the error was
+        # persisted), it stamped pdf_annotations with the submitted hash;
+        # clear exactly that stamp.
+        submitted_hash = captured_prewarm_file_hash(documents) if documents else None
         discard_reference_plan(sid, msg_id)
+        if submitted_hash is not None:
+            current = SessionManager.get("pdf_annotations", None, sid)
+            if (
+                isinstance(current, dict)
+                and current.get("file_hash") == submitted_hash
+                and current.get("annotations")
+            ):
+                SessionManager.set("pdf_annotations", [], sid)
         return
     if not documents:
         return
@@ -496,6 +508,10 @@ def consume_stream_into_message(
                 session_id=sid,
             )
             result = _target_message_dict(sid, resolved_id)
+        # Same PDF side-effect finalization as the success path: the
+        # error branch discards the turn's prewarm plan and clears any
+        # annotations hydrated before the failure was persisted.
+        _finalize_pdf_side_effects(sid, resolved_id)
         return result
 
     cancelled = bool(SessionManager.get("generation_cancel", False, session_id=sid))
