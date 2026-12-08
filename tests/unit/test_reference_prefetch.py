@@ -187,6 +187,56 @@ def test_hit_adopts_prewarmed_annotations(pdf_sid: str):
     discard_reference_plan(sid, "m1")
 
 
+def test_resubmitted_prewarm_after_hash_change_hydrates(pdf_sid: str):
+    """Mid-turn file_hash change resubmits prewarm; the new future must hydrate.
+
+    The resubmission condition in note_stream_references keys on the
+    session hash, but the done-callback subscription key did not include
+    the future, so the second future never got a callback and the stale
+    first future later overwrote the session with the old hash's coords.
+    """
+    import threading
+
+    sid = pdf_sid
+    docs = _make_docs()
+    cits = _make_citations()
+    _seed_pdf_session(sid, docs, cits)
+    gate1 = threading.Event()
+    gate2 = threading.Event()
+    fut1_annots = [{"origin": "FUT1", "page": 3}]
+    fut2_annots = [{"origin": "FUT2", "page": 3}]
+
+    def _ex1(_snapshot: list[Any]) -> list[dict[str, Any]]:
+        gate1.wait(timeout=10)
+        return fut1_annots
+
+    def _ex2(_snapshot: list[Any]) -> list[dict[str, Any]]:
+        gate2.wait(timeout=10)
+        return fut2_annots
+
+    note_stream_references(sid, "m1", docs, cits, extractor=_ex1)
+    SessionManager.set("file_hash", "hash-bbb", sid)
+    note_stream_references(sid, "m1", docs, cits, extractor=_ex2)
+
+    gate2.set()
+    stored: Any = None
+    deadline = time.monotonic() + 10.0
+    while time.monotonic() < deadline:
+        stored = SessionManager.get("pdf_annotations", None, sid)
+        if isinstance(stored, dict) and stored.get("annotations") == fut2_annots:
+            break
+        time.sleep(0.05)
+    assert isinstance(stored, dict)
+    assert stored["annotations"] == fut2_annots
+    assert stored["file_hash"] == "hash-bbb"
+
+    gate1.set()
+    time.sleep(0.5)
+    stored_after_stale = SessionManager.get("pdf_annotations", None, sid)
+    assert stored_after_stale == stored
+    discard_reference_plan(sid, "m1")
+
+
 def test_discard_on_citation_change(pdf_sid: str):
     """단순안: 인용 변경은 폐기 사유가 아니다 (문서기준 매칭).
 
