@@ -665,8 +665,11 @@ def merge_citations_add(
     레거시 passthrough(기존 호출·테스트 호환).
     """
     # Malformed producer fields degrade to a safe no-op batch instead of
-    # crashing the stream or corrupting existing citations.
-    if not isinstance(items, (list, tuple)):
+    # crashing the stream or corrupting existing citations. A non-list
+    # items payload is malformed (not an empty shrink): it must not let a
+    # following arr_len truncation wipe the existing list.
+    items_malformed = not isinstance(items, (list, tuple))
+    if items_malformed:
         items = []
     items = [it for it in items if isinstance(it, dict)]
     base: int = 0
@@ -685,7 +688,8 @@ def merge_citations_add(
     # (the producer invariant is arr_len >= base_index + len(items)):
     # drop the batch and skip truncation so it cannot wipe a healthy list.
     malformed_batch = (
-        not base_valid
+        items_malformed
+        or not base_valid
         or base < 0
         or isinstance(arr_len, bool)
         or not isinstance(arr_len, int)
