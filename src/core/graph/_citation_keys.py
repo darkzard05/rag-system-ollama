@@ -4,16 +4,36 @@ Two paths need to answer the same question: which ``"citations"`` token is the
 real array key? The incremental streamer asks it on every chunk so references
 render before the JSON closes; the broken-JSON recovery asks it once so a
 truncated answer still yields citations. Nested metadata, an unescaped answer
-string, and chunk boundaries each produced a separate past fix because the two
-paths used different searches. The search lives here so a fix applies to both.
+string, trailing garbage objects, and chunk boundaries each produced a
+separate past fix because the two paths used different searches. The search
+lives here so a fix applies to both.
 
-The scan stays lexical on purpose: a final answer may contain unescaped quotes,
-so a real JSON parser can reject exactly the buffers this has to recover from.
-Requiring ``: [`` after the key rejects prose mentions of the word, taking
-the latest match and rejecting keys nested below the root object reject
-nested metadata, and a match only counts when it sits in object-key position (``{`` or ``,``
-before it), so a ``"citations"`` token echoed inside a string field after the
-real array cannot win.
+The scan stays lexical on purpose: a final answer may contain unescaped
+quotes, so a real JSON parser can reject exactly the buffers this has to
+recover from. Three checks decide "real":
+
+1. Object-key position inside the root object only (``{`` or ``,`` before
+   it, outside any string, enclosed by the first top-level ``{``). A token
+   echoed inside a string value, nested metadata, an array element, or a
+   trailing second object after the root closed is never the root key.
+2. The array the key opens must be followed by a plausible root
+   continuation (``,`` or ``}`` after its ``]``). An echoed token inside a
+   prose answer is followed by more prose, which rejects it even when an
+   unescaped quote in the prose resynced the string tracking before it.
+   Prefix-only tracking cannot separate that decoy from a real key that
+   follows an unescaped quote, so this forward check is load-bearing.
+3. Until the deciding continuation arrives the candidate is pending, not
+   accepted. The incremental scanner must not lock onto a key whose array
+   is still streaming; whole-buffer recovery (``final=True``) accepts an
+   EOF-pending candidate so truncated real citations still recover.
+
+Quote parity flips for the rest of the buffer after one unescaped quote in
+an answer string, so quotes are classified by what follows them: a quote
+whose next non-whitespace character is a structural delimiter (``,`` ``:``
+``}`` ``]``) or EOF is a closing quote and resyncs to out-of-string, a
+quote inside a string followed by anything else is an unescaped inner
+quote and stays in-string, and any other quote outside a string opens one.
+This mirrors the closing-quote heuristic in ``_repair_json``.
 """
 
 from __future__ import annotations
@@ -22,21 +42,18 @@ CITATIONS_KEY = '"citations"'
 _WHITESPACE = " \t\r\n"
 
 
-def _prefix_state(blob: str, key_start: int) -> tuple[bool, int]:
-    """Return (inside-string, brace depth) at ``key_start``.
+def _prefix_state(blob: str, key_start: int) -> tuple[bool, int, int]:
+    """Return (inside-string, enclosing ``{``, root ``{``) at ``key_start``.
 
-    Quote parity alone flips for the rest of the buffer after one unescaped
-    quote in an answer string, so a quote is classified by what follows it:
-    a quote whose next non-whitespace character is a structural delimiter
-    (``,`` ``:`` ``}`` ``]``) or EOF is a closing quote and resyncs to
-    out-of-string, a quote inside a string followed by anything else is an
-    unescaped inner quote and stays in-string, and any other quote outside a
-    string opens one. This mirrors the closing-quote heuristic in
-    ``_repair_json``. Braces are counted only outside strings.
+    ``enclosing`` is the position of the innermost unmatched ``{`` outside
+    strings (``-1`` when none), and ``root`` is the first ``{`` opened at
+    bracket depth 0 (``-1`` when the buffer has no root object yet).
     """
     in_string = False
     escaped = False
-    depth = 0
+    brace_stack: list[int] = []
+    bracket_depth = 0
+    root_start = -1
     for i, ch in enumerate(blob[:key_start]):
         if escaped:
             escaped = False
@@ -55,10 +72,18 @@ def _prefix_state(blob: str, key_start: int) -> tuple[bool, int]:
             continue
         if not in_string:
             if ch == "{":
-                depth += 1
+                if not brace_stack and bracket_depth == 0 and root_start < 0:
+                    root_start = i
+                brace_stack.append(i)
             elif ch == "}":
-                depth -= 1
-    return in_string, depth
+                if brace_stack:
+                    brace_stack.pop()
+            elif ch == "[":
+                bracket_depth += 1
+            elif ch == "]" and bracket_depth > 0:
+                bracket_depth -= 1
+    enclosing = brace_stack[-1] if brace_stack else -1
+    return in_string, enclosing, root_start
 
 
 def _inside_string(blob: str, key_start: int) -> bool:
@@ -66,21 +91,21 @@ def _inside_string(blob: str, key_start: int) -> bool:
     return _prefix_state(blob, key_start)[0]
 
 
-def _is_object_key(blob: str, key_start: int, *, check_in_string: bool = True) -> bool:
-    """Return True when ``key_start`` opens a key in object-key position.
+def _is_object_key(blob: str, key_start: int) -> bool:
+    """Return True when ``key_start`` is a root-object key, not an echo.
 
-    A structural key is preceded (ignoring whitespace) by ``{`` or ``,``.
-    A token echoed inside a string value never is. A key nested inside
-    another object (brace depth above 1) is metadata, not the root
-    citations field; rejecting it here also keeps the incremental scanner
-    from locking onto a nested key before the root key has streamed in.
-    A key at the start of the buffer has no preceding byte, so it is
-    accepted.
+    A structural key is preceded (ignoring whitespace) by ``{`` or ``,``
+    and enclosed by the first top-level ``{``: nested metadata, a trailing
+    object after the root closed, and an object inside a top-level array
+    are all enclosed by a different ``{`` and rejected here. Enclosing
+    ``-1`` (the heuristic popped the root at a ``}`` inside prose, or the
+    buffer starts at the key) keeps the legacy bare-position acceptance.
+    A token echoed inside a string value is rejected by the string check.
     """
-    in_string, depth = _prefix_state(blob, key_start)
-    if depth > 1:
+    in_string, enclosing, root_start = _prefix_state(blob, key_start)
+    if in_string:
         return False
-    if check_in_string and in_string:
+    if enclosing >= 0 and enclosing != root_start:
         return False
     cursor = key_start - 1
     while cursor >= 0 and blob[cursor] in _WHITESPACE:
@@ -88,21 +113,67 @@ def _is_object_key(blob: str, key_start: int, *, check_in_string: bool = True) -
     return cursor < 0 or blob[cursor] in "{,"
 
 
-def _scan_for_key(
-    blob: str, search_from: int, *, check_in_string: bool
-) -> tuple[int | None, int, list[int], bool]:
-    """Scan for the key, returning (latest strict match, resume, candidates, pending).
+def _array_end(blob: str, array_open: int) -> int:
+    """Return the index of the ``]`` matching ``array_open``, or ``-1``."""
+    depth = 1
+    in_string = False
+    escaped = False
+    i = array_open + 1
+    while i < len(blob):
+        ch = blob[i]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+        elif ch == '"':
+            in_string = True
+        elif ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return -1
 
-    ``candidates`` collects every ``"citations": [`` token in object-key
-    position ignoring string state. A candidate whose ``[`` has not arrived
-    yet (EOF after the key, after ``:``, or in the whitespace after either)
-    is pending: the scan stops with ``resume`` at that candidate's start so
-    the next feed retries it instead of losing the key. A candidate is only
-    passed once ``[`` is seen or a non-whitespace character other than the
-    expected ``:``/``[`` definitively rejects it.
+
+def _continuation_verdict(blob: str, array_open: int, *, final: bool) -> str:
+    """Judge what follows a candidate array: ``valid``/``invalid``/``pending``.
+
+    A real root ``citations`` value is followed by ``,`` (next field) or
+    ``}`` (root close). Anything else (prose word, quote, bracket) means
+    the array sits inside prose text. ``final`` (whole-buffer) recovery
+    treats EOF right after the array — or an unclosed array at EOF — as
+    valid so truncated citations recover; the incremental scan stays
+    pending until the deciding character arrives.
+    """
+    end = _array_end(blob, array_open)
+    if end < 0:
+        return "valid" if final else "pending"
+    cursor = end + 1
+    while cursor < len(blob) and blob[cursor] in _WHITESPACE:
+        cursor += 1
+    if cursor >= len(blob):
+        return "valid" if final else "pending"
+    return "valid" if blob[cursor] in ",}" else "invalid"
+
+
+def _scan_for_key(
+    blob: str, search_from: int, *, final: bool
+) -> tuple[int | None, int, bool]:
+    """Scan for the key, returning (latest valid match, resume, pending).
+
+    A candidate whose ``:`` or ``[`` has not arrived yet (EOF after the
+    key, after ``:``, or in the whitespace after either), or whose array
+    continuation is still pending, stops the scan with ``resume`` at that
+    candidate's start so the next feed retries it instead of losing the
+    key. A candidate is only passed once ``[`` is seen and its
+    continuation verdict is ``valid`` or ``invalid``.
     """
     latest: int | None = None
-    candidates: list[int] = []
     while True:
         idx = blob.find(CITATIONS_KEY, search_from)
         if idx < 0:
@@ -111,7 +182,7 @@ def _scan_for_key(
         while cursor < len(blob) and blob[cursor] in _WHITESPACE:
             cursor += 1
         if cursor >= len(blob):
-            return latest, idx, candidates, True
+            return latest, idx, True
         if blob[cursor] != ":":
             search_from = cursor
             continue
@@ -119,43 +190,49 @@ def _scan_for_key(
         while cursor < len(blob) and blob[cursor] in _WHITESPACE:
             cursor += 1
         if cursor >= len(blob):
-            return latest, idx, candidates, True
-        if blob[cursor] == "[":
-            if _is_object_key(blob, idx, check_in_string=False):
-                candidates.append(idx)
-            if _is_object_key(blob, idx, check_in_string=check_in_string):
+            return latest, idx, True
+        if blob[cursor] == "[" and _is_object_key(blob, idx):
+            verdict = _continuation_verdict(blob, cursor, final=final)
+            if verdict == "pending":
+                return latest, idx, True
+            if verdict == "valid":
                 latest = idx
         search_from = cursor
-    return latest, search_from, candidates, False
+    return latest, search_from, False
 
 
 class CitationsArrayKeyLocator:
-    """Find the last ``"citations": [`` token, resuming across feeds.
+    """Find the ``"citations": [`` key, resuming across feeds.
 
-    ``find`` is incremental: each call only rescans from the end of the
-    previous match. A key split across a chunk boundary is retried on the next
-    call, so a partial buffer never locks the caller onto a false match.
+    ``find`` is incremental when ``final=False`` (the streaming scanner):
+    a candidate stays pending — and the resume point stays at its start —
+    until its array continuation decides it, so a partial buffer never
+    locks the caller onto a false match. ``final=True`` (whole-buffer
+    recovery) accepts EOF-pending candidates and returns the last valid
+    key, so duplicate root keys choose the last one.
     """
 
     def __init__(self) -> None:
         self._search_from = 0
+        self._pending_at: int | None = None
 
-    def find(self, blob: str, *, allow_fallback: bool = True) -> int | None:
-        latest, next_from, candidates, pending = _scan_for_key(
-            blob, self._search_from, check_in_string=True
-        )
-        if allow_fallback and latest is None and not pending and len(candidates) == 1:
-            # Bounded fallback: with no string-clean match, a sole
-            # object-position candidate is the only plausible array key.
-            # Two or more candidates stay unresolved rather than letting
-            # the latest (possibly echoed) one win unchecked, and a
-            # pending candidate defers the fallback until its ``[``
-            # arrives and can be judged on its own merits.
-            latest = candidates[0]
+    @property
+    def pending_at(self) -> int | None:
+        """Start of the candidate the last ``find`` left pending, if any.
+
+        Exposed for the scanner's resource bound only (an array that
+        streams 64KB without validating must not be rescanned forever);
+        it carries no validity claim — pending means undecided.
+        """
+        return self._pending_at
+
+    def find(self, blob: str, *, final: bool = True) -> int | None:
+        latest, next_from, pending = _scan_for_key(blob, self._search_from, final=final)
+        self._pending_at = next_from if pending else None
         self._search_from = next_from
         return latest
 
 
 def find_citations_array_key(blob: str) -> int | None:
-    """Return the start of the last ``"citations": [`` key, or ``None``."""
+    """Return the start of the last valid ``"citations": [`` key, or ``None``."""
     return CitationsArrayKeyLocator().find(blob)

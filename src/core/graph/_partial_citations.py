@@ -40,26 +40,20 @@ class PartialCitationScanner:
         self._skip_object = False
         self._string_return = _IN_OBJECT
         self._unicode_remaining = 0
-        # ``_SEEK_KEY`` walks the stream as JSON, not as raw text. A
-        # ``"citations"`` token inside an unescaped answer string is a value,
-        # not the array key, and must never start an array harvest.
-        self._seek_in_string = False
-        self._seek_escape = False
-        self._seek_token_start: int | None = None
-        self._seek_depth = 0
-        # The state machine can lose quote parity on unescaped quotes in the
-        # answer. The shared locator finds the last key followed by ``: [`` so
-        # a nested key or answer text cannot win, and recovery uses the same
-        # search instead of re-implementing it.
+        # The shared locator is the only lock-on authority in SEEK_KEY.
+        # The scanner's own quote tracking flips parity on unescaped
+        # quotes in the answer, so a local token match cannot tell a real
+        # key from an echoed one; recovery uses the same search instead
+        # of re-implementing it.
         self._key_locator = CitationsArrayKeyLocator()
         self.dead = False
 
     def _find_citations_key(self, accumulated: str) -> int | None:
-        # Mid-stream the sole-candidate fallback must stay off: an echoed
-        # token inside the answer is the only candidate until the real root
-        # key streams in, and locking onto it harvests fake citations and
-        # ends the scan. Whole-buffer recovery keeps the fallback.
-        return self._key_locator.find(accumulated, allow_fallback=False)
+        # Mid-stream the locator stays non-final: a candidate whose array
+        # continuation has not arrived yet is pending, so an echoed token
+        # inside the answer cannot lock the scan before its following
+        # prose disqualifies it. Whole-buffer recovery asks final=True.
+        return self._key_locator.find(accumulated, final=False)
 
     @property
     def emitted(self) -> int:
@@ -86,30 +80,10 @@ class PartialCitationScanner:
         while self._cursor < n:
             ch = accumulated[self._cursor]
             if self._state == _SEEK_KEY:
-                if self._seek_in_string:
-                    if self._seek_escape:
-                        self._seek_escape = False
-                    elif ch == "\\":
-                        self._seek_escape = True
-                    elif ch == '"':
-                        self._seek_in_string = False
-                        token_start = self._seek_token_start
-                        self._seek_token_start = None
-                        if (
-                            token_start is not None
-                            and accumulated[token_start : self._cursor] == "citations"
-                            and self._seek_depth == 1
-                        ):
-                            self._cursor += 1
-                            self._state = _SEEK_COLON
-                            continue
-                elif ch == '"':
-                    self._seek_in_string = True
-                    self._seek_token_start = self._cursor + 1
-                elif ch == "{":
-                    self._seek_depth += 1
-                elif ch == "}":
-                    self._seek_depth -= 1
+                # No local lock-on here: the locator (consulted at feed
+                # entry) is the only authority that may leave SEEK_KEY,
+                # by rewinding the cursor to the validated key. This
+                # branch only advances past unscanned text.
                 self._cursor += 1
                 continue
             elif self._state == _SEEK_COLON:
@@ -219,4 +193,15 @@ class PartialCitationScanner:
             ):
                 self.dead = True
                 return []
+        if self._state == _SEEK_KEY and self._emitted == 0:
+            # The locator has not validated a key yet, but a pending
+            # candidate's array may already have streamed past the bound
+            # with no harvest. Same guard as the in-array check, keyed
+            # on the pending candidate instead of a locked array start.
+            pending_at = self._key_locator.pending_at
+            if pending_at is not None:
+                array_open = accumulated.find("[", pending_at)
+                if array_open >= 0 and self._cursor - array_open > _SUICIDE_BYTES:
+                    self.dead = True
+                    return []
         return out

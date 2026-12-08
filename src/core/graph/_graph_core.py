@@ -670,7 +670,11 @@ def _recover_citations(blob: str) -> list[dict[str, Any]]:
     """
     citations: list[dict[str, Any]] = []
     key_at = find_citations_array_key(blob)
-    search_from = key_at + len(CITATIONS_KEY) if key_at is not None else 0
+    if key_at is None:
+        # No locator-validated citations key: scanning from 0 would
+        # promote doc_id objects in unrelated arrays or echoed tokens.
+        return citations
+    search_from = key_at + len(CITATIONS_KEY)
     # Only harvest objects inside the real citations array; a `"doc_id"` in a
     # trailing field or trailing garbage after the array must not be recovered.
     array_open = blob.find("[", search_from)
