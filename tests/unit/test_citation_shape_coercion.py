@@ -287,3 +287,39 @@ async def test_generate_pass_streamed_one_based_ids_match_final_mapping() -> Non
     final_ids = [c["doc_id"] for c in finals[-1]["citations"]]
     assert final_ids == ["docA", "docB"]
     assert streamed == final_ids
+
+
+@pytest.mark.asyncio
+async def test_generate_pass_streamed_mixed_zero_based_ids_match_final() -> None:
+    """A late 0 flips the numbering to 0-based; streamed ids must not flip-flop.
+
+    The prefix [1, 2] alone looks 1-based, but the full list [1, 2, 0] is
+    0-based. Dispatching the prefix with the forced 1-based mapping points
+    references at the wrong documents for the whole stream.
+    """
+    docs = [_doc("docA"), _doc("docB"), _doc("docC")]
+    payload = (
+        '{"final_answer":"real answer",'
+        '"citations":[{"doc_id":1,"anchor":"a"},{"doc_id":2,"anchor":"b"},'
+        '{"doc_id":0,"anchor":"c"}],'
+        '"confidence":0.9}'
+    )
+    llm = _make_llm(_split(payload, 1))
+    result, events = await _patched_pass(
+        llm=llm,
+        sys_msg=MagicMock(),
+        human_msg=MagicMock(),
+        prompt_version="v1",
+        config={},
+        writer=object(),
+        attempt=1,
+        docs=docs,
+    )
+
+    streamed = [
+        o["doc_id"] for n, d in events if n == "citations_add" for o in d["items"]
+    ]
+    finals = [d for n, d in events if n == "citations"]
+    final_ids = [c["doc_id"] for c in finals[-1]["citations"]]
+    assert final_ids == ["docB", "docC", "docA"]
+    assert streamed == final_ids

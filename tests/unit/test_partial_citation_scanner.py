@@ -169,3 +169,19 @@ def test_incremental_echoed_citations_token_does_not_lock_scanner() -> None:
         out = scanner.feed(part1 + _REAL_TAIL)
         assert [(index, obj["anchor"]) for index, obj in out] == [(0, "real-span")]
         assert scanner.emitted == 1
+
+
+def test_empty_duplicate_array_then_real_array_emits_real() -> None:
+    """``"citations": [], "citations": [{...}]`` must not lose the real array.
+
+    Chunk-split feeding locks onto the empty first array as soon as its
+    continuation arrives; the scanner must keep seeking so the duplicate
+    real key (the one whole-buffer parsing chooses) still emits.
+    """
+    blob = '{"citations": [], "citations": [{"doc_id":"aaa","anchor":"alpha"}]}'
+    for step in (len(blob), 1, 5):
+        scanner = PartialCitationScanner()
+        harvested: list[Any] = []
+        for i in range(0, len(blob), step):
+            harvested.extend(obj for _, obj in scanner.feed(blob[: i + step]))
+        assert [obj["doc_id"] for obj in harvested] == ["aaa"], f"step={step}"
