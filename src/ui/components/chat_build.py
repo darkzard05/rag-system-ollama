@@ -8,7 +8,6 @@ from ui.components.common import AVATARS, retry_actions
 from ui.components.doc_analysis.actions import on_cancel as _cancel_rebuild
 from ui.components.doc_analysis.panel import render_document_panel
 from ui.strings import t
-from ui.widget_keys import SAMPLE_QUESTION_STATE_KEY
 
 __all__ = [
     "_cancel_rebuild",
@@ -36,10 +35,6 @@ def get_build_error_actions(error_msg: str) -> dict[str, Any]:
 @st.fragment()
 def _render_build_progress_fragment(sid: str) -> None:
     render_document_panel(sid)
-
-
-def _on_sample_question_click(question: str) -> None:
-    st.session_state[SAMPLE_QUESTION_STATE_KEY] = question
 
 
 def _render_guidance_panel() -> None:

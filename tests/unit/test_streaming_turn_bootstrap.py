@@ -1,8 +1,8 @@
-"""Streaming turn bootstrap contract across all three chat entry points.
+"""Streaming turn bootstrap contract across both chat entry points.
 
 Every path that starts an answer must produce the same streaming placeholder and
 the same three generation flags. The retry path deliberately omits the perf
-clock; the sample-question and submit paths record it.
+clock; the submit path records it.
 """
 
 from __future__ import annotations
@@ -63,18 +63,6 @@ def test_retry_bootstraps_streaming_turn_without_perf_clock() -> None:
     _reset_session()
     chat._retry_stopped_answer(SID, "  재시도 질문  ")
     _assert_bootstrap("  재시도 질문  ", perf_start=None)
-
-
-def test_sample_question_bootstraps_streaming_turn_with_perf_clock() -> None:
-    _reset_session()
-    with (
-        patch.object(chat, "_peek_sample_question", return_value="샘플 질문"),
-        patch.object(chat, "_consume_sample_question", return_value="샘플 질문"),
-        patch.object(chat.time, "perf_counter", return_value=1000.0),
-        patch("ui.components.chat.st", MagicMock()),
-    ):
-        chat.render_chat_input_area()
-    _assert_bootstrap("샘플 질문", perf_start=1000.0)
 
 
 def test_submit_bootstraps_streaming_turn_with_perf_clock() -> None:

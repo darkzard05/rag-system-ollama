@@ -42,7 +42,7 @@ from ui.components.streaming import (
     _finalize_pdf_side_effects,
 )
 from ui.strings import PHASE_KEYWORDS, get_phase_labels, get_short_phase_labels, t
-from ui.widget_keys import MAIN_CHAT_INPUT_KEY, SAMPLE_QUESTION_STATE_KEY
+from ui.widget_keys import MAIN_CHAT_INPUT_KEY
 
 logger = logging.getLogger(__name__)
 
@@ -719,16 +719,6 @@ def _resolve_chat_input_state(sid: str) -> tuple[str, bool]:
     return t("chat_placeholder_next"), False
 
 
-def _consume_sample_question() -> str | None:
-    """Pop and return a pending sample question from session state, if any."""
-    return st.session_state.pop(SAMPLE_QUESTION_STATE_KEY, None)
-
-
-def _peek_sample_question() -> str | None:
-    """Return the pending sample question without consuming it."""
-    return st.session_state.get(SAMPLE_QUESTION_STATE_KEY)
-
-
 def render_chat_input_area() -> None:
     """Renders the native st.chat_input() at the bottom of the chat column.
 
@@ -743,26 +733,8 @@ def render_chat_input_area() -> None:
     """
     current_sid = SessionManager.get_session_id()
 
-    # 샘플 질문은 검증 후에만 소비한다: 준비 미완료면 큐에 남겨 유실을 막고,
-    # 빈 문자열이면 버린다. 유효하면 스트리밍 플레이스홀더를 세운 뒤에도
-    # 입력창을 항상 렌더해 DOM 순서를 유지한다 (ui.render_main_content 계약).
-    pending_raw = _peek_sample_question()
-    if isinstance(pending_raw, str):
-        if not pending_raw.strip():
-            # 빈 샘플 질문은 버리고 입력창 렌더로 진행한다.
-            _consume_sample_question()
-        elif SessionManager.is_ready_for_chat(session_id=current_sid):
-            pending_sample = (_consume_sample_question() or "").strip()
-            SessionManager.add_message("user", pending_sample, session_id=current_sid)
-            _start_streaming_turn(
-                current_sid, pending_sample, turn_start=time.perf_counter()
-            )
-            # 조기 return 금지: 입력창을 항상 렌더해 DOM 순서를 유지한다.
-            # 타임라인 브랜치가 이 run 후반부에서 스트림을 소비한다.
-        # 준비 미완료면 큐에 남겨 유실을 막고 입력창 렌더로 진행한다.
-
     # 생성 중에도 위젯을 disabled로 계속 렌더(입력창 소실 방지).
-    # 재시도(_retry_stopped_answer)나 샘플 질문 경로처럼 입력창·사이드바가
+    # 재시도(_retry_stopped_answer)처럼 입력창·사이드바가
     # is_generating_answer=True 상태에서 먼저 그려진 경우에는 스트리밍 종료 후
     # st.rerun()을 생략하면 사이드바 잠금 및 입력창 안내 문구가 고착되므로 기록한다.
     SessionManager.set(

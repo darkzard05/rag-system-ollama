@@ -1,7 +1,7 @@
 """Rerun-family cleanup guard (TASK 2, TDD failing-first).
 
 수호 조건:
-- 콜백-phase ``st.rerun()`` 0건: ``_cancel_rebuild``/``_on_sample_question_click``
+- 콜백-phase ``st.rerun()`` 0건: ``_cancel_rebuild``
   (chat_build), ``on_new_chat``/``on_refresh_models`` (main),
   ``_confirm_reset_all`` (sidebar). Streamlit 자동 post-callback/위젯-interaction
   리런에 의존하므로 명시 호출 금지.
@@ -55,12 +55,9 @@ def _parse(module: ModuleType) -> ast.Module:
 
 
 def test_no_callback_rerun_in_chat_build() -> None:
-    """chat_build 콜백(_cancel_rebuild/_on_sample_question_click)은 rerun 금지."""
+    """chat_build 콜백(_cancel_rebuild)은 rerun 금지."""
     tree = _parse(chat_build_module)
-    offenders = {
-        name: _rerun_calls_in(name, tree)
-        for name in ("_cancel_rebuild", "_on_sample_question_click")
-    }
+    offenders = {name: _rerun_calls_in(name, tree) for name in ("_cancel_rebuild",)}
     bad = {name: len(calls) for name, calls in offenders.items() if calls}
     assert not bad, f"콜백 내 st.rerun() 잔존: {bad}"
 
