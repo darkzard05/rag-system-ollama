@@ -198,6 +198,92 @@ def test_consume_error_path_clears_annotations_and_plan(monkeypatch) -> None:
         assert (SID, MSG_ID) not in rp._PREWARM_TURN_HASH
 
 
+def _racing_future(interleave) -> Future:
+    fired = {"done": False}
+
+    class RacingFuture(Future):
+        def result(self, timeout=None):
+            if not fired["done"]:
+                fired["done"] = True
+                interleave()
+            return super().result(timeout)
+
+    return RacingFuture()
+
+
+def _setup_streaming_turn(monkeypatch, fut: Future) -> list:
+    from ui.components.reference_plan import note_stream_references
+
+    SessionManager.reset_all_state(SID)
+    SessionManager.set_session_id(SID)
+    SessionManager.set("pdf_file_path", "dummy.pdf", session_id=SID)
+    SessionManager.set("file_hash", "h1", session_id=SID)
+    SessionManager.set("is_generating_answer", True, session_id=SID)
+    SessionManager.add_message("user", "q", session_id=SID)
+    SessionManager.add_message(
+        "assistant", "", msg_type="streaming", msg_id=MSG_ID, session_id=SID
+    )
+    captured: list = []
+
+    class FakeAsyncWorker:
+        def submit(self, coro):
+            captured.append(coro)
+            return fut
+
+    monkeypatch.setattr(async_worker, "AsyncWorker", FakeAsyncWorker)
+    plan = note_stream_references(
+        SID, MSG_ID, DOCUMENTS, CITATIONS, extractor=lambda docs: []
+    )
+    assert plan is not None
+    return captured
+
+
+def test_callback_rechecks_error_turn_after_interleave(monkeypatch) -> None:
+    """Error persisted between attach check and hydration write is honored."""
+    from ui.components.streaming import _finalize_pdf_side_effects
+
+    def interleave() -> None:
+        SessionManager.add_message(
+            "assistant",
+            "partial answer",
+            msg_type="general",
+            msg_id=MSG_ID,
+            documents=DOCUMENTS,
+            citations=CITATIONS,
+            metrics={},
+            thought="",
+            processed_content=None,
+            cancelled=False,
+            error="synthetic streaming failure",
+            session_id=SID,
+        )
+        _finalize_pdf_side_effects(SID, MSG_ID)
+
+    fut = _racing_future(interleave)
+    captured = _setup_streaming_turn(monkeypatch, fut)
+    fut.set_result([{"page": 1, "x0": 0, "y0": 0, "x1": 1, "y1": 1}])
+    for coro in captured:
+        coro.close()
+
+    assert SessionManager.get("pdf_annotations", None, SID) in (None, [])
+
+
+def test_callback_rechecks_reset_after_interleave(monkeypatch) -> None:
+    """Conversation reset between attach check and write is honored."""
+
+    def interleave() -> None:
+        SessionManager.reset_conversation(SID)
+
+    fut = _racing_future(interleave)
+    captured = _setup_streaming_turn(monkeypatch, fut)
+    fut.set_result([{"page": 1, "x0": 0, "y0": 0, "x1": 1, "y1": 1}])
+    for coro in captured:
+        coro.close()
+
+    assert SessionManager.get_messages(session_id=SID) == []
+    assert SessionManager.get("pdf_annotations", None, SID) in (None, [])
+
+
 def test_successful_turn_still_hydrates_annotations(monkeypatch) -> None:
     fut = _run_render(monkeypatch, fail=False)
     message = SessionManager.get_messages(session_id=SID)[-1]
