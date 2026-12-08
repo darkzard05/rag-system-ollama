@@ -27,6 +27,15 @@ from ui.session_sync import StreamlitSessionSync
 client = TestClient(app)
 
 
+def _minimal_pdf_bytes() -> bytes:
+    """파싱 가능한 1페이지 PDF (구조가 깨진 바이트는 업로드 검증에서 400)."""
+    import pymupdf
+
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "hello")
+    return doc.tobytes()
+
+
 @pytest.fixture(autouse=True)
 def cleanup_sessions():
     """Cleanup sessions before and after each test."""
@@ -121,7 +130,7 @@ def test_api_session_isolation():
     headers = {"Authorization": f"Bearer {api_key}"}
 
     # User A tries to upload (ignoring actual processing for isolation check)
-    pdf_content = b"%PDF-1.4 mock content"
+    pdf_content = _minimal_pdf_bytes()
     files = {"file": ("test.pdf", io.BytesIO(pdf_content), "application/pdf")}
 
     # [우회] 업로드 엔드포인트의 무거운 리소스(임베딩 로더, RAGSystem)를 목킹합니다.

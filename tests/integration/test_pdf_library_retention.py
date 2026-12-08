@@ -27,6 +27,15 @@ from core.session import SessionManager
 client = TestClient(app)
 
 
+def _minimal_pdf_bytes() -> bytes:
+    """파싱 가능한 1페이지 PDF (구조가 깨진 바이트는 업로드 검증에서 400)."""
+    import pymupdf
+
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "hello")
+    return doc.tobytes()
+
+
 async def _override_verify_token():
     return "test-user"
 
@@ -63,7 +72,7 @@ def _upload(session_id: str):
     mock_rag_system.return_value.build_pipeline = AsyncMock(
         return_value=("인덱싱 완료", False)
     )
-    pdf = {"file": ("test.pdf", io.BytesIO(b"%PDF-1.4 mock"), "application/pdf")}
+    pdf = {"file": ("test.pdf", io.BytesIO(_minimal_pdf_bytes()), "application/pdf")}
     with (
         patch("src.api.api_server.RAGSystem", mock_rag_system),
         patch(
