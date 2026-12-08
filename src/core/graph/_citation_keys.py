@@ -158,7 +158,23 @@ def _continuation_verdict(blob: str, array_open: int, *, final: bool) -> str:
         cursor += 1
     if cursor >= len(blob):
         return "valid" if final else "pending"
-    return "valid" if blob[cursor] in ",}" else "invalid"
+    if blob[cursor] == "}":
+        return "valid"
+    if blob[cursor] != ",":
+        return "invalid"
+    if final:
+        # Whole-buffer recovery stays lenient: a truncated buffer may end
+        # in prose after the comma and still carry the real citations.
+        return "valid"
+    # Mid-stream a comma only proves a next field when what follows it can
+    # be one: a quoted key or the root close. ``, more prose`` is an echoed
+    # token inside the answer string and must not lock the scanner.
+    cursor += 1
+    while cursor < len(blob) and blob[cursor] in _WHITESPACE:
+        cursor += 1
+    if cursor >= len(blob):
+        return "pending"
+    return "valid" if blob[cursor] in '"}' else "invalid"
 
 
 def _scan_for_key(
