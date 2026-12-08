@@ -181,6 +181,42 @@ def test_dict_shaped_coords_paint() -> None:
     assert max(a["x"] + a["width"] for a in annotations) >= 40.0
 
 
+def test_grounded_table_sentence_paints_only_its_own_line(tmp_path: Any) -> None:
+    """A grounded span starting with "Table 1" is searched, not filtered out.
+
+    The sentence-shape filters used for whole-chunk search drop table
+    captions; for an explicit grounded span that dropped the cited line
+    and fell back to painting the chunk's other sentences instead.
+    """
+    import pymupdf as fitz
+
+    s1 = "Table 1 shows revenue growth across regions in detail"
+    s2 = "The quarterly summary describes stable operations across all regions"
+    s3 = "Additional commentary discusses hiring plans for the coming year"
+    pdf_path = tmp_path / "grounded.pdf"
+    pdf = fitz.open()
+    page = pdf.new_page()
+    page.insert_text((72, 72), s1)
+    page.insert_text((72, 108), s2)
+    page.insert_text((72, 156), s3)
+    pdf.save(str(pdf_path))
+    pdf.close()
+    doc: dict[str, Any] = {
+        "page_content": f"{s1}. {s2}. {s3}.",
+        "metadata": {
+            "doc_id": "d-grounded-table",
+            "page": 1,
+            "file_path": str(pdf_path),
+            "grounded_span": s1,
+        },
+    }
+
+    annotations = extract_annotations_from_docs([doc])
+
+    assert annotations, "grounded table sentence must be searched and painted"
+    assert all(a["y"] < 90 for a in annotations), annotations
+
+
 def _isolated_coord_cache(tmp_path: Any, monkeypatch: Any) -> Any:
     """격리된 임시 coord_cache DB를 연결하고 cache 싱글턴을 반환한다."""
     import asyncio
