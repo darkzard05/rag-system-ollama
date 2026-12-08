@@ -677,11 +677,16 @@ _engine_cache_logger = logging.getLogger("cache.engine_cache")
 class EngineCacheManager:
     @staticmethod
     def get_engine(session_id: str) -> Any | None:
-        rag_engine = SessionManager.get("rag_engine", session_id=session_id)
-        cached_file_hash = SessionManager.get(
-            "rag_engine_file_hash", session_id=session_id
+        # One lock-held snapshot: three separate gets could validate the
+        # previous build's engine against a newer build's session hash
+        # committed between the reads.
+        snapshot = SessionManager.get_many(
+            ["rag_engine", "rag_engine_file_hash", "file_hash"],
+            session_id=session_id,
         )
-        current_file_hash = SessionManager.get("file_hash", session_id=session_id)
+        rag_engine = snapshot.get("rag_engine")
+        cached_file_hash = snapshot.get("rag_engine_file_hash")
+        current_file_hash = snapshot.get("file_hash")
 
         if not rag_engine or cached_file_hash != current_file_hash:
             if rag_engine:

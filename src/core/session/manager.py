@@ -636,6 +636,28 @@ class SessionManager:
         return default
 
     @classmethod
+    def get_many(cls, keys: Any, session_id: str | None = None) -> dict[str, Any]:
+        """여러 키를 세션 락 1회 획득으로 일관되게 읽습니다.
+
+        키별 분리된 get() 호출 사이에 다른 빌드가 커밋하면 서로 다른
+        시점의 값이 섞인다 (엔진 쌍 검증 등). 이 메서드는 단일 스냅샷을
+        반환하며 값은 get()와 동일하게 복사한다. 폴백 저장소만 읽는다
+        (엔진 등 SSoT 전용 키의 원자 스냅샷이 목적).
+        """
+        sid = session_id or cls.get_session_id()
+        result: dict[str, Any] = {}
+        with cls._session_lock_ctx(sid, create=False) as lock:
+            if lock is None:
+                return result
+            state = cls._fallback_sessions.get(sid)
+            if state is None:
+                return result
+            for key in keys:
+                if key in state:
+                    result[key] = cls._copy_value(state[key])
+        return result
+
+    @classmethod
     def any_session_flag(cls, *keys: str) -> bool:
         """활성 세션 중 지정된 플래그 키가 하나라도 참(truthy)인지 확인합니다.
 
