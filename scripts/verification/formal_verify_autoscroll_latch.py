@@ -34,6 +34,8 @@ Events map to code in ``src/ui/ui.py::inject_custom_css`` (JS string):
     force_timer     the 50 ms setTimeout after submit (307, 314)
     rerun           observer disconnect/reinstall + initial-yank gate (155-159,
                     323-328)
+    reset           conversation-reset generation mismatch observed at inject
+                    time clears userScrolledUp without writing scrollTop
 """
 
 from __future__ import annotations
@@ -78,6 +80,7 @@ class Faults:
     no_own_yank_guard: bool = False
     no_yank_scroll_sync: bool = False
     force_on_every_rerun: bool = False
+    no_reset_latch_clear: bool = False
 
 
 @dataclass(frozen=True)
@@ -216,6 +219,17 @@ def source_tether() -> list[str]:
         count=2,
     )
     require(
+        "reset_generation_token",
+        r"const resetGeneration = ",
+        js,
+    )
+    require(
+        "reset_clears_latch",
+        r"scrollState\.resetGeneration !== resetGeneration[\s\S]{0,200}?"
+        r"scrollState\.userScrolledUp = false;",
+        js,
+    )
+    require(
         "initial_yank_once",
         r"if \(!scrollState\.initialYanked\) \{\{\s*"
         r"scrollState\.initialYanked = true;\s*"
@@ -269,6 +283,7 @@ def enabled_events(state: State) -> list[Event]:
     if state.pending_forces:
         events.append(("force_timer",))
     events.append(("rerun",))
+    events.append(("reset",))
     return events
 
 
@@ -430,6 +445,18 @@ def apply_event(state: State, event: Event, faults: Faults) -> tuple[State, list
             )
         return after, violations
 
+    if kind == "reset":
+        # The inject-time generation check clears the latch (no scrollTop
+        # write itself); setupChatObserver then ends with the non-force
+        # scrollToBottom(false), which schedules the follow yank.
+        if faults.no_reset_latch_clear and state.up:
+            violations.append(
+                "RESET_DOES_NOT_CLEAR_LATCH: conversation reset left "
+                "userScrolledUp=true"
+            )
+            return state, violations
+        return schedule(replace(state, up=False), force=False), violations
+
     raise ValueError(f"unknown event: {kind!r}")
 
 
@@ -528,6 +555,7 @@ def check(
             "no_own_yank_guard": faults.no_own_yank_guard,
             "no_yank_scroll_sync": faults.no_yank_scroll_sync,
             "force_on_every_rerun": faults.force_on_every_rerun,
+            "no_reset_latch_clear": faults.no_reset_latch_clear,
         },
     }
     return summary, findings
@@ -547,6 +575,11 @@ def self_test(depth: int, max_states: int) -> int:
             "BOTTOM_STICK",
         ),
         ("force_on_every_rerun", Faults(force_on_every_rerun=True), "FORCE_BUDGET"),
+        (
+            "no_reset_latch_clear",
+            Faults(no_reset_latch_clear=True),
+            "RESET_DOES_NOT_CLEAR_LATCH",
+        ),
     )
     failed = 0
     for name, faults, expected in cases:
@@ -601,7 +634,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     if args.json:
         report = {
             "generated_at": datetime.now(timezone.utc).isoformat(),
-            "sync_commit": "02c6258db1867999457a8523b1b4cd5407954f2d",
+            "sync_commit": "58cd80156ecde6a3fdd98e8d8dc1a93a15a3d0b4",
             "layer_a_failures": tether_failures,
             "layer_b": summary,
             "findings": findings,
