@@ -491,17 +491,6 @@ def _make_prewarm_done_callback(
         # 생기므로 이 세션 전용 복사본으로 교체한다.
         if isinstance(annotations, list):
             annotations = list(annotations)
-        # A resubmission replaces the registry future for this signature;
-        # the superseded future must not overwrite the newer hydration
-        # when it finishes late.
-        with _registry_lock:
-            current_future = _PREWARM_FUTURES.get(docs_signature)
-        if current_future is not None and current_future is not fut:
-            logger.debug(
-                "[PREFETCH] 대체된 prewarm future의 하이드레이션 생략: %s",
-                docs_signature,
-            )
-            return
         try:
             # 제출 시점의 해시를 사용한다. 완료 시점의 세션 해시는 그 사이
             # 새 문서가 업로드됐을 수 있어 이전 좌표를 잘못 스탬프한다.
@@ -509,8 +498,23 @@ def _make_prewarm_done_callback(
             # 것이므로 건너뛴다. 세션도 여전히 해시가 없으면 제출과 같은
             # 상태이므로 None으로 스탬프한다.
             resolved_hash = file_hash
-            if resolved_hash is None and SessionManager.get("file_hash", None, sid):
+            current_hash = SessionManager.get("file_hash", None, sid)
+            if resolved_hash is None and current_hash:
                 logger.debug("[PREFETCH] 제출 해시 없음으로 prewarm 하이드레이션 생략")
+                return
+            if (
+                resolved_hash is not None
+                and current_hash
+                and resolved_hash != current_hash
+            ):
+                # The session document changed after submission (a resubmit
+                # for the new hash supersedes this future). Dropping here
+                # is per-session: another session sharing the signature
+                # keeps its own captured hash and still hydrates.
+                logger.debug(
+                    "[PREFETCH] 제출 후 해시가 바뀐 prewarm 하이드레이션 생략: %s",
+                    msg_id,
+                )
                 return
             # Revalidate under the session lock at write time: the attach
             # wrapper checked earlier, but the turn may since have been
