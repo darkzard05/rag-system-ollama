@@ -140,25 +140,48 @@ def normalize_text_for_dedup(text: object) -> str:
     return re.sub(r"\s+", " ", text).strip().lower()
 
 
+def as_list(value: object) -> list[Any]:
+    """List/tuple payloads pass through as a list; anything else is empty.
+
+    One boundary normalization for documents/citations payloads so a
+    malformed scalar (``citations=1``, ``documents="x"`` from a corrupt
+    persisted message) degrades to no rows instead of crashing iteration
+    at every consumer.
+    """
+    return list(value) if isinstance(value, (list, tuple)) else []
+
+
+_PAGE_DIGITS_RE = re.compile(r"\+?\d+")
+
+
 def coerce_page(value: object) -> int | None:
     """메타데이터/인용/점프 토큰의 페이지 값을 1 이상 정수로 정규화한다.
 
     Single source for page coercion across reference rendering and viewer
     token consumption: bools, non-integers, and unparseable strings are
     ``None`` so callers fall back explicitly instead of truncating or
-    crashing on ``int()``.
+    crashing on ``int()``. Strings must be plain integer form — routing
+    them through ``float()`` also accepted ``"1e3"``, ``"1_0"``, and
+    precision-loss forms like ``"1.0000000000000001"``, rendering and
+    jumping to pages nobody cited.
     """
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
         return value if value >= 1 else None
-    if isinstance(value, (float, str)):
-        try:
-            number = float(value.strip()) if isinstance(value, str) else value
-        except ValueError:
+    if isinstance(value, float):
+        if math.isfinite(value) and value.is_integer() and 1 <= value <= 1e18:
+            return int(value)
+        return None
+    if isinstance(value, str):
+        text = value.strip()
+        if _PAGE_DIGITS_RE.fullmatch(text) is None:
             return None
-        if math.isfinite(number) and number.is_integer() and number >= 1:
-            return int(number)
+        digits = text.lstrip("+").lstrip("0") or "0"
+        if len(digits) > 18:
+            return None
+        number = int(digits)
+        return number if number >= 1 else None
     return None
 
 

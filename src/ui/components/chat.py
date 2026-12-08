@@ -28,6 +28,7 @@ from core.session import SessionManager
 from ui.components.chat_autoscroll import render_autoscroll_sentinel
 from ui.components.common import (
     AVATARS,
+    as_list,
     format_chat_display_text,
     resolve_pdf_annotations,
     retry_actions,
@@ -75,6 +76,11 @@ def render_message(
     citations = citations or kwargs.get("citations")
     cancelled = bool(kwargs.get("cancelled", False))
     process_steps = process_steps or kwargs.get("process_steps") or []
+    # Boundary normalization (shared single source): scalar payloads from
+    # corrupt persisted messages degrade to empty instead of crashing.
+    documents = as_list(documents)
+    citations = as_list(citations)
+    process_steps = as_list(process_steps)
 
     with (
         st.chat_message(role, avatar=avatar_icon)
@@ -370,8 +376,8 @@ def _final_status_line(
     스트리밍 tail과 완료 메시지 렌더가 공유한다. 판단 근거가 전혀 없으면
     빈 문자열을 반환하고 호출자는 캡션을 그리지 않는다 (팬텀 캡션 금지).
     """
-    steps = [s for s in (process_steps or []) if isinstance(s, str) and s.strip()]
-    n_cit = len([c for c in (citations or []) if isinstance(c, dict)])
+    steps = [s for s in as_list(process_steps) if isinstance(s, str) and s.strip()]
+    n_cit = len([c for c in as_list(citations) if isinstance(c, dict)])
     total = (metrics or {}).get("total_time", 0)
     has_time = isinstance(total, (int, float)) and total > 0
     if not steps and n_cit == 0 and not has_time:

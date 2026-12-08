@@ -187,6 +187,8 @@ def _reset_prewarm_registries() -> Any:
         rp._PREWARM_PLAN_HASH.clear()
         rp._PREWARM_TURN_HASH.clear()
         rp._PREWARM_TURN_FUTURE.clear()
+        rp._PREWARM_TURN_SEQ.clear()
+        rp._PREWARM_SESSION_SEQ.clear()
         rp._PREWARM_CALLBACK_ATTACHED.clear()
     rp._DOCS_SIG_CACHE.clear()
     SessionManager.reset_all_state(_PREWARM_SID)
@@ -201,6 +203,8 @@ def _reset_prewarm_registries() -> Any:
         rp._PREWARM_PLAN_HASH.clear()
         rp._PREWARM_TURN_HASH.clear()
         rp._PREWARM_TURN_FUTURE.clear()
+        rp._PREWARM_TURN_SEQ.clear()
+        rp._PREWARM_SESSION_SEQ.clear()
         rp._PREWARM_CALLBACK_ATTACHED.clear()
     SessionManager.reset_all_state(_PREWARM_SID)
 

@@ -21,6 +21,7 @@ import streamlit as st
 from common.utils import doc_stable_id, fast_hash
 from core.session import SessionManager
 from ui.components.common import (
+    as_list,
     coerce_page,
     get_doc_metadata,
     navigate_to_page,
@@ -143,6 +144,8 @@ def render_reference_list(
     기존 ``_handle_page_jump`` 콜백 경로를 그대로 사용해
     ``pdf_target_page(manual)`` 토큰을 세팅한다 (P0 콜백 계약 유지).
     """
+    documents = as_list(documents)
+    citations = as_list(citations)
     if not documents and not citations:
         return False
 
@@ -250,7 +253,7 @@ def is_ghost_state(
     citations: list[dict[str, Any]] | None,
 ) -> bool:
     """Ghost 조건: sources 문서 도착 + 인용 미도착 (스켈레톤 선행 렌더)."""
-    return bool(documents) and not citations
+    return bool(as_list(documents)) and not as_list(citations)
 
 
 def ordered_reference_view(
@@ -274,16 +277,18 @@ def ordered_reference_view(
 
     순수 함수다(Streamlit 호출 없음 — 단위 테스트 직접 검증 가능).
     """
+    # Boundary normalization: a scalar payload (citations=1 from a corrupt
+    # persisted message) degrades to empty instead of crashing iteration.
+    docs_list = as_list(documents)
+    citations_list = as_list(citations)
     # 1. 인용 데이터 수집
     doc_citations = [
-        c
-        for c in (citations or [])
-        if isinstance(c, dict) and c.get("doc_id") is not None
+        c for c in citations_list if isinstance(c, dict) and c.get("doc_id") is not None
     ]
-    if not doc_citations and documents:
+    if not doc_citations and docs_list:
         seen_keys = set()
         fallback_citations = []
-        for d in documents:
+        for d in docs_list:
             meta = get_doc_metadata(d)
             raw_sec = meta.get("current_section", "문서 본문")
             sec = raw_sec if isinstance(raw_sec, str) else "문서 본문"
@@ -304,7 +309,7 @@ def ordered_reference_view(
     doc_text_map: dict[str, str] = {}
     doc_raw_map: dict[str, str] = {}
 
-    for d in documents or []:
+    for d in docs_list:
         sid = doc_stable_id(d)
         coerced_doc_page = _coerce_page(get_doc_metadata(d).get("page"))
         if coerced_doc_page is not None:
@@ -420,9 +425,11 @@ def _render_references_content(
     generating: bool = False,
     show_caption: bool = True,
 ) -> bool:
+    documents = as_list(documents)
+    citations = as_list(citations)
     _t_recompute = time.perf_counter()
-    _n_recompute_docs = len(documents or [])
-    _n_recompute_cits = len(citations or [])
+    _n_recompute_docs = len(documents)
+    _n_recompute_cits = len(citations)
 
     def _log_recompute() -> None:
         logger.info(
@@ -511,8 +518,8 @@ def render_generation_expander(
     generating: bool,
     status_text: str = "Answer generation",
 ) -> None:
-    documents = msg.get("documents") or []
-    citations = msg.get("citations") or []
+    documents = as_list(msg.get("documents"))
+    citations = as_list(msg.get("citations"))
     thought = (msg.get("thought") or "").strip()
     msg_id = msg.get("msg_id") or ""
     has_references = bool(documents or citations)

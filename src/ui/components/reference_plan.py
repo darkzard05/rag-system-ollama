@@ -83,6 +83,12 @@ _PREWARM_TURN_HASH: dict[tuple[str, str], str | None] = {}
 #: 턴별 최신 prewarm future identity. 재제출(세션 해시 변경 등)이 같은 턴의
 #: future를 교체하면, 뒤늦게 끝나는 옛 future는 이 기록과 어긋나므로 버린다.
 _PREWARM_TURN_FUTURE: dict[tuple[str, str], int] = {}
+#: 턴별 제출 순번과 세션별 최신 순번. 새 턴이 제출된 뒤 늦게 완료되는 이전
+#: 턴의 future는 세션 최신 순번과 어긋나므로 pdf_annotations를 덮어쓰지 못한다
+#: (per-turn 검사는 같은 턴 안의 재제출만 막을 수 있었다).
+_PREWARM_TURN_SEQ: dict[tuple[str, str], int] = {}
+_PREWARM_SESSION_SEQ: dict[str, int] = {}
+_PREWARM_SUBMIT_SEQ = 0
 _registry_lock = threading.Lock()
 
 #: done 콜백 등록 여부. future는 문서 서명별로 공유되지만 각 턴과 각 플랜은
@@ -260,6 +266,10 @@ def _evict_if_needed_locked() -> None:
         _PREWARM_TURN_HASH.pop(next(iter(_PREWARM_TURN_HASH)))
     while len(_PREWARM_TURN_FUTURE) > _MAX_ACTIVE_PLANS:
         _PREWARM_TURN_FUTURE.pop(next(iter(_PREWARM_TURN_FUTURE)))
+    while len(_PREWARM_TURN_SEQ) > _MAX_ACTIVE_PLANS:
+        _PREWARM_TURN_SEQ.pop(next(iter(_PREWARM_TURN_SEQ)))
+    while len(_PREWARM_SESSION_SEQ) > _MAX_ACTIVE_PLANS:
+        _PREWARM_SESSION_SEQ.pop(next(iter(_PREWARM_SESSION_SEQ)))
 
 
 def _discard_subscriptions_locked(docs_signature: str) -> None:
@@ -285,6 +295,7 @@ def note_stream_references(
     락을 잡지 않으며, 투기적 최적화이므로 어떤 실패에도 스트리밍을 깨지 않고
     ``None`` 을 반환한다.
     """
+    global _PREWARM_SUBMIT_SEQ
     from common.async_worker import AsyncWorker
     from core.session import SessionManager
 
@@ -352,6 +363,13 @@ def note_stream_references(
             _PREWARM_FILE_HASH[plan.docs_signature] = own_file_hash
             _PREWARM_PLAN_HASH[plan.docs_signature] = plan.plan_hash
             _evict_if_needed_locked()
+        # Stamp a fresh sequence only when this turn's future actually
+        # changes. A finalize re-note reusing the pending future must not
+        # supersede its own already-attached callback.
+        if _PREWARM_TURN_FUTURE.get((sid, msg_id)) != id(future):
+            _PREWARM_SUBMIT_SEQ += 1
+            _PREWARM_TURN_SEQ[(sid, msg_id)] = _PREWARM_SUBMIT_SEQ
+            _PREWARM_SESSION_SEQ[sid] = _PREWARM_SUBMIT_SEQ
         _PREWARM_TURN_FUTURE[(sid, msg_id)] = id(future)
         file_hash = own_file_hash
 
@@ -391,6 +409,8 @@ def _attach_prewarm_done_callback(
     except (AttributeError, TypeError, ValueError):
         pre_persistence = False
         turn_generation = None
+    with _registry_lock:
+        turn_seq = _PREWARM_TURN_SEQ.get((sid, msg_id))
 
     def _forget_subscription() -> None:
         with _registry_lock:
@@ -442,7 +462,7 @@ def _attach_prewarm_done_callback(
             return
         try:
             _make_prewarm_done_callback(
-                sid, docs_signature, file_hash, msg_id, turn_generation
+                sid, docs_signature, file_hash, msg_id, turn_generation, turn_seq
             )(done)
         finally:
             _forget_subscription()
@@ -468,6 +488,7 @@ def _make_prewarm_done_callback(
     file_hash: str | None = None,
     msg_id: str | None = None,
     turn_generation: int | None = None,
+    turn_seq: int | None = None,
 ) -> Callable[[Future[list[dict[str, Any]]]], None]:
     """prewarm 완료 시 ``SessionManager.pdf_annotations`` 를 채운다.
 
@@ -538,6 +559,16 @@ def _make_prewarm_done_callback(
                         msg_id,
                     )
                     return
+            if msg_id is not None and not SessionManager.get(
+                "pdf_file_path", None, sid
+            ):
+                # The document pointer was cleared after submission: a
+                # pending prewarm must not recreate highlights for a
+                # document the session no longer has.
+                logger.debug(
+                    "[PREFETCH] 문서가 제거된 세션의 하이드레이션 생략: %s", msg_id
+                )
+                return
             # Revalidate under the session lock at write time: the attach
             # wrapper checked earlier, but the turn may since have been
             # persisted as an error or the conversation reset. Holding the
@@ -591,6 +622,18 @@ def _make_prewarm_done_callback(
                             msg_id,
                         )
                         return
+                    # Cross-turn supersession: a newer turn submitted after
+                    # this one owns the session's single pdf_annotations
+                    # slot, so this stale completion must not overwrite it.
+                    if turn_seq is not None:
+                        with _registry_lock:
+                            latest_seq = _PREWARM_SESSION_SEQ.get(sid)
+                        if latest_seq is not None and latest_seq != turn_seq:
+                            logger.debug(
+                                "[PREFETCH] 새 턴으로 대체된 prewarm 생략: %s",
+                                msg_id,
+                            )
+                            return
                 existing = state.get("pdf_annotations")
                 if isinstance(existing, dict):
                     had_annotations = bool(existing.get("annotations"))
@@ -749,6 +792,7 @@ def discard_reference_plan(sid: str, msg_id: str) -> None:
     with _registry_lock:
         _ACTIVE_PLANS.pop((sid, msg_id), None)
         _PREWARM_TURN_HASH.pop((sid, msg_id), None)
+        _PREWARM_TURN_SEQ.pop((sid, msg_id), None)
         # Tombstone instead of pop: a pending future for this turn must
         # recognize itself as superseded when it completes late. A later
         # note for the same turn overwrites the tombstone with its id.

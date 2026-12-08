@@ -250,6 +250,44 @@ def _get_pdf_page_bytes(pdf_path: str, file_hash: str, page: int) -> bytes:
         return b""
 
 
+def _valid_annotations(annotations: object) -> list[dict]:
+    """Annotations safe to hand to ``pdf_viewer`` on either render path.
+
+    Drops non-dict entries, entries without a strict integer page, and
+    entries whose stated geometry is non-numeric, non-finite, negative, or
+    non-positive in size. Unstated fields pass through untouched, matching
+    the memo guard in ``cache.coord_cache``.
+    """
+    if not isinstance(annotations, (list, tuple)):
+        return []
+    valid: list[dict] = []
+    for item in annotations:
+        if not isinstance(item, dict):
+            continue
+        if coerce_page(item.get("page")) is None:
+            continue
+        ok = True
+        for key in ("x", "y", "width", "height"):
+            if key not in item:
+                continue
+            value = item[key]
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                ok = False
+                break
+            if not math.isfinite(float(value)):
+                ok = False
+                break
+            if key in ("x", "y") and value < 0:
+                ok = False
+                break
+            if key in ("width", "height") and value <= 0:
+                ok = False
+                break
+        if ok:
+            valid.append(dict(item))
+    return valid
+
+
 def _page_scoped_annotations(annotations: list, current_page: int) -> list[dict]:
     """현재 페이지 주석만 골라 1페이지 기준으로 변환한다.
 
@@ -264,13 +302,9 @@ def _page_scoped_annotations(annotations: list, current_page: int) -> list[dict]
     for item in annotations:
         if not isinstance(item, dict):
             continue
-        raw = item.get("page")
-        if raw is None:
-            continue
-        try:
-            page_no = int(raw)
-        except (TypeError, ValueError):
-            page_no = None
+        # Strict page coercion (shared single source): int(1.5) would
+        # truncate to page 1 and int(inf) raises OverflowError.
+        page_no = coerce_page(item.get("page"))
         if page_no is None or page_no != current_page:
             continue
         moved = dict(item)
@@ -541,7 +575,10 @@ def render_pdf_viewer(pdf_path, current_page, file_hash):
         from streamlit_pdf_viewer import pdf_viewer  # lazy: PDF 표시 시에만 import
 
         sid = SessionManager.get_session_id()
-        annotations = resolve_pdf_annotations(sid, file_hash)
+        # Validate once at this boundary so both the single-page and the
+        # full-document fallback paths only ever hand pdf_viewer dicts
+        # with a strict page and finite stated geometry.
+        annotations = _valid_annotations(resolve_pdf_annotations(sid, file_hash))
         scoped_annotations = _page_scoped_annotations(annotations, current_page)
         annotations_sig = (
             fast_hash(
