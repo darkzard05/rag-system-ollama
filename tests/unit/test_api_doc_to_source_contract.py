@@ -106,6 +106,18 @@ def test_merge_citations_add_payload_malformed_fields_do_not_crash() -> None:
     assert merged == [{"doc_id": "keep"}, {"doc_id": "new"}]
 
 
+def test_merge_citations_add_tolerates_unhashable_page_and_section() -> None:
+    """Dedupe keys must canonicalize page/section instead of hashing raw values."""
+    for bad_cit in (
+        {"doc_id": "d", "page": [], "section": "s"},
+        {"doc_id": "d", "page": {}, "section": "s"},
+        {"doc_id": "d", "page": 1, "section": []},
+        {"doc_id": "d", "page": 1, "section": {"x": 1}},
+    ):
+        merged = merge_citations_add([], items=[bad_cit], base_index=0, arr_len=99)
+        assert len(merged) == 1
+
+
 def test_merge_citations_add_filters_non_dict_items() -> None:
     merged = merge_citations_add(
         [],

@@ -188,6 +188,80 @@ def test_rows_cache_key_covers_docs_beyond_max_rows() -> None:
     assert "CHANGED target excerpt body" in second_label
 
 
+def test_render_tolerates_unhashable_page_and_doc_id_values() -> None:
+    """Unhashable page/doc_id/metadata shapes must not crash cache-key building."""
+    doc = {
+        "page_content": "alpha span",
+        "metadata": {"doc_id": [1], "page": 1},
+    }
+    citations = [{"doc_id": "d1", "page": [], "text_span": "alpha span"}]
+    st_mock = MagicMock()
+    with patch.object(refs, "st", st_mock):
+        assert render_reference_list("m-unhashable", [doc], citations) is True
+    assert _button_calls(st_mock)
+
+    doc_none_meta = {"page_content": "beta span", "metadata": None}
+    st_mock2 = MagicMock()
+    with patch.object(refs, "st", st_mock2):
+        assert render_reference_list("m-none-meta", [doc_none_meta]) is True
+
+
+def test_render_cache_key_canonicalizes_page_values() -> None:
+    """page=True must not hit the cached rows built for page=1."""
+    doc = _doc(5, "alpha span here", doc_id="d1")
+    st_mock = MagicMock()
+    with patch.object(refs, "st", st_mock):
+        assert (
+            render_reference_list(
+                "m-page-bool",
+                [doc],
+                [{"doc_id": "d1", "page": 1, "text_span": "alpha span"}],
+            )
+            is True
+        )
+    first = _button_calls(st_mock)[0].args[0]
+    assert ":gray[p.1]" in first
+
+    st_mock2 = MagicMock()
+    with patch.object(refs, "st", st_mock2):
+        assert (
+            render_reference_list(
+                "m-page-bool",
+                [doc],
+                [{"doc_id": "d1", "page": True, "text_span": "alpha span"}],
+            )
+            is True
+        )
+    second = _button_calls(st_mock2)[0].args[0]
+    assert ":gray[p.5]" in second
+
+
+def test_ordered_view_tolerates_malformed_section_types() -> None:
+    """Non-string section values normalize to empty instead of crashing."""
+    from ui.components.chat_references import ordered_reference_view
+
+    docs = [
+        {
+            "page_content": "alpha span",
+            "metadata": {"doc_id": "doc-a", "page": 1},
+        }
+    ]
+    for bad_section in ([1], 5, 1.5, True, {"x": 1}, {1}, b"sec"):
+        entries, _ = ordered_reference_view(
+            docs,
+            [
+                {
+                    "doc_id": "doc-a",
+                    "page": 1,
+                    "section": bad_section,
+                    "text_span": "alpha span",
+                }
+            ],
+        )
+        assert [e["page"] for e in entries] == [1], bad_section
+        assert entries[0]["section"] == ""
+
+
 def test_empty_documents_returns_false() -> None:
     """문서/인용이 모두 비면 見出 없이 False."""
     ok, st_mock = _render([])
