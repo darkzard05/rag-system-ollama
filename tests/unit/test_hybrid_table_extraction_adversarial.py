@@ -1,0 +1,153 @@
+"""Hybrid gate correctness on real ruled-table shapes (interrogate pins).
+
+Adversarial review found three routing defects in the first gate:
+small cell-rect tables (4 rects) routed plain and lost all cell text,
+per-cell segment grids below the length thresholds lost table structure,
+and the borderless ``"text"`` strategy was silently replaced by plain
+extraction. Each case below builds a real PDF page and requires the
+hybrid output to equal the direct configured-strategy output.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pymupdf = pytest.importorskip("pymupdf")
+import pymupdf4llm  # noqa: E402
+
+from core.document_processor import _to_markdown_pages  # noqa: E402
+
+pymupdf4llm.use_layout(False)
+
+KW = {
+    "page_chunks": True,
+    "extract_words": False,
+    "graphics_limit": 5000,
+    "fontsize_limit": 3,
+    "ignore_code": False,
+    "write_images": False,
+    "margins": [0, 72, 0, 72],
+    "show_progress": False,
+}
+PROD_STRATEGY = "lines_strict"
+
+
+def _filler(doc: object, label: str = "Plain filler page.") -> None:
+    page = doc.new_page(width=612, height=792)  # type: ignore[attr-defined]
+    page.insert_text((100, 120), label, fontsize=12)  # type: ignore[attr-defined]
+
+
+def _texts(chunks: list[dict]) -> list[str]:
+    return [c["text"] for c in chunks]
+
+
+def _assert_equal(doc: object, pages: list[int], strategy: str) -> None:
+    direct = pymupdf4llm.to_markdown(  # type: ignore[attr-defined]
+        doc, pages=pages, table_strategy=strategy, **KW
+    )
+    hybrid = _to_markdown_pages(doc, pages, table_strategy=strategy, **KW)
+    assert _texts(hybrid) == _texts(direct)
+
+
+def test_small_cell_rect_table_not_routed_plain(tmp_path: object) -> None:
+    """2x2 cell-rect table: <6 rects must still route strict (text loss pin)."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    for r in range(2):
+        for c in range(2):
+            page.draw_rect(
+                (100 + c * 180, 100 + r * 70, 280 + c * 180, 170 + r * 70),
+                width=0.8,
+            )
+            page.insert_text((106 + c * 180, 125 + r * 70), f"LineA{r}{c}", fontsize=11)
+            page.insert_text((106 + c * 180, 145 + r * 70), f"LineB{r}{c}", fontsize=11)
+    _filler(doc)
+    path = str(tmp_path / "cellrects.pdf")  # type: ignore[operator]
+    doc.save(path)
+    doc.close()
+    doc = pymupdf.open(path)
+    try:
+        _assert_equal(doc, [0, 1], PROD_STRATEGY)
+    finally:
+        doc.close()
+
+
+def test_cell_segment_grid_structure_preserved(tmp_path: object) -> None:
+    """Per-cell segments (100pt x 18pt) merge into full rules: structure pin."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    x0, y0, cw, rh, cols, rows = 100, 100, 100, 18, 3, 4
+    for r in range(rows + 1):
+        for c in range(cols):
+            page.draw_line(
+                (x0 + c * cw, y0 + r * rh), (x0 + (c + 1) * cw, y0 + r * rh), width=0.8
+            )
+    for c in range(cols + 1):
+        for r in range(rows):
+            page.draw_line(
+                (x0 + c * cw, y0 + r * rh), (x0 + c * cw, y0 + (r + 1) * rh), width=0.8
+            )
+    vals = [
+        ["A1", "B1", "C1"],
+        ["A2", "B2", "C2"],
+        ["A3", "B3", "C3"],
+        ["A4", "B4", "C4"],
+    ]
+    for r in range(rows):
+        for c in range(cols):
+            page.insert_text(
+                (x0 + c * cw + 6, y0 + r * rh + 13), vals[r][c], fontsize=10
+            )
+    _filler(doc)
+    _filler(doc, "Plain page three text.")
+    path = str(tmp_path / "cellseg.pdf")  # type: ignore[operator]
+    doc.save(path)
+    doc.close()
+    doc = pymupdf.open(path)
+    try:
+        _assert_equal(doc, [0, 1, 2], PROD_STRATEGY)
+    finally:
+        doc.close()
+
+
+def test_booktabs_rules_route_strict(tmp_path: object) -> None:
+    """Booktabs table (long hlines, no verticals) must route strict."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    for y in (396, 417, 489, 510, 532):
+        page.draw_line((112, y), (502, y), width=0.8)
+    for i, s in enumerate(["Metric One", "Metric Two", "Metric Three"]):
+        page.insert_text((120, 430 + i * 30), s, fontsize=11)
+    _filler(doc)
+    path = str(tmp_path / "booktabs.pdf")  # type: ignore[operator]
+    doc.save(path)
+    doc.close()
+    doc = pymupdf.open(path)
+    try:
+        _assert_equal(doc, [0, 1], PROD_STRATEGY)
+    finally:
+        doc.close()
+
+
+def test_text_strategy_passthrough(tmp_path: object) -> None:
+    """Borderless 'text' strategy: hybrid must not replace it with plain."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    rows = [
+        ("Name", "Age", "City"),
+        ("Ann", "30", "Seoul"),
+        ("Bob", "25", "Busan"),
+        ("Cat", "41", "Incheon"),
+    ]
+    for i, row in enumerate(rows):
+        for c, v in enumerate(row):
+            page.insert_text((100 + c * 120, 120 + i * 22), v, fontsize=11)
+    _filler(doc)
+    path = str(tmp_path / "textstrat.pdf")  # type: ignore[operator]
+    doc.save(path)
+    doc.close()
+    doc = pymupdf.open(path)
+    try:
+        _assert_equal(doc, [0, 1], "text")
+    finally:
+        doc.close()

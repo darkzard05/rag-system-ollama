@@ -197,55 +197,141 @@ def _parallel_extract_enabled() -> bool:
     return os.environ.get("RAG_PARALLEL_EXTRACT", "0") == "1"
 
 
-# Hybrid table extraction thresholds (points). ``find_tables`` costs
-# ~250ms/page but can only detect ruled tables, so pages with table-like
-# vector graphics (long horizontal rules, long vertical rules, or stroke
-# rectangles) keep the configured strategy and the rest are extracted with
-# ``table_strategy=None`` — byte-identical text on pages where the strict
-# strategy detects no table (verified on 2201.07520v1.pdf: only pages
-# routed strict change output). Thresholds bias toward recall: a missed
-# candidate only loses markdown table formatting, never page text, and a
-# false candidate only costs the strict extraction for that page.
-_TABLE_MIN_LONG_HLINES = 3
-_TABLE_MIN_LONG_VLINES = 3
-_TABLE_MIN_STROKE_RECTS = 6
+# Hybrid table extraction gate. ``find_tables`` costs ~250ms/page, so
+# pages are pre-scanned for ruled-table graphics and only candidate pages
+# keep the configured strategy; the rest extract with
+# ``table_strategy=None``. The scan must err toward candidates: routing a
+# real table page to the plain path can drop cell text entirely (the
+# plain extractor treats ruled-cell text as graphics), not just lose
+# markdown formatting. Real tables come in two shapes, both gated here:
+# (1) booktabs-style: >=2 long horizontal rules sharing an x-range (a
+# header rule pair under one table heading) — verticals optional, since
+# many published tables have none; (2) cell-segment grids: merged
+# collinear segments form >=2 horizontals crossed by >=2 verticals;
+# (3) any >=2 stroked cell rectangles. A lone header rule or a figure
+# axis pair has no partner and stays plain. Doubt (scan error,
+# mock-shaped pages, non-ruled strategy) falls back to the
+# configured-strategy extraction for the whole range.
+_TABLE_RULE_MERGE_TOL_PT = 2.0
+_TABLE_MIN_HLINES = 2
+_TABLE_MIN_VLINES = 2
+_TABLE_MIN_STROKE_RECTS = 2
 _TABLE_LONG_HLINE_PT = 120.0
-_TABLE_LONG_VLINE_PT = 40.0
+
+
+def _merged_rule_spans(
+    segments: list[tuple[float, float, float]], axis: int
+) -> list[tuple[float, float, float]]:
+    """Merge collinear segments on one axis into ruling spans.
+
+    Each segment is ``(fixed, lo, hi)`` where ``fixed`` is the y (axis 0)
+    or x (axis 1) coordinate. Segments on the same line whose intervals
+    touch or overlap become one span — per-cell rules merge into the
+    full-width ruling a table detector would see.
+    """
+    spans: list[tuple[float, float, float]] = []
+    for fixed, lo, hi in sorted(segments):
+        if spans and abs(spans[-1][0] - fixed) <= _TABLE_RULE_MERGE_TOL_PT:
+            prev_fixed, prev_lo, prev_hi = spans[-1]
+            if lo <= prev_hi + _TABLE_RULE_MERGE_TOL_PT:
+                spans[-1] = (prev_fixed, min(prev_lo, lo), max(prev_hi, hi))
+                continue
+        spans.append((fixed, lo, hi))
+    return spans
+
+
+def _has_crossing_rules(
+    h_segments: list[tuple[float, float, float]],
+    v_segments: list[tuple[float, float, float]],
+) -> bool:
+    """True when merged rules form a grid: >=2 horizontals crossed by
+    >=2 verticals that span between them (or vice versa)."""
+    if len(h_segments) < _TABLE_MIN_HLINES or len(v_segments) < _TABLE_MIN_VLINES:
+        return False
+    h_top = min(f for f, _, _ in h_segments)
+    h_bot = max(f for f, _, _ in h_segments)
+    tol = _TABLE_RULE_MERGE_TOL_PT
+
+    crossing_v = [
+        seg for seg in v_segments if seg[1] <= h_top + tol and seg[2] >= h_bot - tol
+    ]
+    if len(crossing_v) < _TABLE_MIN_VLINES:
+        return False
+    crossing_h = [
+        seg
+        for seg in h_segments
+        if any(lo - tol <= seg[0] <= hi + tol for _, lo, hi in crossing_v)
+    ]
+    return len(crossing_h) >= _TABLE_MIN_HLINES
+
+
+def _has_booktabs_rules(
+    h_spans: list[tuple[float, float, float]],
+) -> bool:
+    """True when >=2 long horizontal rules share an x-range (booktabs).
+
+    Only rules at least ``_TABLE_LONG_HLINE_PT`` wide count, and a pair
+    must overlap on x — stacked figure axes at different x-ranges do not
+    pair up.
+    """
+    long_spans = [
+        (fixed, lo, hi) for fixed, lo, hi in h_spans if hi - lo >= _TABLE_LONG_HLINE_PT
+    ]
+    if len(long_spans) < _TABLE_MIN_HLINES:
+        return False
+    for i in range(len(long_spans)):
+        for j in range(i + 1, len(long_spans)):
+            _, lo1, hi1 = long_spans[i]
+            _, lo2, hi2 = long_spans[j]
+            overlap = min(hi1, hi2) - max(lo1, lo2)
+            if overlap >= _TABLE_LONG_HLINE_PT * 0.5:
+                return True
+    return False
 
 
 def _table_candidate_pages(doc: Any, pages: list[int]) -> set[int]:
     """Pages whose vector graphics look like a ruled table.
 
-    Raises on any unexpected page/drawing shape — the caller falls back
-    to the plain configured-strategy extraction for the whole range.
+    A page is a candidate when its merged ruling segments cross into a
+    grid (the shape ``find_tables`` can detect) or it carries stroked
+    cell rectangles. Raises ``TypeError``/``AttributeError`` on any
+    unexpected page/drawing shape (including mock objects whose
+    ``get_drawings()`` does not return a real list) — the caller falls
+    back to the configured-strategy extraction for the whole range.
     """
     candidates: set[int] = set()
     for idx in pages:
-        hlines = 0
-        vlines = 0
+        page = doc[idx]
+        drawings = page.get_drawings()
+        if not isinstance(drawings, list):
+            raise TypeError(f"get_drawings() returned {type(drawings).__name__}")
+        h_segments: list[tuple[float, float, float]] = []
+        v_segments: list[tuple[float, float, float]] = []
         rects = 0
-        for drawing in doc[idx].get_drawings():
-            for item in drawing.get("items") or []:
+        for drawing in drawings:
+            items = drawing.get("items")
+            if items is None:
+                items = []
+            if not isinstance(items, list):
+                raise TypeError(f"drawing items is {type(items).__name__}")
+            for item in items:
                 if not item:
                     continue
                 kind = item[0]
                 if kind == "l":
                     p1, p2 = item[1], item[2]
-                    if (
-                        abs(p1.y - p2.y) <= 1.5
-                        and abs(p1.x - p2.x) >= _TABLE_LONG_HLINE_PT
-                    ):
-                        hlines += 1
-                    elif (
-                        abs(p1.x - p2.x) <= 1.5
-                        and abs(p1.y - p2.y) >= _TABLE_LONG_VLINE_PT
-                    ):
-                        vlines += 1
+                    x1, y1, x2, y2 = float(p1.x), float(p1.y), float(p2.x), float(p2.y)
+                    if abs(y1 - y2) <= 1.5 and abs(x1 - x2) > 1.5:
+                        h_segments.append((y1, min(x1, x2), max(x1, x2)))
+                    elif abs(x1 - x2) <= 1.5 and abs(y1 - y2) > 1.5:
+                        v_segments.append((x1, min(y1, y2), max(y1, y2)))
                 elif kind == "re":
                     rects += 1
+        merged_h = _merged_rule_spans(h_segments, axis=0)
+        merged_v = _merged_rule_spans(v_segments, axis=1)
         if (
-            hlines >= _TABLE_MIN_LONG_HLINES
-            or vlines >= _TABLE_MIN_LONG_VLINES
+            _has_crossing_rules(merged_h, merged_v)
+            or _has_booktabs_rules(merged_h)
             or rects >= _TABLE_MIN_STROKE_RECTS
         ):
             candidates.add(idx)
@@ -262,10 +348,11 @@ def _to_markdown_pages(
     """Extract ``pages`` with pymupdf4llm, skipping ``find_tables`` on
     pages that cannot contain a ruled table.
 
-    Single-call passthrough when the strategy is falsy, the range has one
-    page, every page is a candidate, the candidate scan fails, or a
-    sub-extraction returns an unexpected chunk count — in every doubt the
-    configured strategy extraction runs exactly as before.
+    Single-call passthrough when the strategy is falsy or not a ruled-line
+    strategy (``"text"`` detects borderless columns the ruling scan cannot
+    see), the range has one page, every page is a candidate, the candidate
+    scan fails, or a sub-extraction returns an unexpected chunk count — in
+    every doubt the configured strategy extraction runs exactly as before.
     """
     import pymupdf4llm
 
@@ -277,7 +364,11 @@ def _to_markdown_pages(
             **kwargs,
         )
 
-    if not table_strategy or len(pages) <= 1:
+    if (
+        not table_strategy
+        or not str(table_strategy).startswith("lines")
+        or len(pages) <= 1
+    ):
         return _call(pages, table_strategy)
     try:
         candidates = _table_candidate_pages(doc, pages)
