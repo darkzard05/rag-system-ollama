@@ -68,8 +68,9 @@ def test_malformed_citations_add_does_not_crash_stream_events() -> None:
 
 
 def test_merge_citations_add_negative_base_index_is_clamped() -> None:
+    """A negative base_index is a malformed batch: drop it, keep existing."""
     empty = merge_citations_add([], items=[{"doc_id": "a"}], base_index=-1, arr_len=1)
-    assert empty == [{"doc_id": "a"}]
+    assert empty == []
 
     merged = merge_citations_add(
         [{"doc_id": "a"}, {"doc_id": "b"}],
@@ -77,8 +78,26 @@ def test_merge_citations_add_negative_base_index_is_clamped() -> None:
         base_index=-1,
         arr_len=3,
     )
-    assert merged[1] == {"doc_id": "b"}
-    assert {"doc_id": "c"} in merged
+    assert merged == [{"doc_id": "a"}, {"doc_id": "b"}]
+
+
+def test_merge_citations_add_payload_malformed_fields_do_not_crash() -> None:
+    """Non-int base_index and non-list items degrade to a safe no-op merge."""
+    from ui.components.streaming_core import _merge_citations_add_payload
+
+    existing = [{"doc_id": "keep"}]
+    for payload in (
+        {"items": [], "base_index": "x", "arr_len": 0},
+        {"items": 5, "base_index": 0, "arr_len": 0},
+        {"items": True, "base_index": 0, "arr_len": 0},
+        {"items": [], "base_index": {"bad": 1}, "arr_len": 0},
+        {"items": [{"doc_id": "new"}], "base_index": None, "arr_len": "x"},
+    ):
+        merged, _attempt = _merge_citations_add_payload(
+            list(existing), payload, None, payload.get("attempt")
+        )
+        assert isinstance(merged, list)
+        assert {"doc_id": "keep"} in merged
 
 
 def test_merge_citations_add_filters_non_dict_items() -> None:
