@@ -376,7 +376,12 @@ VECTOR_STORE_CACHE_DIR: str = str(
 # prompts 섹션은 config.yml의 rag.prompts 아래에 있음
 _prompts_config = _rag_config.get("prompts") or {}
 TOKEN_ESTIMATION_PROXY: str = _prompts_config.get("token_estimation_proxy", "")
-ANALYSIS_PROTOCOL: str = _prompts_config.get("analysis_protocol", "")
+# analysis_protocol was a character-identical copy of token_estimation_proxy
+# in config.yml (one trailing space aside). Keep a single source of truth:
+# fall back to the proxy text when the dedicated key is absent.
+ANALYSIS_PROTOCOL: str = (
+    _prompts_config.get("analysis_protocol") or TOKEN_ESTIMATION_PROXY
+)
 GRADING_CONFIG: dict = _prompts_config.get("grading", {})
 PROMPT_TEMPLATES_CONFIG: dict = _prompts_config.get("prompt_templates", {})
 GRADE_PROMPT_CONFIG: dict = _prompts_config.get("grade", {})
