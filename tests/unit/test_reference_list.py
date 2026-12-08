@@ -274,6 +274,25 @@ def test_ordered_view_tolerates_malformed_section_types() -> None:
         assert entries[0]["section"] == ""
 
 
+def test_ordered_view_fallback_tolerates_malformed_doc_section_and_page() -> None:
+    """No-citation fallback keying must not hash raw malformed section/page."""
+    from ui.components.chat_references import ordered_reference_view
+
+    docs = [
+        {
+            "page_content": "alpha span",
+            "metadata": {"doc_id": "doc-a", "current_section": [], "page": []},
+        },
+        {
+            "page_content": "beta span",
+            "metadata": {"doc_id": "doc-b", "current_section": {"x": 1}, "page": {}},
+        },
+    ]
+    entries, _ = ordered_reference_view(docs, [])
+    assert [e["page"] for e in entries] == [1, 1]
+    assert all(isinstance(e["section"], str) for e in entries)
+
+
 def test_empty_documents_returns_false() -> None:
     """문서/인용이 모두 비면 見出 없이 False."""
     ok, st_mock = _render([])
