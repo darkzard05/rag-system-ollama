@@ -428,6 +428,13 @@ def _attach_prewarm_done_callback(
                 for msg in messages:
                     if isinstance(msg, dict) and msg.get("msg_id") == msg_id:
                         turn_found = True
+                        if msg.get("error"):
+                            # Error turns skip annotation hydration
+                            # (_finalize_pdf_side_effects contract); a
+                            # prewarm submitted mid-stream must not write
+                            # pdf_annotations when it completes later.
+                            _forget_subscription()
+                            return
                         persisted = msg.get("documents") or []
                         if persisted and _docs_signature(persisted) != docs_signature:
                             _forget_subscription()

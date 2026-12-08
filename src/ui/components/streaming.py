@@ -28,6 +28,7 @@ from ui.components.common import format_chat_display_text
 from ui.components.reference_plan import (
     adopt_prewarmed_annotations,
     captured_prewarm_file_hash,
+    discard_reference_plan,
     note_stream_references,
 )
 
@@ -207,7 +208,12 @@ def _finalize_pdf_side_effects(sid: str, msg_id: str) -> None:
                 break
 
     # 오류 턴 또는 문서 없음 → 주석 생략
-    if has_error or not documents:
+    if has_error:
+        # Drop the turn's active plan so the already-submitted prewarm
+        # callback cannot hydrate annotations for this error turn.
+        discard_reference_plan(sid, msg_id)
+        return
+    if not documents:
         return
 
     try:
