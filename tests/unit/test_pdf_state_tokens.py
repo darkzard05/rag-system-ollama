@@ -140,6 +140,49 @@ def test_malformed_token_shapes_self_clean(
         assert SessionManager.get("pdf_target_page", session_id=SID) is None
 
 
+def test_malformed_ts_tokens_self_clean(
+    pdf_state: dict[str, object],
+) -> None:
+    """Huge/non-finite ts tokens are discarded instead of raising or jumping."""
+    for bad_ts in (10**1000, float("nan"), float("inf"), "nan", "inf"):
+        _set_token({"page": 3, "source": "auto", "ts": bad_ts})
+        SessionManager.set("current_page", 2, SID)
+
+        state = viewer_module._resolve_pdf_state()
+        assert state is not None
+        assert state["current_page"] == 2
+        assert SessionManager.get("pdf_target_page", session_id=SID) is None
+
+
+def test_present_none_token_is_removed(
+    pdf_state: dict[str, object],
+) -> None:
+    """An explicitly present None token is cleaned from both stores."""
+    _set_token(None)
+    pdf_state["pdf_target_page"] = None
+    SessionManager.set("current_page", 2, SID)
+
+    state = viewer_module._resolve_pdf_state()
+    assert state is not None
+    assert state["current_page"] == 2
+    absent = object()
+    assert SessionManager.get("pdf_target_page", absent, session_id=SID) is absent
+    assert "pdf_target_page" not in pdf_state
+
+
+def test_malformed_manual_nav_ts_does_not_crash_auto_token(
+    pdf_state: dict[str, object],
+) -> None:
+    """A malformed manual-nav timestamp is treated as no manual navigation."""
+    _set_token({"page": 3, "source": "auto", "ts": 1.0})
+    SessionManager.set("manual_nav_ts", "abc", SID)
+
+    state = viewer_module._resolve_pdf_state()
+    assert state is not None
+    assert state["current_page"] == 3
+    assert SessionManager.get("pdf_target_page", session_id=SID) is None
+
+
 def test_token_cleaned_when_no_pdf_loaded(
     pdf_state: dict[str, object],
 ) -> None:
