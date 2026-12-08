@@ -96,6 +96,7 @@ def _warmup_faiss_import() -> None:
 _preload_lock: asyncio.Lock | None = None
 _preload_loop: asyncio.AbstractEventLoop | None = None
 _preload_scheduled: bool = False
+_preload_task: asyncio.Task[None] | None = None
 # 사용자 작업 중 프리로드 단계 진입 시 idle 대기 간격/전체 데드라인(초).
 _PRELOAD_IDLE_POLL_S = 0.5
 _PRELOAD_IDLE_WAIT_DEADLINE_S = 120.0
@@ -225,11 +226,12 @@ async def _schedule_model_preload() -> None:
     # 테스트 환경(CI/유닛)에서는 pytest-asyncio가 테스트마다 이벤트 루프를 교체하므로
     # 프리로드 태스크가 루프 닫힘 시 모델별 Lock을 잡은 채 좌초되어 후속 테스트가
     # Lock.acquire에서 영원히 대기하는 데드락을 유발합니다.
-    global _preload_lock, _preload_loop, _preload_scheduled
+    global _preload_lock, _preload_loop, _preload_scheduled, _preload_task
     if is_test_env():
         logger.info("[RAG] [PRELOAD] 테스트 환경 — 프리로드 스킵")
         return
     current_loop = asyncio.get_running_loop()
+    scheduled_loop = _preload_loop
     # T1 unified rule (strategy A, best-effort variant): recreate on loop
     # change ONLY when idle. A foreign loop arriving while preload holds the
     # lock skips instead of forking (double warmup) or joining a foreign-bound
@@ -249,11 +251,20 @@ async def _schedule_model_preload() -> None:
         _preload_lock = lock
         _preload_loop = current_loop
     async with lock:
-        if _preload_scheduled:
+        task = _preload_task
+        if task is not None and not task.done():
+            # Still running — on this loop or a live foreign one. Scheduling
+            # a second warmup would only duplicate work.
+            return
+        if _preload_scheduled and scheduled_loop is current_loop:
+            # Already scheduled (and finished) on this loop: once per loop.
+            # A finished task on a since-closed loop must not block here —
+            # its cancellation never reset the flag, so fall through and
+            # schedule fresh on the new loop.
             return
         _preload_scheduled = True
         try:
-            asyncio.create_task(_preload_model())
+            _preload_task = asyncio.create_task(_preload_model())
         except Exception:
             logger.warning("[RAG] [PRELOAD] 프리로드 태스크 생성 실패", exc_info=True)
 
