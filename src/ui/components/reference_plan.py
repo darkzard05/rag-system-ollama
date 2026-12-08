@@ -81,6 +81,10 @@ _PREWARM_FILE_HASH: dict[str, str | None] = {}
 #: 문서 서명별 마지막 제출 플랜. 스냅샷은 인용의 text_span도 포함하므로
 #: 인용이 바뀌면 같은 문서라도 새 추출을 제출해야 한다.
 _PREWARM_PLAN_HASH: dict[str, str] = {}
+#: 턴별 제출 시점 file_hash. 문서 서명만으로는 세션 해시가 다른 두 세션이
+#: 같은 서명을 공유할 수 있어(문서에 file_hash가 없으면 source로 대체),
+#: 재사용/채택은 제출 세션의 해시가 일치할 때만 허용한다.
+_PREWARM_TURN_HASH: dict[tuple[str, str], str | None] = {}
 _registry_lock = threading.Lock()
 
 #: done 콜백 등록 여부. future는 문서 서명별로 공유되지만 각 턴과 각 플랜은
@@ -285,6 +289,8 @@ def _evict_if_needed_locked() -> None:
         _PREWARM_FILE_HASH.pop(evicted_signature, None)
         _PREWARM_PLAN_HASH.pop(evicted_signature, None)
         _discard_subscriptions_locked(evicted_signature)
+    while len(_PREWARM_TURN_HASH) > _MAX_ACTIVE_PLANS:
+        _PREWARM_TURN_HASH.pop(next(iter(_PREWARM_TURN_HASH)))
 
 
 def _discard_subscriptions_locked(docs_signature: str) -> None:
@@ -337,12 +343,19 @@ def note_stream_references(
     except Exception as exc:
         logger.debug("[PREFETCH] 플랜 계산 생략: %s", exc)
         return None
+    # 이 턴의 제출 시점 해시는 이 세션에서만 읽는다. 다른 세션이 제출한
+    # future를 재사용하더라도 스탬프는 재사용 세션의 해시를 써야 하며,
+    # 해시가 다르면 애초에 재사용하지 않고 새로 제출한다.
+    own_file_hash = SessionManager.get("file_hash", None, sid)
     with _registry_lock:
         _ACTIVE_PLANS[(sid, msg_id)] = plan
+        _PREWARM_TURN_HASH[(sid, msg_id)] = own_file_hash
         future = _PREWARM_FUTURES.get(plan.docs_signature)
         if (
             future is None
             or _PREWARM_PLAN_HASH.get(plan.docs_signature) != plan.plan_hash
+            or plan.docs_signature not in _PREWARM_FILE_HASH
+            or _PREWARM_FILE_HASH.get(plan.docs_signature) != own_file_hash
         ):
             snapshot = _snapshot_documents(documents, citations)
             if extractor is None:
@@ -358,13 +371,11 @@ def note_stream_references(
             except RuntimeError as exc:
                 logger.warning("[PREFETCH] prewarm 제출 실패: %s", exc)
                 return plan
-            file_hash = SessionManager.get("file_hash", None, sid)
             _PREWARM_FUTURES[plan.docs_signature] = future
-            _PREWARM_FILE_HASH[plan.docs_signature] = file_hash
+            _PREWARM_FILE_HASH[plan.docs_signature] = own_file_hash
             _PREWARM_PLAN_HASH[plan.docs_signature] = plan.plan_hash
             _evict_if_needed_locked()
-        else:
-            file_hash = _PREWARM_FILE_HASH.get(plan.docs_signature)
+        file_hash = own_file_hash
 
     _attach_prewarm_done_callback(
         future, sid, msg_id, plan.docs_signature, plan.plan_hash, file_hash
@@ -494,6 +505,10 @@ def _make_prewarm_done_callback(
             return
         # 성공: future는 레지스트리에 남긴다. adopt가 완료된 future를 hit로
         # 소비하고 그때 제거하므로, 여기서 제거하면 finalize가 miss로 빗나간다.
+        # 공유 future의 리스트를 세션에 그대로 저장하면 세션 간 별칭이
+        # 생기므로 이 세션 전용 복사본으로 교체한다.
+        if isinstance(annotations, list):
+            annotations = list(annotations)
         try:
             # 제출 시점의 해시를 사용한다. 완료 시점의 세션 해시는 그 사이
             # 새 문서가 업로드됐을 수 있어 이전 좌표를 잘못 스탬프한다.
@@ -583,6 +598,11 @@ def adopt_prewarmed_annotations(
     expected_docs_signature = _docs_signature(documents)
     expected_plan_hash = _expected_plan_hash(expected_docs_signature, citations)
     with _registry_lock:
+        # 이 adopt 시도는 턴 기록을 소비한다. 기록이 있는 턴은 제출 세션의
+        # 해시와 레지스트리 future의 해시가 같을 때만 채택한다. 기록이 없는
+        # 턴(수동 시드 경로)은 기존 동작을 유지한다.
+        turn_hash_present = (sid, msg_id) in _PREWARM_TURN_HASH
+        turn_hash = _PREWARM_TURN_HASH.pop((sid, msg_id), None)
         active = _ACTIVE_PLANS.get((sid, msg_id))
         if active is None or active.docs_signature != expected_docs_signature:
             _ACTIVE_PLANS.pop((sid, msg_id), None)
@@ -592,8 +612,12 @@ def adopt_prewarmed_annotations(
             return None
         future = _PREWARM_FUTURES.get(active.docs_signature)
         docs_signature = active.docs_signature
+        registry_hash = _PREWARM_FILE_HASH.get(docs_signature)
         _ACTIVE_PLANS.pop((sid, msg_id), None)
     if future is None:
+        return None
+    if turn_hash_present and registry_hash != turn_hash:
+        logger.info("[PREFETCH] prewarm 해시 불일치로 채택 생략 msg_id=%s", msg_id)
         return None
     try:
         annotations = future.result(timeout=0)
@@ -604,7 +628,7 @@ def adopt_prewarmed_annotations(
             msg_id,
             docs_signature,
             active.plan_hash,
-            _PREWARM_FILE_HASH.get(docs_signature),
+            registry_hash,
         )
         logger.info(
             "[PERF] join-block msg_id=%s took %.3fs prewarmed=pending",
@@ -629,10 +653,13 @@ def adopt_prewarmed_annotations(
         msg_id,
         time.perf_counter() - _t_join,
     )
-    return annotations
+    # 공유 future의 리스트를 그대로 반환하면 호출자 세션이 다른 세션과
+    # 같은 객체를 변이하게 된다. 채택 세션 전용 복사본을 반환한다.
+    return list(annotations) if isinstance(annotations, list) else annotations
 
 
 def discard_reference_plan(sid: str, msg_id: str) -> None:
     """해당 턴의 활성 플랜을 폐기한다 (취소/오류 턴 정리용)."""
     with _registry_lock:
         _ACTIVE_PLANS.pop((sid, msg_id), None)
+        _PREWARM_TURN_HASH.pop((sid, msg_id), None)
