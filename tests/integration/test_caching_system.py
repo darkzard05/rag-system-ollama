@@ -331,6 +331,13 @@ class TestDiskCacheSecurity:
         with tempfile.TemporaryDirectory() as tmp_dir:
             cache_dir = Path(tmp_dir) / "cache"
             cache = DiskCache(cache_dir=str(cache_dir))
+            from security.cache_security import CacheSecurityManager
+
+            cache.security_manager = CacheSecurityManager(
+                security_level="medium",
+                trusted_paths=[str(cache_dir)],
+                check_permissions=False,
+            )
 
             key = "secure_key"
             value = {"data": "sensitive_info"}
