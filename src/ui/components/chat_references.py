@@ -2,7 +2,6 @@
 
 ``chat.py`` (P3 분리)에서 이동한 참조 전용 렌더 함수들을 모아둔다:
 - ``_handle_page_jump`` / ``_handle_doc_jump`` — 참조 페이지/doc 이동 콜백
-- ``_extract_reference_pages`` — 문서 메타데이터에서 참조 페이지 추출
 - ``_render_references_content`` — 익스팬더 내 페이지/doc 점프 본문
 - ``render_generation_expander`` — 답변 세부정보(메트릭/단계/참조) 통합 익스팬더
 
@@ -28,7 +27,6 @@ from ui.strings import t
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    "_extract_reference_pages",
     "_handle_page_jump",
     "_render_references_content",
     "clear_reference_rows_cache",
@@ -232,20 +230,6 @@ def render_reference_list(
             help=t("ref_jump_help").format(page=page),
         )
     return True
-
-
-def _extract_reference_pages(documents: list[Any]) -> list[int]:
-    """문서 메타데이터에서 참조 페이지 번호 목록을 추출합니다."""
-    pages: set[int] = set()
-    for d in documents:
-        meta = get_doc_metadata(d)
-        with contextlib.suppress(ValueError, TypeError):
-            page = meta.get("page")
-            if page is not None:
-                pages.add(int(page))
-            for pg in meta.get("pages") or []:
-                pages.add(int(pg))
-    return sorted(pages)
 
 
 def _normalize_text_for_dedup(text: object) -> str:

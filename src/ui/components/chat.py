@@ -1067,7 +1067,6 @@ def _render_streaming_with_write_stream(
 
 # isort: off
 from ui.components.chat_references import (  # noqa: E402
-    _extract_reference_pages,
     _handle_page_jump,
     _render_references_content,
     normalize_excerpt,
@@ -1086,7 +1085,6 @@ from ui.components.chat_build import (  # noqa: E402
 # (F401 의도적 무시 — 내부 호출자는 본문에서 재-export된 이름을 사용).
 __all__ = [
     "_cancel_rebuild",
-    "_extract_reference_pages",
     "_friendly_stream_error",
     "_handle_page_jump",
     "_render_build_progress_block",
