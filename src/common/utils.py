@@ -575,12 +575,16 @@ def _ranked_doc_indices(
             doc_page = int(meta.get("page", 1))
         except (TypeError, ValueError):
             doc_page = 1
+        # Page rank is only a fallback for citations that carry no doc_id
+        # at all. Enriched citations always carry both, and OR-ing the page
+        # rank would pull every sibling chunk on the cited page into the
+        # highlight set.
         best = min(
             doc_rank.get(stable_id, 10**9),
             doc_rank.get(str(meta.get("doc_id", "")), 10**9)
             if meta.get("doc_id") is not None
             else 10**9,
-            page_rank.get(doc_page, 10**9),
+            10**9 if doc_rank else page_rank.get(doc_page, 10**9),
         )
         if best >= 10**9:
             continue
