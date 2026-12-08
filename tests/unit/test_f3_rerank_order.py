@@ -42,12 +42,13 @@ def test_merge_adjacent_chunks_preserves_rerank_order():
 
     # 기대 결과:
     # 1. chunk2와 chunk1은 같은 페이지(1)이고 인접하므로 병합되어야 함.
-    # 2. 병합된 결과의 첫 번째 문서(head)는 리랭크 순서 상 먼저 나타난 doc_chunk2(또는 병합된 그룹)여야 함.
-    # 기존 코드(sorted 적용)였다면 chunk_index=1 인 chunk1이 앞으로 강제 정렬되었을 것임.
+    # 2. 병합 그룹의 위치는 리랭크 순서상 먼저 나타난 chunk2의 자리(첫 번째)를 유지한다.
+    #    (전역 정렬 시절의 그룹 재배치 금지 — 70e7180의 의도)
+    # 3. 그룹 내부 본문은 문서 순서(chunk1 → chunk2)로 읽혀야 한다. 리랭크 순서는
+    #    그룹 간 순서에만 적용되고, 병합된 연속 문맥을 역순으로 읽히면 문장이 깨진다.
     assert len(merged) == 2
-    # 리랭크 순서(chunk2가 앞)가 유지되어야 하므로, 병합된 문서의 본문은 "Content of chunk 2"로 시작해야 함.
     content = merged[0].page_content
     idx2 = content.find("Content of chunk 2")
     idx1 = content.find("Content of chunk 1")
-    assert idx2 < idx1, "리랭크 순서(chunk 2가 chunk 1보다 우선)가 파괴되었습니다."
+    assert idx1 < idx2, "병합 본문이 문서 순서가 아닙니다."
     assert merged[1].metadata["page"] == 2

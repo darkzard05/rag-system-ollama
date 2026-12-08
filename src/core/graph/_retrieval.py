@@ -797,12 +797,31 @@ def _merge_adjacent_chunks(
                 is_consecutive = abs(next_idx - curr_idx) <= 1
 
             if is_consecutive:
-                existing_doc.page_content += "\n\n" + doc.page_content
-                existing_doc.metadata["end_index"] = (
-                    next_end if next_end is not None else curr_end
-                )
                 curr_idx = _safe_int(curr_m.get("chunk_index"))
-                existing_doc.metadata["chunk_index"] = max(next_idx, curr_idx)
+                # Rank order may place the later chunk first. The merged
+                # context must still read in document order, so an earlier
+                # chunk is prepended and the span shrinks to its start.
+                next_before = (
+                    next_start is not None
+                    and curr_start is not None
+                    and next_start < curr_start
+                ) or (next_start is None and curr_start is None and next_idx < curr_idx)
+                if next_before:
+                    existing_doc.page_content = (
+                        doc.page_content + "\n\n" + existing_doc.page_content
+                    )
+                    if next_start is not None:
+                        existing_doc.metadata["start_index"] = next_start
+                    if curr_end is None:
+                        existing_doc.metadata["end_index"] = next_end
+                    if "chunk_index" in next_m and "chunk_index" in curr_m:
+                        existing_doc.metadata["chunk_index"] = min(next_idx, curr_idx)
+                else:
+                    existing_doc.page_content += "\n\n" + doc.page_content
+                    existing_doc.metadata["end_index"] = (
+                        next_end if next_end is not None else curr_end
+                    )
+                    existing_doc.metadata["chunk_index"] = max(next_idx, curr_idx)
                 existing_doc.metadata["rerank_score"] = max(
                     _safe_score(curr_m.get("rerank_score")), next_score
                 )
