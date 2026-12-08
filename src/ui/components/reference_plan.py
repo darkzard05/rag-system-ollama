@@ -89,7 +89,7 @@ _registry_lock = threading.Lock()
 
 #: done 콜백 등록 여부. future는 문서 서명별로 공유되지만 각 턴과 각 플랜은
 #: 자신만의 콜백을 필요로 한다. (docs_signature, plan_hash, sid, msg_id)
-_PREWARM_CALLBACK_ATTACHED: set[tuple[str, str, str, str]] = set()
+_PREWARM_CALLBACK_ATTACHED: set[tuple[str, str, str, str, int]] = set()
 
 
 def _normalize_text(text: object) -> str:
@@ -396,7 +396,10 @@ def _attach_prewarm_done_callback(
     생성 시점과 adopt 시점, 그리고 이미 완료된 future를 재사용하는 경로가
     모두 여기를 지나므로 각 턴은 정확히 한 번 하이드레이션된다.
     """
-    key = (docs_signature, plan_hash, sid, msg_id)
+    # The future identity is part of the key: a mid-turn resubmission (the
+    # session hash changed) replaces the registry future under the same
+    # docs/plan signature, and the new future needs its own subscription.
+    key = (docs_signature, plan_hash, sid, msg_id, id(fut))
     with _registry_lock:
         if key in _PREWARM_CALLBACK_ATTACHED:
             return
@@ -524,6 +527,17 @@ def _make_prewarm_done_callback(
         # 생기므로 이 세션 전용 복사본으로 교체한다.
         if isinstance(annotations, list):
             annotations = list(annotations)
+        # A resubmission replaces the registry future for this signature;
+        # the superseded future must not overwrite the newer hydration
+        # when it finishes late.
+        with _registry_lock:
+            current_future = _PREWARM_FUTURES.get(docs_signature)
+        if current_future is not None and current_future is not fut:
+            logger.debug(
+                "[PREFETCH] 대체된 prewarm future의 하이드레이션 생략: %s",
+                docs_signature,
+            )
+            return
         try:
             # 제출 시점의 해시를 사용한다. 완료 시점의 세션 해시는 그 사이
             # 새 문서가 업로드됐을 수 있어 이전 좌표를 잘못 스탬프한다.
