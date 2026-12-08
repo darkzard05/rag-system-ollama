@@ -37,10 +37,16 @@ def _render_coord_cache_warnings() -> None:
     """좌표 캐시 읽기 실패 문서마다 per-source 경고를 출력합니다.
 
     coord_cache_error 마커는 document_hydrator가 실패한 파일 단위로 설정하며,
-    세션 documents에서 감지해 사용자에게 '하이라이트를 불러올 수 없습니다'를
-    명시적으로 보여준다. 다른 소스 렌더링을 막지 않는다.
+    스트리밍이 어시스턴트 턴에 영속한 documents에서 감지해 사용자에게
+    '하이라이트를 불러올 수 없습니다'를 명시적으로 보여준다. 다른 소스
+    렌더링을 막지 않는다. (세션 키 ``documents``에는 생산자가 없다.)
     """
-    documents = SessionManager.get("documents", []) or []
+    messages = SessionManager.get_messages() or []
+    documents: list = []
+    for msg in reversed(messages):
+        if isinstance(msg, dict) and msg.get("documents"):
+            documents = msg["documents"]
+            break
     if not documents:
         return
     failed = 0

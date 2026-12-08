@@ -163,11 +163,23 @@ def test_coord_warnings_deduped_to_one_per_cause() -> None:
         _doc_with_coord_error("b.pdf"),
         _doc_with_coord_error("c.pdf"),
     ]
+    # Production source: documents persisted on the latest assistant turn.
+    from core.session import SessionManager
+
+    sid = "coord-warning-deadend"
+    SessionManager.reset()
+    SessionManager.init_session(sid)
+    SessionManager.set_session_id(sid)
+    SessionManager.add_message(
+        "assistant",
+        "answer",
+        msg_type="general",
+        msg_id="mwarn",
+        documents=docs,
+        session_id=sid,
+    )
     fake_st = MagicMock()
-    with (
-        patch.object(viewer_module, "st", fake_st),
-        patch.object(viewer_module.SessionManager, "get", return_value=docs),
-    ):
+    with patch.object(viewer_module, "st", fake_st):
         viewer_module._render_coord_cache_warnings()
     assert fake_st.warning.call_count == 1, (
         f"cause별 1건이어야 하나 {fake_st.warning.call_count}회 호출"
