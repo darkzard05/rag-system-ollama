@@ -952,6 +952,9 @@ def on_new_chat() -> None:
 
     current_sid = SessionManager.get_session_id()
     SessionManager.reset_conversation(current_sid)
+    # Per-message streaming HTML caches belong to the cleared conversation.
+    for key in [k for k in st.session_state if str(k).startswith("_stream_html_")]:
+        del st.session_state[key]
     # 버튼 위젯 interaction 자체가 리런을 유발하므로 명시 rerun 금지 (중복 리런 방지).
 
 

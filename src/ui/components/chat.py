@@ -191,9 +191,25 @@ def _render_build_error_message(msg: dict[str, Any]) -> None:
         ui_error(str(error_text))
 
 
+def _prune_stream_html_caches(messages: list[dict[str, Any]]) -> None:
+    """Drop _stream_html_* caches whose message no longer exists."""
+    live_ids = {
+        str(m.get("msg_id", ""))
+        for m in messages
+        if isinstance(m, dict) and m.get("msg_id")
+    }
+    for key in list(st.session_state.keys()):
+        key_str = str(key)
+        if key_str.startswith("_stream_html_") and (
+            key_str[len("_stream_html_") :] not in live_ids
+        ):
+            del st.session_state[key]
+
+
 def _render_unified_timeline(current_sid: str) -> None:
     _t_tl = time.perf_counter()
     messages = SessionManager.get_messages(session_id=current_sid) or []
+    _prune_stream_html_caches(messages)
     n_msgs = len(messages)
 
     # [FAST-PATH] 콜드 스타트 시 messages가 비어있으면 불필요한 루프 없이 온보딩 즉시 렌더링
