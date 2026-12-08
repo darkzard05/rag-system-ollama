@@ -415,6 +415,26 @@ def _get_reranker_init_lock() -> asyncio.Lock:
     return _reranker_init_lock
 
 
+async def _reranker_matches_current_inputs(
+    current: AsyncSemanticReranker | AsyncCrossEncoderReranker | None,
+) -> bool:
+    """싱글턴이 현재 엔진 설정 + 임베더에 여전히 묶여 있는지 판정한다.
+
+    semantic 경로는 임베더 정체성(``is``)까지 확인한다 — 모델을 바꾸면
+    옛 임베딩 공간의 싱글턴을 계속 쓰지 않도록 재생성을 유발한다
+    (폴백 싱글턴 ``_get_semantic_fallback_reranker``와 동일 계약).
+    """
+    if current is None:
+        return False
+    if RERANKER_ENGINE == "semantic":
+        if not isinstance(current, AsyncSemanticReranker):
+            return False
+        from core.model_loader import ModelManager
+
+        return current.embedder is await ModelManager.get_embedder()
+    return isinstance(current, AsyncCrossEncoderReranker)
+
+
 async def get_async_reranker() -> AsyncSemanticReranker | AsyncCrossEncoderReranker:
     """RERANKER_ENGINE 설정에 따라 전역 리랭커 인스턴스를 반환합니다.
 
@@ -423,11 +443,12 @@ async def get_async_reranker() -> AsyncSemanticReranker | AsyncCrossEncoderReran
 
     await 지점에서의 태스크 전환에도 단일 인스턴스를 보장하기 위해
     double-checked locking(asyncio.Lock)으로 초기화를 직렬화한다 (R3b-04).
+    반환 전 현재 엔진 설정/임베더와 대조해 어긋난 싱글턴은 재생성한다.
     """
     global _async_reranker
-    if _async_reranker is None:
+    if not await _reranker_matches_current_inputs(_async_reranker):
         async with _get_reranker_init_lock():
-            if _async_reranker is None:
+            if not await _reranker_matches_current_inputs(_async_reranker):
                 if RERANKER_ENGINE == "semantic":
                     from core.model_loader import ModelManager
 
@@ -440,4 +461,5 @@ async def get_async_reranker() -> AsyncSemanticReranker | AsyncCrossEncoderReran
                     _set_active_engine("flashrank")
                     engine = "flashrank"
                 logger.info(f"[RERANK] engine={engine}")
+    assert _async_reranker is not None
     return _async_reranker
