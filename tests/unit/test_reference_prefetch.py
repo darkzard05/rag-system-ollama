@@ -10,8 +10,8 @@
 
 from __future__ import annotations
 
-import time
 import asyncio
+import time
 from dataclasses import FrozenInstanceError
 from types import SimpleNamespace
 from typing import Any
@@ -116,25 +116,15 @@ def pdf_sid() -> Any:
 
 
 def test_plan_is_frozen_and_complete():
-    """Given sources 문서/인용 / When 플랜 계산 / Then 불변이고 매핑 완비."""
+    """Given sources 문서/인용 / When 플랜 계산 / Then 불변이고 페이지 완비."""
     plan = _build_reference_plan(_make_docs(), _make_citations(), "m1")
 
     assert plan.pages == (3, 7)
-    assert plan.labels[3] == "Retrieval · p.3"
-    assert plan.labels[7] == "Reranking · p.7"
-    assert plan.button_keys[3] == "pop_doc_m1_3_0"
-    assert plan.button_keys[7] == "pop_doc_m1_7_1"
-    assert plan.page_to_refs[3]["sid"] == "doc-a"
-    assert "dense vector search" in plan.page_to_excerpt[3]
+    assert plan.plan_hash
+    assert plan.docs_signature
 
     with pytest.raises(FrozenInstanceError):
         plan.pages = ()  # type: ignore[misc]
-    with pytest.raises(TypeError):
-        plan.page_to_refs[3] = {}  # type: ignore[index]
-    with pytest.raises(TypeError):
-        plan.page_to_refs[3]["section"] = "mutated"  # type: ignore[index]
-    with pytest.raises(TypeError):
-        plan.labels[3] = "mutated"  # type: ignore[index]
 
 
 def test_plan_hash_stable_for_same_inputs():
@@ -406,6 +396,7 @@ def test_extract_annotations_hits_coord_cache_without_opening_pdf(
     """Given coord_cache에 좌표가 존재할 때 / When extract_annotations_from_docs 호출 / Then PDF 오픈 없이 coord_cache에서 좌표를 가져온다."""
     import contextlib
     import importlib
+
     from cache.coord_cache import coord_cache
     from common.utils import extract_annotations_from_docs
 

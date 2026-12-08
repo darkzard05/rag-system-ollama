@@ -22,12 +22,11 @@ import logging
 import re
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from concurrent.futures import CancelledError as FuturesCancelledError
 from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FutureTimeoutError
-from dataclasses import dataclass, field
-from types import MappingProxyType
+from dataclasses import dataclass
 from typing import Any
 
 from common.utils import doc_stable_id, fast_hash
@@ -56,22 +55,15 @@ _MAX_PREWARM_FUTURES = 16
 class ReferencePlan:
     """sources 이벤트 시점에 1회 계산되는 불변 레퍼런스 플랜.
 
-    모든 매핑은 ``MappingProxyType`` 으로 동결되어 변이를 시도하면
-    ``TypeError`` 가 발생한다.     ``plan_hash`` 는 documents 서명과 citations
-    서명을 함께 묶으며, 최종 확정 시점의 서명과 비교해 hit/miss를 판정한다.
+    ``plan_hash`` 는 documents 서명과 citations 서명을 함께 묶으며,
+    최종 확정 시점의 서명과 비교해 hit/miss를 판정한다. 페이지/섹션/발췌
+    매핑은 렌더러가 ``ordered_reference_view`` 를 직접 재계산하므로 플랜에
+    복제하지 않는다.
     """
 
     plan_hash: str
     docs_signature: str
     pages: tuple[int, ...]
-    page_to_refs: Mapping[int, Mapping[str, str]] = field(
-        default_factory=lambda: MappingProxyType({})
-    )
-    page_to_excerpt: Mapping[int, str] = field(
-        default_factory=lambda: MappingProxyType({})
-    )
-    labels: Mapping[int, str] = field(default_factory=lambda: MappingProxyType({}))
-    button_keys: Mapping[int, str] = field(default_factory=lambda: MappingProxyType({}))
 
 
 _ACTIVE_PLANS: dict[tuple[str, str], ReferencePlan] = {}
@@ -205,47 +197,22 @@ def _build_reference_plan(
     """불변 레퍼런스 플랜을 계산한다 (순수 함수, 락 없음).
 
     ``chat_references.ordered_reference_view`` 를 단일 진원으로 사용해
-    그룹화(페이지 기준 1버튼, Branch-D 텍스트 dedup, 구체적 섹션명 보존)와
-    발췌를 재계산 없이 공유한다. ``page_to_refs`` / ``page_to_excerpt`` /
-    ``labels`` / ``button_keys`` 는 그 결과를 그대로 사상하므로 플랜과 UI
-    렌더러가 100% 동일한 순서·값을 갖는다. Streamlit 호출 없음 — 렌더는
+    그룹화(페이지 기준 1버튼, Branch-D 텍스트 dedup, 구체적 섹션명 보존)를
+    공유한다. 플랜은 해시 판정에 필요한 서명과 페이지 목록만 보유하고,
+    렌더러는 매핑을 직접 재계산한다. Streamlit 호출 없음 — 렌더는
     호출자가 담당한다.
     """
     docs = list(documents or [])
     cits = [c for c in (citations or []) if isinstance(c, dict)]
 
-    entries, page_to_excerpt = ordered_reference_view(docs, cits)
-
-    sorted_pages = [entry["page"] for entry in entries]
-    frozen_refs: dict[int, Mapping[str, str]] = {
-        entry["page"]: MappingProxyType(
-            {"sid": entry["sid"], "section": entry["section"]}
-        )
-        for entry in entries
-    }
-    labels = {
-        entry["page"]: (
-            f"{entry['section']} · p.{entry['page']}"
-            if entry["section"]
-            else f"p.{entry['page']}"
-        )
-        for entry in entries
-    }
-    button_keys = {
-        entry["page"]: f"pop_doc_{msg_id}_{entry['page']}_{idx}"
-        for idx, entry in enumerate(entries)
-    }
+    entries, _page_to_excerpt = ordered_reference_view(docs, cits)
 
     docs_sig = _docs_signature(docs)
     plan_hash = _expected_plan_hash(docs_sig, cits)
     return ReferencePlan(
         plan_hash=plan_hash,
         docs_signature=docs_sig,
-        pages=tuple(sorted_pages),
-        page_to_refs=MappingProxyType(frozen_refs),
-        page_to_excerpt=MappingProxyType(page_to_excerpt),
-        labels=MappingProxyType(labels),
-        button_keys=MappingProxyType(button_keys),
+        pages=tuple(entry["page"] for entry in entries),
     )
 
 
