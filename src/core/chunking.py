@@ -147,23 +147,63 @@ _TOKEN_COUNT_CACHE_MAX = 8192
 _token_count_cache: dict[str, int] = {}
 _token_count_cache_tokenizer: Any = None
 _token_count_cache_lock = threading.Lock()
+# Monotone capture generation: every _hf_embedding_tokenizer() result is
+# stamped with the next generation. Only the freshest generation may
+# rotate the binding — a thread delayed inside the tokenizer factory
+# carries an older generation and can never roll a completed swap back.
+_token_capture_generation = 0
+
+
+def _fresh_tokenizer_capture() -> tuple[Any, int]:
+    """Capture (tokenizer, generation); generation is stamped at capture
+    *start* so a factory-delayed thread keeps its old generation."""
+    global _token_capture_generation
+    with _token_count_cache_lock:
+        _token_capture_generation += 1
+        generation = _token_capture_generation
+    tokenizer = _hf_embedding_tokenizer()
+    return tokenizer, generation
+
+
+def _acquire_token_cache(
+    tokenizer: Any, generation: int
+) -> tuple[dict[str, int], bool]:
+    """Bind-or-report for the token count cache (caller holds the lock).
+
+    ``bound`` is True when this caller may read/write the cache under
+    ``tokenizer``. Rotation (clear + rebind) happens only for the
+    freshest capture generation; an older generation is stale — it must
+    not clear, rebind, read, or write, so a late thread can never roll a
+    completed swap back. The None fallback tokenizer never owns the
+    binding, so it can never rotate a real tokenizer out either.
+    """
+    global _token_count_cache_tokenizer
+    current = _token_count_cache_tokenizer
+    if current is tokenizer:
+        _token_count_cache_tokenizer = tokenizer
+        return _token_count_cache, True
+    if tokenizer is None:
+        return _token_count_cache, False
+    if current is None or generation >= _token_capture_generation:
+        _token_count_cache.clear()
+        _token_count_cache_tokenizer = tokenizer
+        return _token_count_cache, True
+    return _token_count_cache, False
 
 
 def _embedding_token_counts(texts: list[str]) -> list[int]:
     """임베딩 모델 기준 토큰 수를 배치로 계산한다. HF 실패 시 보수적 폴백.
 
     동일 텍스트 반복 호출은 토크나이저가 고정된 동안 캐시에서 답한다
-    (오버플로우 경로의 문장/청크 재계산 제거). 토크나이저 객체가 바뀌면
-    캐시를 비운다.
+    (오버플로우 경로의 문장/청크 재계산 제거). 토크나이저가 바뀌면 캐시를
+    비우며, 늦게 락에 진입한 낡은 캡처는 새 캐시를 되돌리지 않는다.
     """
-    global _token_count_cache_tokenizer
-    tokenizer = _hf_embedding_tokenizer()
+    tokenizer, generation = _fresh_tokenizer_capture()
     with _token_count_cache_lock:
-        if _token_count_cache_tokenizer is not tokenizer:
-            _token_count_cache.clear()
-            _token_count_cache_tokenizer = tokenizer
-        cache = _token_count_cache
-        counts: list[int | None] = [cache.get(text) for text in texts]
+        cache, bound = _acquire_token_cache(tokenizer, generation)
+        counts: list[int | None] = (
+            [cache.get(text) for text in texts] if bound else [None] * len(texts)
+        )
     missing: list[str] = []
     seen_missing: set[str] = set()
     for text, count in zip(texts, counts, strict=True):
@@ -173,32 +213,34 @@ def _embedding_token_counts(texts: list[str]) -> list[int]:
     if not missing:
         return [int(c) for c in counts if c is not None]
 
-    fresh: dict[str, int] = {}
-    cacheable = True
-    if tokenizer is not None:
-        try:
-            encoded = tokenizer(missing, add_special_tokens=False)["input_ids"]
-            fresh = {text: len(ids) for text, ids in zip(missing, encoded, strict=True)}
-        except Exception as e:
-            logger.debug("[RAG] [CHUNKING] 배치 토큰 계산 실패 — 폴백: %s", e)
-            cacheable = False
-    if not fresh:
-        fresh = {text: int(count_tokens_rough(text) * 1.6) for text in missing}
-
+    fresh, cacheable = _encode_missing(tokenizer, missing)
     if cacheable:
         with _token_count_cache_lock:
-            # A concurrent caller may have swapped the tokenizer while this
-            # batch was encoding; only store under the same identity.
             if _token_count_cache_tokenizer is tokenizer:
                 for text, count in fresh.items():
                     cache[text] = count
                 while len(cache) > _TOKEN_COUNT_CACHE_MAX:
                     cache.pop(next(iter(cache)))
-
     return [
         int(count) if count is not None else fresh[text]
         for text, count in zip(texts, counts, strict=True)
     ]
+
+
+def _encode_missing(tokenizer: Any, missing: list[str]) -> tuple[dict[str, int], bool]:
+    """Encode uncached texts; returns (counts, cacheable).
+
+    Rough-fallback counts from a raising tokenizer are not cacheable.
+    """
+    if tokenizer is not None:
+        try:
+            encoded = tokenizer(missing, add_special_tokens=False)["input_ids"]
+            return {
+                text: len(ids) for text, ids in zip(missing, encoded, strict=True)
+            }, True
+        except Exception as e:
+            logger.debug("[RAG] [CHUNKING] 배치 토큰 계산 실패 — 폴백: %s", e)
+    return {text: int(count_tokens_rough(text) * 1.6) for text in missing}, False
 
 
 def _embedding_token_count(text: str) -> int:

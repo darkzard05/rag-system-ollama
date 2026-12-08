@@ -9,6 +9,8 @@ swap must invalidate the cache instead of leaking stale counts.
 
 from __future__ import annotations
 
+import threading
+import time
 from typing import Any
 
 from core import chunking
@@ -64,6 +66,56 @@ def test_tokenizer_swap_invalidates_cache(monkeypatch):
     _install(monkeypatch, second_fake)
     assert chunking._embedding_token_counts(["abc"]) == [6]
     assert second_fake.calls == [["abc"]]
+
+
+def test_stale_capture_cannot_roll_back_completed_swap(monkeypatch):
+    """A thread delayed inside the tokenizer factory keeps its old
+    generation and must not clear/rebind a swap another thread finished
+    (interrogate scenario-5 pin)."""
+
+    class FastTok:
+        def __init__(self, per_char: int) -> None:
+            self.per_char = per_char
+            self.calls: list[list[str]] = []
+
+        def __call__(self, texts, add_special_tokens=False):
+            self.calls.append(list(texts))
+            return {"input_ids": [[0] * (len(t) * self.per_char) for t in texts]}
+
+    chunking._token_count_cache.clear()
+    chunking._token_count_cache_tokenizer = None  # type: ignore[attr-defined]
+    chunking._token_capture_generation = 0  # type: ignore[attr-defined]
+    t_a, t_b = FastTok(1), FastTok(3)
+    delay = threading.Event()
+    state = {"mode": "A"}
+
+    def fake_hf() -> Any:
+        if state["mode"] == "A":
+            delay.wait(timeout=5)
+            return t_a
+        return t_b
+
+    monkeypatch.setattr(chunking, "_hf_embedding_tokenizer", fake_hf)
+    result_a: dict[str, Any] = {}
+
+    def call_a() -> None:
+        result_a["v"] = chunking._embedding_token_counts(["hello"])
+
+    thread = threading.Thread(target=call_a)
+    thread.start()
+    time.sleep(0.3)
+    state["mode"] = "B"
+    assert chunking._embedding_token_counts(["hello"]) == [15]
+    assert chunking._token_count_cache_tokenizer is t_b  # type: ignore[attr-defined]
+    delay.set()
+    thread.join(timeout=5)
+    # The stale thread returns its own (old) counts but must not rebind.
+    assert result_a["v"] == [5]
+    assert chunking._token_count_cache_tokenizer is t_b  # type: ignore[attr-defined]
+    assert chunking._token_count_cache.get("hello") == 15  # type: ignore[attr-defined]
+    calls_before = len(t_b.calls)
+    assert chunking._embedding_token_counts(["hello"]) == [15]
+    assert len(t_b.calls) == calls_before
 
 
 def test_fallback_counts_not_cached_under_raising_tokenizer(monkeypatch):
