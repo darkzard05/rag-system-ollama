@@ -171,8 +171,9 @@ class AsyncSemanticReranker:
             meta_hash = doc.metadata.get("embedding_text_hash", content_hash)
 
             # 1. Metadata FIRST: 정규화 해시 일치 + dim 일치 시 재사용
+            # (스칼라 등 비시퀀스 메타데이터는 캐시 미스로 취급해 재계산한다)
             if (
-                meta_vec is not None
+                isinstance(meta_vec, (list, tuple))
                 and meta_hash == content_hash
                 and (dim == 0 or len(meta_vec) == dim)
             ):
@@ -205,6 +206,16 @@ class AsyncSemanticReranker:
                     embedded.extend(
                         await asyncio.to_thread(self.embedder.embed_documents, batch)
                     )
+            if len(embedded) < len(texts):
+                # 임베더가 텍스트보다 적은 벡터를 반환했다: 부족분은 영벡터
+                # 폴백으로 채워 rerank 전체가 죽지 않게 한다.
+                logger.warning(
+                    "[RERANK] embed_documents 반환 부족 (%d/%d) — 영벡터 폴백",
+                    len(embedded),
+                    len(texts),
+                )
+                pad_dim = dim if dim > 0 else (len(embedded[0]) if embedded else 0)
+                embedded.extend([[0.0] * pad_dim] * (len(texts) - len(embedded)))
             for idx, vec, c_hash in zip(
                 indices_needing_emb, embedded, text_hashes, strict=False
             ):
@@ -217,8 +228,13 @@ class AsyncSemanticReranker:
                     documents[idx].page_content, vec_list, model, text_hash=c_hash
                 )
 
-        # 모든 벡터가 None이 아닌지 확인
-        result_vecs = [v if v is not None else np.zeros_like(vecs[0]) for v in vecs]
+        # 모든 벡터가 None이 아닌지 확인 (vecs[0]이 None일 수 있어 like 금지)
+        fill_dim = dim
+        if fill_dim <= 0:
+            fill_dim = next((len(v) for v in vecs if v is not None), 0)
+        result_vecs = [
+            v if v is not None else np.zeros(fill_dim, dtype="float32") for v in vecs
+        ]
         return np.stack(result_vecs)
 
     @staticmethod

@@ -6,6 +6,7 @@ falls back to zero vectors for the missing documents, and a scalar
 recomputed — rerank returns scores instead of raising.
 """
 
+import pytest
 from langchain_core.documents import Document
 
 from core.async_reranker import AsyncSemanticReranker, _doc_emb_cache, _text_hash
@@ -59,4 +60,4 @@ async def test_scalar_embedding_vector_metadata_recomputes() -> None:
     out, scores = await reranker.rerank([doc], "query")
 
     assert len(out) == 1
-    assert scores == [1.0]
+    assert scores[0] == pytest.approx(1.0)
