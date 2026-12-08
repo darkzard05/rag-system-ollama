@@ -31,6 +31,7 @@ from api._deps import (
     _validate_session_id,
     verify_token,
 )
+from common.exceptions import PDFProcessingError, VectorStoreError
 from core.document_processor import compute_file_hash
 from core.resource_manager import get_resource_manager
 
@@ -143,12 +144,18 @@ async def upload_document(
     # [입력 검증] 저장·소유권 바인딩 전에 실제 PDF인지 검증한다.
     # 검증 실패 시 스토리지/레지스트리를 오염시키지 않고 400으로 거부한다.
     _ensure_valid_pdf(content, file.filename)
-    # Tier1.5: 페이지 수 상한 검사. 파싱 불가(None)는 빌드 단계에서
-    # 확정 판정하므로 여기서 거부하지 않고 통과시킨다.
+    # Tier1.5: 페이지 수 상한 검사. 파싱 불가(None)는 구조가 깨진 PDF이므로
+    # 여기서 확정 거부한다 — 빌드 단계까지 흘려보내면 세션 점유와 스토리지
+    # 영속화가 먼저 일어나고, 실패가 500으로 노출된다.
     from common.pdf_utils import get_pdf_page_count_from_bytes
 
     page_count = get_pdf_page_count_from_bytes(content)
-    if page_count is not None and page_count > MAX_PDF_PAGES:
+    if page_count is None:
+        raise HTTPException(
+            status_code=400,
+            detail="손상되었거나 읽을 수 없는 PDF 파일입니다.",
+        )
+    if page_count > MAX_PDF_PAGES:
         raise HTTPException(
             status_code=413,
             detail=f"PDF 페이지 수가 상한({MAX_PDF_PAGES})을 초과합니다.",
@@ -215,6 +222,23 @@ async def upload_document(
             "file_hash": file_hash,
         }
 
+    except VectorStoreError as e:
+        logger.error(
+            f"업로드 인덱스 생성 실패 (Session: {session_id}): {e}", exc_info=True
+        )
+        raise HTTPException(
+            status_code=500, detail="문서 업로드 처리 중 오류가 발생했습니다."
+        ) from e
+    except PDFProcessingError as e:
+        # Definitive parse/extraction failure of the uploaded bytes is a
+        # client error, not a server fault.
+        logger.error(
+            f"업로드 PDF 처리 실패 (Session: {session_id}): {e}", exc_info=True
+        )
+        raise HTTPException(
+            status_code=400,
+            detail="손상되었거나 읽을 수 없는 PDF 파일입니다.",
+        ) from e
     except (OSError, ValueError) as e:
         logger.error(f"업로드 오류 (Session: {session_id}): {e}", exc_info=True)
         raise HTTPException(

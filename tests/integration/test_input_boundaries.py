@@ -18,6 +18,16 @@ from httpx import ASGITransport, AsyncClient
 from src.api import api_server
 from src.api.api_server import app
 
+
+def _minimal_pdf_bytes() -> bytes:
+    """파싱 가능한 1페이지 PDF (구조가 깨진 바이트는 업로드 검증에서 400)."""
+    import pymupdf
+
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "hello")
+    return doc.tobytes()
+
+
 # --- Fixtures ---
 
 
@@ -145,7 +155,7 @@ async def test_upload_within_limit_succeeds(
     pdf_storage,
 ):
     """상한 이내의 정상 업로드는 200으로 성공해야 합니다 (잠금 가드)."""
-    files = {"file": ("small.pdf", io.BytesIO(b"%PDF-1.4 small"), "application/pdf")}
+    files = {"file": ("small.pdf", io.BytesIO(_minimal_pdf_bytes()), "application/pdf")}
     resp = await async_client.post("/api/v1/upload", files=files, headers=auth_headers)
 
     assert resp.status_code == 200
