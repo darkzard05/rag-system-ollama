@@ -170,9 +170,11 @@ async def upload_document(
     _authorize_session(session_id, user_id)
     # Snapshot pre-upload ownership so a build-stage rejection below can
     # undo exactly what this request created (claim, session state,
-    # persisted file) without touching pre-existing state.
+    # persisted file) without touching pre-existing state. Reaching here
+    # with no owner entry implies no live session state either (the
+    # orphan-live case was rejected by _authorize_session above).
     claimed_by_me = _session_owner_entry(session_id) is None
-    session_existed_before = srv.SessionManager.session_exists(session_id)
+    session_existed_before = not claimed_by_me
     # [TOCTOU 방지] 소유권 바인딩은 저장·세션 생성 전에 수행한다.
     # 첫 업로드가 진행되는 동안 다른 사용자의 동일 세션 업로드가 교차 주입되는
     # 경합은 first-wins 바인딩으로 차단한다.

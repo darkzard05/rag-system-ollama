@@ -109,7 +109,9 @@ class TestErrorRecoveryCTA:
 
         class _TestSessionManager:
             @staticmethod
-            def get(key: str, default: Any = None, **kwargs: Any) -> Any:
+            def get(
+                key: str, default: Any = None, session_id: Any = None, **kwargs: Any
+            ) -> Any:
                 return _store.get(key, default)
 
             @staticmethod
@@ -222,7 +224,9 @@ class TestErrorRecoveryCTA:
 
         class _TestSessionManager:
             @staticmethod
-            def get(key: str, default: Any = None, **kwargs: Any) -> Any:
+            def get(
+                key: str, default: Any = None, session_id: Any = None, **kwargs: Any
+            ) -> Any:
                 return _store.get(key, default)
 
             @staticmethod
