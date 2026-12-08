@@ -68,6 +68,24 @@ async def test_logout_missing_session_uniform_200_and_revokes_token() -> None:
 
 
 @pytest.mark.asyncio
+async def test_logout_cannot_kill_orphan_auth_session_after_restart() -> None:
+    """Owner registry is memory-only; after a restart an auth session whose
+    owner entry is gone still belongs to its user and must survive a
+    foreign logout attempt (while the caller's token is consumed)."""
+    alice_token, alice_auth_sid = _login("logout-alice", "logout-alice")
+    bob_token, _bob_auth_sid = _login("logout-bob", "logout-bob")
+
+    result = await _call_logout(bob_token, "logout-bob", alice_auth_sid)
+
+    assert result == {"message": "로그아웃되었습니다."}
+    # Bob's own credential is consumed; Alice's session and token survive.
+    assert auth_manager.verify_token(bob_token) is None
+    assert auth_manager.verify_token(alice_token) == "logout-alice"
+    session = auth_manager.get_session(alice_auth_sid)
+    assert session is not None and session.is_active is True
+
+
+@pytest.mark.asyncio
 async def test_logout_own_auth_session_still_logs_out() -> None:
     token, auth_sid = _login("logout-caller3", "logout-caller3")
 
