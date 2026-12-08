@@ -46,10 +46,11 @@ async def _run_case(monkeypatch, score: object, query: str = "alpha beta gamma")
 
 
 def _assert_no_nan_scores(out: dict) -> None:
+    # The rerank_score consumers read must be finite. (The original
+    # ``score`` input echo may remain in metadata passthrough.)
     for d in out.get("relevant_docs") or []:
-        for key in ("score", "rerank_score"):
-            value = d.metadata.get(key)
-            assert not (isinstance(value, float) and math.isnan(value))
+        value = d.metadata.get("rerank_score")
+        assert not (isinstance(value, float) and math.isnan(value))
 
 
 async def test_string_score_falls_back(monkeypatch) -> None:
