@@ -439,8 +439,11 @@ def _enrich_citations(
         cid = str(_citation_field(cit, "doc_id", "") or "")
         target = doc_lookup.get(cid)
         if target is None:
-            # 정규화 경계를 통과한 인용은 docs 에 존재해야 한다. 도달 시 원본 보존.
-            enriched.append(dict(cit) if isinstance(cit, dict) else cit.model_dump())
+            # 정규화 경계를 통과한 인용은 docs 에 존재해야 한다. 미검증 id의
+            # 위조 span/page를 그대로 내보내지 않고 드롭한다 (fail-closed).
+            logger.warning(
+                "[RAG] [GENERATE] 알 수 없는 인용 doc_id 드롭 (enrich): %s", cid
+            )
             continue
         meta = target.metadata
         content = target.page_content if isinstance(target.page_content, str) else ""
