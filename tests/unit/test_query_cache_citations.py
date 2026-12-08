@@ -83,6 +83,44 @@ async def test_generate_cache_hit_streams_stored_citations() -> None:
 
 
 @pytest.mark.asyncio
+async def test_generate_cache_hit_drops_malformed_citations() -> None:
+    """Replay must not emit entries missing the enriched citation shape."""
+    poisoned = [*_CITATIONS, {"no_id": 1}, "oops", {"doc_id": "", "text_span": "x"}]
+    captured: list[dict] = []
+    with patch(
+        "core.graph._graph_core.adispatch_custom_event",
+        side_effect=lambda name, data, config=None: captured.append(
+            {"name": name, "data": dict(data)}
+        ),
+    ):
+        result = await generate(
+            _state(cached_citations=poisoned),
+            _config(),
+            writer=MagicMock(),
+        )
+
+    assert result["citations"] == _CITATIONS
+
+
+def test_cache_value_with_malformed_citations_is_a_miss() -> None:
+    """A cache entry whose citations break the enriched shape is not trusted."""
+    from core.graph._graph_core import _is_valid_query_cache_value
+
+    good = {
+        "response": "캐시된 답변",
+        "confidence": 0.99,
+        "version": _QUERY_CACHE_VALUE_VERSION,
+        "citations": _CITATIONS,
+    }
+    assert _is_valid_query_cache_value(good, 0.85) is True
+    assert (
+        _is_valid_query_cache_value({**good, "citations": [{"no_id": 1}]}, 0.85)
+        is False
+    )
+    assert _is_valid_query_cache_value({**good, "citations": "oops"}, 0.85) is False
+
+
+@pytest.mark.asyncio
 async def test_preprocess_propagates_cached_citations(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
