@@ -80,6 +80,9 @@ _PREWARM_PLAN_HASH: dict[str, str] = {}
 #: 같은 서명을 공유할 수 있어(문서에 file_hash가 없으면 source로 대체),
 #: 재사용/채택은 제출 세션의 해시가 일치할 때만 허용한다.
 _PREWARM_TURN_HASH: dict[tuple[str, str], str | None] = {}
+#: 턴별 최신 prewarm future identity. 재제출(세션 해시 변경 등)이 같은 턴의
+#: future를 교체하면, 뒤늦게 끝나는 옛 future는 이 기록과 어긋나므로 버린다.
+_PREWARM_TURN_FUTURE: dict[tuple[str, str], int] = {}
 _registry_lock = threading.Lock()
 
 #: done 콜백 등록 여부. future는 문서 서명별로 공유되지만 각 턴과 각 플랜은
@@ -255,6 +258,8 @@ def _evict_if_needed_locked() -> None:
         _discard_subscriptions_locked(evicted_signature)
     while len(_PREWARM_TURN_HASH) > _MAX_ACTIVE_PLANS:
         _PREWARM_TURN_HASH.pop(next(iter(_PREWARM_TURN_HASH)))
+    while len(_PREWARM_TURN_FUTURE) > _MAX_ACTIVE_PLANS:
+        _PREWARM_TURN_FUTURE.pop(next(iter(_PREWARM_TURN_FUTURE)))
 
 
 def _discard_subscriptions_locked(docs_signature: str) -> None:
@@ -339,6 +344,7 @@ def note_stream_references(
             _PREWARM_FILE_HASH[plan.docs_signature] = own_file_hash
             _PREWARM_PLAN_HASH[plan.docs_signature] = plan.plan_hash
             _evict_if_needed_locked()
+        _PREWARM_TURN_FUTURE[(sid, msg_id)] = id(future)
         file_hash = own_file_hash
 
     _attach_prewarm_done_callback(
@@ -491,6 +497,17 @@ def _make_prewarm_done_callback(
         # 생기므로 이 세션 전용 복사본으로 교체한다.
         if isinstance(annotations, list):
             annotations = list(annotations)
+        # A later resubmission for the same turn supersedes this future;
+        # its late completion must not overwrite the newer hydration.
+        # Scoped per (session, turn) so cross-session sharing is unaffected.
+        if msg_id is not None:
+            with _registry_lock:
+                latest_future_id = _PREWARM_TURN_FUTURE.get((sid, msg_id))
+            if latest_future_id is not None and latest_future_id != id(fut):
+                logger.debug(
+                    "[PREFETCH] 같은 턴의 새 future로 대체된 prewarm 생략: %s", msg_id
+                )
+                return
         try:
             # 제출 시점의 해시를 사용한다. 완료 시점의 세션 해시는 그 사이
             # 새 문서가 업로드됐을 수 있어 이전 좌표를 잘못 스탬프한다.
@@ -498,23 +515,8 @@ def _make_prewarm_done_callback(
             # 것이므로 건너뛴다. 세션도 여전히 해시가 없으면 제출과 같은
             # 상태이므로 None으로 스탬프한다.
             resolved_hash = file_hash
-            current_hash = SessionManager.get("file_hash", None, sid)
-            if resolved_hash is None and current_hash:
+            if resolved_hash is None and SessionManager.get("file_hash", None, sid):
                 logger.debug("[PREFETCH] 제출 해시 없음으로 prewarm 하이드레이션 생략")
-                return
-            if (
-                resolved_hash is not None
-                and current_hash
-                and resolved_hash != current_hash
-            ):
-                # The session document changed after submission (a resubmit
-                # for the new hash supersedes this future). Dropping here
-                # is per-session: another session sharing the signature
-                # keeps its own captured hash and still hydrates.
-                logger.debug(
-                    "[PREFETCH] 제출 후 해시가 바뀐 prewarm 하이드레이션 생략: %s",
-                    msg_id,
-                )
                 return
             # Revalidate under the session lock at write time: the attach
             # wrapper checked earlier, but the turn may since have been
@@ -704,3 +706,4 @@ def discard_reference_plan(sid: str, msg_id: str) -> None:
     with _registry_lock:
         _ACTIVE_PLANS.pop((sid, msg_id), None)
         _PREWARM_TURN_HASH.pop((sid, msg_id), None)
+        _PREWARM_TURN_FUTURE.pop((sid, msg_id), None)
