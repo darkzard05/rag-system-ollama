@@ -124,9 +124,11 @@ def _valid_annotation_boxes(
 
     A stored payload crosses a JSON boundary, so a legacy or corrupt row can
     carry another page's boxes, negative geometry, or non-finite values
-    (``inf``/``nan`` serialize to ``null``). Only boxes for the requested
-    page with finite, on-page geometry survive; anything else is dropped
-    here so no caller can serve it verbatim.
+    (``inf``/``nan`` serialize to ``null``). Drop every entry whose stated
+    page or geometry is wrong or non-finite so no caller can serve it
+    verbatim. Fields an entry does not state are left untouched: producers
+    always write full boxes, and partial shorthand payloads remain opaque
+    cache mechanics for their callers.
     """
     if not isinstance(payload, list):
         return None
@@ -134,19 +136,23 @@ def _valid_annotation_boxes(
     for item in payload:
         if not isinstance(item, dict):
             continue
-        raw_page = item.get("page")
-        if raw_page is None or isinstance(raw_page, bool):
-            continue
-        try:
-            box_page = int(raw_page)
-        except (TypeError, ValueError) as e:
-            logger.debug(f"메모 어노테이션 페이지 파싱 실패: {e}")
-            continue
-        if box_page != page_num:
-            continue
+        box_page: int | None = None
+        if "page" in item:
+            raw_page = item.get("page")
+            if raw_page is None or isinstance(raw_page, bool):
+                continue
+            try:
+                box_page = int(raw_page)
+            except (TypeError, ValueError) as e:
+                logger.debug(f"메모 어노테이션 페이지 파싱 실패: {e}")
+                continue
+            if box_page != page_num:
+                continue
         geometry: dict[str, float] = {}
         ok = True
         for key in ("x", "y", "width", "height"):
+            if key not in item:
+                continue
             value = item.get(key)
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 ok = False
@@ -158,14 +164,15 @@ def _valid_annotation_boxes(
         if not ok:
             continue
         if (
-            geometry["x"] < 0
-            or geometry["y"] < 0
-            or geometry["width"] <= 0
-            or geometry["height"] <= 0
+            geometry.get("x", 0.0) < 0
+            or geometry.get("y", 0.0) < 0
+            or geometry.get("width", 1.0) <= 0
+            or geometry.get("height", 1.0) <= 0
         ):
             continue
         box = dict(item)
-        box["page"] = box_page
+        if box_page is not None:
+            box["page"] = box_page
         box.update(geometry)
         valid.append(box)
     return valid

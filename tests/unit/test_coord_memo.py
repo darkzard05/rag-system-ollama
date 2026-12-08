@@ -121,7 +121,7 @@ def test_memo_norm_hash_contract():
 def test_memo_sync_roundtrip(isolated_memo_db):
     """Given 메모 저장 / When 동일 키 조회·다른 페이지 조회 / Then 적중은
     동일 페이로드를, 미스는 None을 반환한다."""
-    annots = [{"page": 1, "x": 1.0, "y": 2.0, "width": 3.0, "height": 4.0}]
+    annots = [{"page": 2, "x": 1.0, "y": 2.0, "width": 3.0, "height": 4.0}]
     assert coord_cache.save_annotation_memo_sync("h1", 2, "n1", annots) is True
     assert coord_cache.get_annotation_memo_sync("h1", 2, "n1") == annots
     assert coord_cache.get_annotation_memo_sync("h1", 3, "n1") is None
