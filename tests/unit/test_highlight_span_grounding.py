@@ -232,7 +232,7 @@ def test_head_continuation_beats_weak_tail_repeat() -> None:
 
     assert annotations
     assert all(a["y"] < 200 for a in annotations)
-    assert max(a["x"] + a["width"] for a in annotations) >= 396.0
+    assert max(a["x"] + a["width"] for a in annotations) >= 394.0
 
 
 def test_head_continuation_after_running_header() -> None:

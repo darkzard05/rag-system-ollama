@@ -306,38 +306,62 @@ def _build_line_boxes(
                 best_start = j
         elif compared >= 2:
             proportion = current_match / compared
-            if current_match >= math.ceil(0.8 * compared) and (
+            threshold = compared if compared <= 5 else math.ceil(0.8 * compared)
+            if current_match >= threshold and (
                 best_partial is None
                 or (current_match, proportion) > (best_partial[0], best_partial[1])
             ):
                 best_partial = (current_match, proportion, j, n_pdf)
-    best_head: tuple[int, float, int] | None = None
-    for k in range(1, n_content):
-        compared = min(window_size, n_pdf, n_content - k)
-        if compared < 2:
-            continue
-        current_match = sum(
-            pdf_tokens[t] == content_tokens[k + t] for t in range(compared)
-        )
-        proportion = current_match / compared
-        if current_match >= math.ceil(0.8 * compared) and (
-            best_head is None
-            or (current_match, proportion) > (best_head[0], best_head[1])
-        ):
-            best_head = (current_match, proportion, min(n_pdf, n_content - k))
+    # Head continuation may start after a running header, so align at a
+    # small page offset as well as at the first page token.
+    best_head: tuple[int, float, int, int] | None = None
+    for j in range(min(n_pdf, window_size)):
+        for k in range(1, n_content):
+            compared = min(window_size, n_pdf - j, n_content - k)
+            if compared < 2:
+                continue
+            current_match = sum(
+                pdf_tokens[j + t] == content_tokens[k + t] for t in range(compared)
+            )
+            proportion = current_match / compared
+            threshold = compared if compared <= 5 else math.ceil(0.8 * compared)
+            if current_match >= threshold and (
+                best_head is None
+                or (current_match, proportion) > (best_head[0], best_head[1])
+            ):
+                best_head = (
+                    current_match,
+                    proportion,
+                    j,
+                    min(n_pdf, j + (n_content - k)),
+                )
 
     # 3. 매칭된 지점부터 청크 길이만큼의 좌표만 추출
     # 단어 하나의 우연한 일치는 스팬 시작점이 아니다. 절반 미만 일치는
     # 매칭 실패로 취급해 다중 페이지 경로에서 엉뚱한 페이지를 칠하지 않는다.
-    # 두 단어 윈도우는 절반(1개)으로는 엉뚱한 이웃 단어를 함께 칠하므로 전부 요구한다.
-    match_floor = window_size if window_size == 2 else max(1, (window_size + 1) // 2)
+    # 짧은 윈도우(5단어 이하)는 절반으로는 무관한 이웃 단어를 함께 칠하므로 전부 요구한다.
+    match_floor = window_size if window_size <= 5 else max(1, (window_size + 1) // 2)
+    # Compare candidates by match strength, not by family priority: a weak
+    # tail repeat must not shadow a long exact head continuation.
+    candidates: list[tuple[int, float, int, int]] = []
     if best_start != -1 and max_match >= match_floor:
-        # 청크 텍스트 내의 실제 단어 개수만큼 좌표를 가져옴 (페이지 끝에서 절단)
-        filtered_coords = coords[best_start : min(n_pdf, best_start + n_content)]
-    elif best_partial is not None:
-        filtered_coords = coords[best_partial[2] : best_partial[3]]
-    elif best_head is not None:
-        filtered_coords = coords[: best_head[2]]
+        candidates.append(
+            (
+                max_match,
+                max_match / window_size,
+                best_start,
+                min(n_pdf, best_start + n_content),
+            )
+        )
+    if best_partial is not None:
+        candidates.append(best_partial)
+    if best_head is not None:
+        candidates.append(best_head)
+    if candidates:
+        _matches, _proportion, slice_start, slice_end = max(
+            candidates, key=lambda c: (c[0], c[1])
+        )
+        filtered_coords = coords[slice_start:slice_end]
     elif require_span:
         return []
     else:
@@ -786,11 +810,20 @@ def extract_annotations_from_docs(
                             # whole-chunk sentence filters (table captions,
                             # references) must not drop it and fall back to
                             # painting unrelated chunk sentences.
-                            sentences = [
+                            fragments = [
                                 s.strip()
                                 for s in re.split(r"[.!?\n]", content)
                                 if s.strip()
                             ]
+                            # Splitting "U.S. ..." yields 1-letter fragments
+                            # whose search paints unrelated lines; when the
+                            # split produced several pieces, drop the tiny
+                            # abbreviation/decimal artifacts.
+                            sentences = (
+                                [s for s in fragments if len(s) >= 8]
+                                if len(fragments) > 1
+                                else fragments
+                            )
                         else:
                             sentences = _extract_search_sentences(
                                 content, min_len=min_len
@@ -812,6 +845,20 @@ def extract_annotations_from_docs(
                             if len(part) < min_query_len:
                                 continue
                             quads = page.search_for(part, textpage=textpage)
+                            # A shared long prefix paints every matching
+                            # line; re-search with more of the sentence and
+                            # keep only the disambiguated hits.
+                            if (
+                                len(quads) > 1
+                                and len(search_query) > len(part)
+                                and len({round(q.y0 / 5) for q in quads}) > 1
+                            ):
+                                full_quads = page.search_for(
+                                    search_query[:200].strip(),
+                                    textpage=textpage,
+                                )
+                                if full_quads:
+                                    quads = full_quads
                             if quads:
                                 doc_quads.extend(quads)
 
