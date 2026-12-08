@@ -177,6 +177,22 @@ class PasswordHasher:
         return hmac.compare_digest(prod_hash_b64, stored_hash)
 
 
+_DUMMY_HASH_SALT: tuple[str, str] | None = None
+
+
+def _dummy_password_verify(password: str) -> None:
+    """Run one real password verification against a dummy credential.
+
+    Unknown or inactive users must cost the same PBKDF2 work as a known
+    user with a wrong password, or response timing enumerates accounts.
+    """
+    global _DUMMY_HASH_SALT
+    if _DUMMY_HASH_SALT is None:
+        _DUMMY_HASH_SALT = PasswordHasher.hash_password("timing-equalization-dummy")
+    dummy_hash, dummy_salt = _DUMMY_HASH_SALT
+    PasswordHasher.verify_password(password, dummy_hash, dummy_salt)
+
+
 def _add_b64_padding(data: str) -> str:
     """Base64 인코딩된 문자열에 누락된 패딩('=')을 추가합니다."""
     missing = len(data) % 4
@@ -421,8 +437,8 @@ class AuthenticationManager:
             raise corrupt("deny_list is not a list of strings")
         self._deny_list = set(deny_list)
 
-    def _save_state(self) -> None:
-        """인증 상태를 디스크에 원자적으로 저장합니다 (실패 시 경고만)."""
+    def _save_state(self) -> bool:
+        """인증 상태를 디스크에 원자적으로 저장합니다. 성공 여부를 반환한다."""
         try:
             payload = {
                 "users": self._users,
@@ -434,8 +450,10 @@ class AuthenticationManager:
             }
             path = Path(self._state_file)
             _secure_atomic_write_text(path, json.dumps(payload, ensure_ascii=False))
+            return True
         except OSError as e:
             logger.warning("auth state 저장 실패 (%s): %s", self._state_file, e)
+            return False
 
     def register_user(
         self,
@@ -475,10 +493,12 @@ class AuthenticationManager:
         with self._lock:
             user_data = self._users.get(user_id)
             if not isinstance(user_data, dict):
+                _dummy_password_verify(password)
                 return None
 
             # 활성 여부 확인
             if not user_data.get("is_active"):
+                _dummy_password_verify(password)
                 return None
 
             # 잠금 확인
@@ -489,6 +509,7 @@ class AuthenticationManager:
             stored_hash = user_data.get("password_hash")
             stored_salt = user_data.get("salt")
             if not isinstance(stored_hash, str) or not isinstance(stored_salt, str):
+                _dummy_password_verify(password)
                 return None
             if not PasswordHasher.verify_password(password, stored_hash, stored_salt):
                 self._record_failed_login(user_id, ip_address)
@@ -550,6 +571,7 @@ class AuthenticationManager:
                 None,
             )
         if user_id is None:
+            _dummy_password_verify(password)
             return None
         return self.authenticate(user_id, password, ip_address, user_agent)
 
@@ -608,14 +630,18 @@ class AuthenticationManager:
             return user_id
 
     def revoke_token(self, token_string: str) -> bool:
-        """JWT 접근 토큰 또는 API 키를 명시적으로 무효화합니다."""
+        """JWT 접근 토큰 또는 API 키를 명시적으로 무효화합니다.
+
+        Returns False when the revocation could not be persisted: the
+        in-memory deny still applies in this process, but reporting
+        success would resurrect the token on restart.
+        """
         with self._lock:
             if token_string in self._deny_list:
-                return True
+                return self._save_state()
             if self._jwt.verify_token(token_string) is not None:
                 self._deny_list.add(token_string)
-                self._save_state()
-                return True
+                return self._save_state()
             return self.revoke_api_key(token_string)
 
     def create_api_key(self, user_id: str, expires_in: int | None = None) -> str:
@@ -676,12 +702,11 @@ class AuthenticationManager:
             return token_obj.user_id
 
     def revoke_api_key(self, api_key: str) -> bool:
-        """API 키 취소"""
+        """API 키 취소 (영속화 실패 시 False)"""
         with self._lock:
             if api_key in self._api_keys:
                 del self._api_keys[api_key]
-                self._save_state()
-                return True
+                return self._save_state()
             return False
 
     def get_session(self, session_id: str) -> Session | None:
