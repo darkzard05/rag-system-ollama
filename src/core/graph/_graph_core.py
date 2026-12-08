@@ -39,6 +39,9 @@ from common.config import (
 )
 from common.utils import doc_stable_id
 from core.graph._citation_keys import CITATIONS_KEY, find_citations_array_key
+from core.graph._citation_keys import (
+    _is_object_key as _is_root_object_key,
+)
 from core.graph._speculative_gen import (
     _current_spec,
     _enforce_spec_registry_bound,
@@ -744,7 +747,16 @@ def _extract_partial_answer(blob: str, *, allow_eof: bool = False) -> str | None
     닫는 따옴표가 유실된 본문 복구에만 사용한다. 기본값 False 는 닫는 따옴표가
     없는 값을 복구하지 않는다 (구문 오류 JSON 을 사용자 답변으로 승격하지 않음).
     """
-    key_m = re.search(r'"final_answer"\s*:', blob)
+    # An echoed "final_answer" inside an earlier string value (raw prose
+    # or after a comma) must not be promoted over the real root key. Use
+    # the shared root-object-key locator — same prefix-state rules the
+    # citations locator applies — and take the first candidate that is
+    # actually a root key. No valid candidate means no recovery.
+    key_m = None
+    for candidate in re.finditer(r'"final_answer"\s*:', blob):
+        if _is_root_object_key(blob, candidate.start()):
+            key_m = candidate
+            break
     if not key_m:
         return None
     val_m = re.search(r'"(.*)', blob[key_m.end() :], re.DOTALL)
