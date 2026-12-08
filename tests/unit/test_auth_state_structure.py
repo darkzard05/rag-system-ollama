@@ -63,6 +63,41 @@ def test_malformed_structure_raises(tmp_path, mutate) -> None:
         _manager(tmp_path, state)
 
 
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda s: s["users"]["alice"].update(is_active="false"),
+        lambda s: s["users"]["alice"].update(is_active=0),
+        lambda s: s.update(
+            sessions={
+                "s1": {
+                    "user_id": "alice",
+                    "token_id": "t",
+                    "token_string": "tok",
+                    "expires_at": "2099-01-01",
+                }
+            }
+        ),
+        lambda s: s.update(
+            api_keys={
+                "k": {
+                    "token_type": "api_key",
+                    "user_id": "alice",
+                    "token_string": "k",
+                    "expires_at": "2099-01-01",
+                }
+            }
+        ),
+    ],
+)
+def test_wrong_field_types_raise(tmp_path, mutate) -> None:
+    state = _valid_state()
+    mutate(state)
+
+    with pytest.raises(RuntimeError, match="auth state"):
+        _manager(tmp_path, state)
+
+
 @pytest.mark.parametrize("top_level", [[], None, "text", 42])
 def test_non_object_top_level_raises(tmp_path, top_level) -> None:
     with pytest.raises(RuntimeError, match="auth state"):

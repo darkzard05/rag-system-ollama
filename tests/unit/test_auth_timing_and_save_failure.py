@@ -65,6 +65,36 @@ def test_revoke_reports_failure_when_save_fails(tmp_path, monkeypatch) -> None:
     assert mgr.verify_token(token) is None
 
 
+def test_locked_user_performs_password_verify_work(tmp_path, monkeypatch) -> None:
+    mgr = _manager(tmp_path)
+    for _ in range(5):
+        assert mgr.authenticate("carol", "wrong-pw") is None
+    calls = {"n": 0}
+    real_verify = auth_system.PasswordHasher.verify_password
+
+    def counting_verify(password, stored_hash, salt):
+        calls["n"] += 1
+        return real_verify(password, stored_hash, salt)
+
+    monkeypatch.setattr(
+        auth_system.PasswordHasher, "verify_password", staticmethod(counting_verify)
+    )
+    assert mgr.authenticate("carol", "pw-carol") is None
+    assert calls["n"] == 1
+
+
+def test_logout_reports_failure_when_save_fails(tmp_path, monkeypatch) -> None:
+    mgr = _manager(tmp_path)
+    _token, session_id = mgr.authenticate("carol", "pw-carol")
+
+    def failing_write(path, text):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(auth_system, "_secure_atomic_write_text", failing_write)
+
+    assert mgr.logout(session_id) is False
+
+
 def test_revoke_succeeds_when_save_works(tmp_path) -> None:
     mgr = _manager(tmp_path)
     token, _ = mgr.authenticate("carol", "pw-carol")
