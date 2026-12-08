@@ -59,6 +59,36 @@ def test_recover_citation_decodes_unicode_escaped_doc_id() -> None:
     assert _recover_citations(blob) == [{"doc_id": "aaa", "anchor": "alpha"}]
 
 
+def test_recover_citation_anchor_value_equal_to_key_name() -> None:
+    """A string value equal to a key name must not stop the key search."""
+    blob = '{"citations": [{"anchor":"doc_id","doc_id":"REAL"}'
+
+    assert _recover_citations(blob) == [{"doc_id": "REAL", "anchor": "doc_id"}]
+
+
+def test_recover_citation_value_equal_to_anchor_name() -> None:
+    """A preceding value "anchor" must not hide the real anchor key."""
+    blob = '{"citations": [{"quote":"anchor","doc_id":"REAL","anchor":"good"}'
+
+    assert _recover_citations(blob) == [{"doc_id": "REAL", "anchor": "good"}]
+
+
+def test_recover_citation_nested_meta_doc_token_not_promoted() -> None:
+    """A doc: token inside nested meta is not a citation element."""
+    blob = (
+        '{"final_answer":"ok","citations":[{"meta":{"doc:REAL":"evilanchor"}}], BROKEN}'
+    )
+
+    assert _recover_citations(blob) == []
+
+
+def test_recover_citation_doc_token_element_still_recovers() -> None:
+    """The intended {"doc:<id>": anchor} element shape still recovers."""
+    blob = '{"citations":[{"doc:REAL":"anch"}], BROKEN}'
+
+    assert _recover_citations(blob) == [{"doc_id": "REAL", "anchor": "anch"}]
+
+
 def test_recover_citation_unicode_escaped_key() -> None:
     """A \\uXXXX escape inside the citations key itself still locates it."""
     blob = r'{"cit\u0061tions": [{"doc_id": "aaa", "anchor": "alpha"}'
