@@ -9,7 +9,6 @@
 사용하던 모듈 상수/로거가 없으므로 필요한 import만 새로 선언한다.
 """
 
-import contextlib
 import html
 import logging
 import re
@@ -108,14 +107,15 @@ def normalize_excerpt(text: object, max_chars: int = 500) -> str:
 
 def _handle_page_jump(page: int | str) -> None:
     """인용 출처 클릭 시 해당 PDF 페이지로 이동하는 콜백."""
-    with contextlib.suppress(ValueError, TypeError):
-        target_page = max(1, int(page))
-        SessionManager.set(
-            "pdf_target_page",
-            {"page": target_page, "source": "manual", "ts": time.time()},
-        )
-        navigate_to_page(target_page)
-        # 좌측 PDF 뷰어와 페이지 컨트롤이 즉시 갱신되므로 4초간 화면을 가리는 불필요한 토스트 제거
+    target_page = _coerce_page(page)
+    if target_page is None:
+        return
+    SessionManager.set(
+        "pdf_target_page",
+        {"page": target_page, "source": "manual", "ts": time.time()},
+    )
+    navigate_to_page(target_page)
+    # 좌측 PDF 뷰어와 페이지 컨트롤이 즉시 갱신되므로 4초간 화면을 가리는 불필요한 토스트 제거
 
 
 # Shared single source (ui.components.common); alias keeps call sites local.
@@ -153,24 +153,28 @@ def render_reference_list(
         return content if isinstance(content, str) else ""
 
     # 인용 upsert는 길이가 같아도 내용이 바뀌므로 지문을 캐시 키에 포함한다.
+    # Canonicalize key components: raw page/doc_id values can be unhashable
+    # (list/dict) or alias 1 (True/1.0), which must not crash or false-hit.
     cit_sigs = tuple(
-        (str(cit.get("doc_id")), str(cit.get("text_span") or ""), cit.get("page"))
+        (
+            str(cit.get("doc_id")),
+            str(cit.get("text_span") or ""),
+            _coerce_page(cit.get("page")),
+        )
         for cit in citations or []
         if isinstance(cit, dict)
     )
+
     # The doc_id alone is not a safe cache key: an answer replacement reuses
     # the same msg_id and doc_id with a different page/content, and serving
     # the cached rows would label and jump to the previous document's page.
+    def _doc_sig_id(d: Any) -> str:
+        raw_id = get_doc_metadata(d).get("doc_id")
+        return str(raw_id) if raw_id is not None else str(id(d))
+
     doc_sigs = tuple(
         (
-            (
-                getattr(d, "metadata", {}).get("doc_id")
-                if hasattr(d, "metadata")
-                else (
-                    d.get("metadata", {}).get("doc_id") if isinstance(d, dict) else None
-                )
-            )
-            or id(d),
+            _doc_sig_id(d),
             str(get_doc_metadata(d).get("page")),
             fast_hash(_doc_text(d)),
         )
@@ -334,7 +338,8 @@ def ordered_reference_view(
         sid = str(cit.get("doc_id"))
 
         # 1) 의미 없는 플레이스홀더 섹션명을 빈 문자열("")로 정규화
-        raw_sec = (cit.get("section") or "").strip()
+        raw_section = cit.get("section")
+        raw_sec = raw_section.strip() if isinstance(raw_section, str) else ""
         is_generic = not raw_sec or raw_sec.lower() in [
             "general content",
             "none",

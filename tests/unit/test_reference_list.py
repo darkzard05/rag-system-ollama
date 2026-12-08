@@ -236,6 +236,18 @@ def test_render_cache_key_canonicalizes_page_values() -> None:
     assert ":gray[p.5]" in second
 
 
+def test_handle_page_jump_rejects_malformed_pages_without_crashing() -> None:
+    """inf/1.5/bool pages are rejected, never truncated into a page-1 jump."""
+    for bad in (float("inf"), float("-inf"), 1.5, True, "abc"):
+        with patch.object(refs, "navigate_to_page") as nav:
+            refs._handle_page_jump(bad)  # type: ignore[arg-type]
+        nav.assert_not_called()
+
+    with patch.object(refs, "navigate_to_page") as nav:
+        refs._handle_page_jump(3)
+    nav.assert_called_once_with(3)
+
+
 def test_ordered_view_tolerates_malformed_section_types() -> None:
     """Non-string section values normalize to empty instead of crashing."""
     from ui.components.chat_references import ordered_reference_view

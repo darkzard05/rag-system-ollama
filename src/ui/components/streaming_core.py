@@ -50,7 +50,7 @@ from common.stream_worker import (
 from common.utils import doc_stable_id, fast_hash
 from core.session import SessionManager
 from ui.components.chat_references import is_ghost_state
-from ui.components.common import get_doc_metadata
+from ui.components.common import coerce_page, get_doc_metadata
 from ui.components.reference_plan import note_stream_references
 from ui.strings import t
 
@@ -636,11 +636,16 @@ def _note_reference_prewarm(
 
 
 def _citation_dedupe_key(cit: dict[str, Any]) -> tuple[str, Any, Any, str]:
-    """보조 dedupe 키: doc_id(str 정규화) + page + section + text_span 해시."""
+    """보조 dedupe 키: doc_id(str 정규화) + page + section + text_span 해시.
+
+    Page/section are canonicalized so unhashable malformed values cannot
+    crash set membership and alias values (True vs 1) dedupe consistently.
+    """
+    section = cit.get("section")
     return (
         str(cit.get("doc_id")),
-        cit.get("page"),
-        cit.get("section"),
+        coerce_page(cit.get("page")),
+        section if isinstance(section, str) else "",
         fast_hash(str(cit.get("text_span") or "")),
     )
 
