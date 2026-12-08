@@ -49,9 +49,9 @@ def test_close_drains_write_behind_queue(isolated_coord_db, monkeypatch):
 
     real_insert = coord_cache._insert_coords_impl
 
-    async def _slow_insert(file_hash, page_num, coords):
+    async def _slow_insert(file_hash, page_num, coords, *args, **kwargs):
         await asyncio.sleep(0.05)
-        await real_insert(file_hash, page_num, coords)
+        await real_insert(file_hash, page_num, coords, *args, **kwargs)
 
     monkeypatch.setattr(coord_cache, "_insert_coords_impl", _slow_insert)
 

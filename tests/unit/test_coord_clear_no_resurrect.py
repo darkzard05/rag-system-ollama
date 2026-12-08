@@ -73,6 +73,6 @@ def test_clear_cache_blocks_queued_write_resurrection(isolated_coord_db, monkeyp
         else:
             raise AssertionError("post-clear save never landed")
         assert result is not None
-        assert result[0]["word"] == "new"
+        assert result[0][-1] == "new"
 
     asyncio.run(scenario())

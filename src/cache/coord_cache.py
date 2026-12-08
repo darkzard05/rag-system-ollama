@@ -135,6 +135,8 @@ class CoordCacheManager:
     _eviction_started: bool
     _owner_loop: asyncio.AbstractEventLoop | None
     _owner_thread: threading.Thread | None
+    _write_generations: dict[str, int]
+    _global_write_generation: int
 
     def __new__(cls) -> "CoordCacheManager":
         if cls._instance is None:
@@ -152,6 +154,8 @@ class CoordCacheManager:
             cls._instance._eviction_started = False
             cls._instance._owner_loop = None
             cls._instance._owner_thread = None
+            cls._instance._write_generations = {}
+            cls._instance._global_write_generation = 0
         return cls._instance
 
     def _create_schema_sync(self) -> None:
@@ -274,11 +278,33 @@ class CoordCacheManager:
             self._worker_task = asyncio.create_task(self._write_behind_worker())
             logger.info("좌표 캐시 백그라운드 워커 시작됨")
 
+    def _write_generation_snapshot(self, file_hash: str) -> tuple[int, int]:
+        """현재 쓰기 세대 스냅샷 (전역, 파일별). clear가 세대를 올리면 낡은 큐 항목은 무효."""
+        return (
+            self._global_write_generation,
+            self._write_generations.get(file_hash, 0),
+        )
+
     async def _insert_coords_impl(
-        self, file_hash: str, page_num: int, coords: list[dict[str, Any]]
+        self,
+        file_hash: str,
+        page_num: int,
+        coords: list[dict[str, Any]],
+        generation: tuple[int, int] | None = None,
     ) -> None:
         """SQLite에 좌표를 기록합니다 (워커와 QueueFull 폴백 공용)."""
         async with self._db_operation() as db:
+            if generation is not None and generation != self._write_generation_snapshot(
+                file_hash
+            ):
+                # A clear landed after this write was queued: the row must
+                # stay deleted instead of resurrecting from the queue.
+                logger.debug(
+                    "좌표 쓰기 세대 불일치로 건너뜀 (clear 이후 항목): %s p%s",
+                    file_hash,
+                    page_num,
+                )
+                return
             await db.execute(
                 "INSERT OR REPLACE INTO coords (file_hash, page_num, coords, created_at) VALUES (?, ?, ?, ?)",
                 (file_hash, page_num, orjson.dumps(coords), time.time()),
@@ -286,12 +312,18 @@ class CoordCacheManager:
             await db.commit()
 
     async def _insert_coords_with_retry(
-        self, file_hash: str, page_num: int, coords: list[dict[str, Any]]
+        self,
+        file_hash: str,
+        page_num: int,
+        coords: list[dict[str, Any]],
+        generation: tuple[int, int] | None = None,
     ) -> None:
         """일시적 DB 락/쓰기 오류를 재시도한다 (워커·QueueFull 폴백 공용)."""
         for attempt in range(_WRITE_MAX_ATTEMPTS):
             try:
-                await self._insert_coords_impl(file_hash, page_num, coords)
+                await self._insert_coords_impl(
+                    file_hash, page_num, coords, generation=generation
+                )
                 return
             except (aiosqlite.Error, OSError, RuntimeError) as e:
                 self._conn_healthy = False
@@ -306,9 +338,15 @@ class CoordCacheManager:
         """백그라운드에서 큐의 좌표 데이터를 SQLite에 저장합니다."""
         while True:
             try:
-                file_hash, page_num, coords = await self._queue.get()
+                item = await self._queue.get()
+                file_hash, page_num, coords = item[0], item[1], item[2]
+                # 4번째 원소는 enqueue 시점 세대 스냅샷. 레거시 3-튜플 항목은
+                # 세대 검사 없이 기록한다 (수동 큐 주입 테스트와의 호환).
+                generation = item[3] if len(item) > 3 else None
                 try:
-                    await self._insert_coords_with_retry(file_hash, page_num, coords)
+                    await self._insert_coords_with_retry(
+                        file_hash, page_num, coords, generation=generation
+                    )
                 finally:
                     self._queue.task_done()
             except asyncio.CancelledError:
@@ -514,16 +552,19 @@ class CoordCacheManager:
         coords: list[dict[str, Any]],
     ) -> None:
         await self._ensure_worker_started()
+        generation = self._write_generation_snapshot(file_hash)
         try:
             # 큐가 가득 차면 블로킹하지 않고 즉시 SQLite 기록으로 폴백.
             # 좌표는 제품 차별화 기능(하이라이트)의 근간이므로 조용한 드롭은 금지.
-            self._queue.put_nowait((file_hash, page_num, coords))
+            self._queue.put_nowait((file_hash, page_num, coords, generation))
         except asyncio.QueueFull:
             logger.info(
                 f"좌표 캐시 큐 가득 참 — 즉시 기록 폴백 ({file_hash}, p{page_num})"
             )
             await self._submit(
-                self._insert_coords_with_retry(file_hash, page_num, coords)
+                self._insert_coords_with_retry(
+                    file_hash, page_num, coords, generation=generation
+                )
             )
 
     async def get_coords_batch(
@@ -840,6 +881,15 @@ class CoordCacheManager:
         await self._submit(self._clear_cache_impl(file_hash))
 
     async def _clear_cache_impl(self, file_hash: str | None = None):
+        # Bump the write generation BEFORE the awaited DELETE: queued or
+        # in-flight writes carrying the old snapshot are skipped at insert
+        # time, so they cannot resurrect rows after the clear commits.
+        if file_hash:
+            self._write_generations[file_hash] = (
+                self._write_generations.get(file_hash, 0) + 1
+            )
+        else:
+            self._global_write_generation += 1
         try:
             async with self._db_operation() as db:
                 await db.execute(_ANNOTATION_MEMO_DDL)
@@ -871,6 +921,8 @@ class CoordCacheManager:
         self._conn_lock = asyncio.Lock()
         self._db_lock = asyncio.Lock()
         self._queue = asyncio.Queue(maxsize=_WRITE_BEHIND_QUEUE_MAX)
+        self._write_generations = {}
+        self._global_write_generation = 0
         # [R1b-05] close→재사용 시 가드를 리셋하지 않으면 _ensure_schema가 조기
         # 반환해 eviction 루프가 영구 비활성됩니다 (worker는 _ensure_worker_started가
         # _worker_task is None으로 재시작하지만 eviction은 재시작되지 않았음).
