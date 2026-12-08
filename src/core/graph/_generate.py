@@ -1391,10 +1391,36 @@ async def generate(
                 replayed += 1
             # 재생 루프를 빠져나온 뒤 도착한 이벤트가 있으면 태스크 종료 후
             # 이어서 재생한다. 유실 없이 순서도 그대로다.
-            spec_result = await spec_task
-            for ev in spec_buffer[replayed:]:
-                await adispatch_custom_event(ev.name, ev.data, config=ev.config)
-            return spec_result
+            spec_result: dict[str, Any] | None = None
+            spec_failed = False
+            try:
+                spec_result = await spec_task
+            except asyncio.CancelledError:
+                # A cancelled speculative task falls back like a faulted
+                # one; cancellation of the adopting caller itself must
+                # still propagate.
+                current = asyncio.current_task()
+                if not (
+                    spec_task.cancelled()
+                    and current is not None
+                    and current.cancelling() == 0
+                ):
+                    raise
+                spec_failed = True
+                logger.warning(
+                    "[RAG] [SPEC] 채택한 투기 생성 취소됨 — 순차 생성 경로로 폴백"
+                )
+            except Exception:
+                spec_failed = True
+                logger.warning(
+                    "[RAG] [SPEC] 채택한 투기 생성 실패 — 순차 생성 경로로 폴백",
+                    exc_info=True,
+                )
+            if not spec_failed:
+                assert spec_result is not None
+                for ev in spec_buffer[replayed:]:
+                    await adispatch_custom_event(ev.name, ev.data, config=ev.config)
+                return spec_result
 
     # [TIMING] 쿼리당 버퍼를 로컬에 캡처 (재시도로 retrieve/grade가 재실행되어도 누적 유지)
     _query_timings = dict(_stage_timing_var.get({}))
