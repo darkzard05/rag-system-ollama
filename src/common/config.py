@@ -304,18 +304,25 @@ RERANKER_ORDER: str = _get_env(
 RERANKER_MAX_LENGTH: int = _get_env(
     "RERANKER_MAX_LENGTH", _reranker_config.get("max_length", 384), int
 )
-# FlashRank ONNX session intra-op threads. A 5-pair alternating A/B on 18
-# candidate chunks measured default median 4249.5 ms (4207-4323) vs 8 threads
-# 3718.1 ms (3693-3774), with identical score vectors. The env override lets
-# benchmarks sweep it without editing config.yml.
-RERANKER_ONNX_INTRA_OP_THREADS: int = _bounded_positive_int(
-    _get_env(
-        "RERANKER_ONNX_INTRA_OP_THREADS",
-        _reranker_config.get("onnx_intra_op_threads", 8),
-    ),
-    name="RERANKER_ONNX_INTRA_OP_THREADS",
-    config_key="reranker.onnx_intra_op_threads",
-)
+
+
+# FlashRank ONNX session intra-op threads. The configured value is a
+# ceiling: oversubscribing beyond logical cores slows rerank down
+# (affinity-pinned measurement: 4 cores -> 12 threads +13% vs 8; 2 cores
+# -> 12 threads +8% vs 8), so the effective value clamps to cpu_count.
+def _reranker_threads() -> int:
+    configured = _bounded_positive_int(
+        _get_env(
+            "RERANKER_ONNX_INTRA_OP_THREADS",
+            _reranker_config.get("onnx_intra_op_threads", 8),
+        ),
+        name="RERANKER_ONNX_INTRA_OP_THREADS",
+        config_key="reranker.onnx_intra_op_threads",
+    )
+    return max(1, min(configured, os.cpu_count() or configured))
+
+
+RERANKER_ONNX_INTRA_OP_THREADS: int = _reranker_threads()
 
 TEXT_SPLITTER_CONFIG: dict = _rag_config.get(
     "text_splitter",
@@ -376,12 +383,23 @@ VECTOR_STORE_CACHE_DIR: str = str(
 # prompts 섹션은 config.yml의 rag.prompts 아래에 있음
 _prompts_config = _rag_config.get("prompts") or {}
 TOKEN_ESTIMATION_PROXY: str = _prompts_config.get("token_estimation_proxy", "")
-# analysis_protocol was a character-identical copy of token_estimation_proxy
-# in config.yml (one trailing space aside). Keep a single source of truth:
-# fall back to the proxy text when the dedicated key is absent.
-ANALYSIS_PROTOCOL: str = (
-    _prompts_config.get("analysis_protocol") or TOKEN_ESTIMATION_PROXY
-)
+
+
+def _resolve_analysis_protocol(prompts: dict) -> str:
+    """Resolve ANALYSIS_PROTOCOL from the prompts section.
+
+    Missing/null/empty/whitespace-only ``analysis_protocol`` means "no
+    dedicated protocol" and falls back to the proxy text; any non-empty
+    value is used verbatim. (The removed config.yml copy differed from
+    the proxy by one trailing space; the proxy is canonical now.)
+    """
+    raw = prompts.get("analysis_protocol")
+    if isinstance(raw, str) and raw.strip():
+        return raw
+    return prompts.get("token_estimation_proxy", "") or ""
+
+
+ANALYSIS_PROTOCOL: str = _resolve_analysis_protocol(_prompts_config)
 GRADING_CONFIG: dict = _prompts_config.get("grading", {})
 PROMPT_TEMPLATES_CONFIG: dict = _prompts_config.get("prompt_templates", {})
 GRADE_PROMPT_CONFIG: dict = _prompts_config.get("grade", {})
