@@ -255,8 +255,12 @@ class CacheSecurityManager:
         self, file_path: str, metadata_path: str | None = None
     ) -> tuple[bool, str | None]:
         try:
-            self.verify_cache_trust(file_path)
-            self.check_file_permissions(file_path)
+            # Honor the boolean verdicts: verify_cache_trust only raises at
+            # high level, so at medium/low its False must reject here.
+            if not self.verify_cache_trust(file_path):
+                return False, f"불신 경로: {file_path}"
+            if not self.check_file_permissions(file_path):
+                return False, f"권한 과다: {file_path}"
             self.verify_cache_integrity(file_path, metadata_path=metadata_path)
             return True, None
         except Exception as e:
