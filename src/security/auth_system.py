@@ -361,11 +361,37 @@ class AuthenticationManager:
                 f"auth state file is corrupt or unreadable: {self._state_file}"
             ) from e
 
-        users = data.get("users") or {}
-        if isinstance(users, dict):
-            self._users = users
+        def corrupt(reason: str) -> RuntimeError:
+            logger.error(
+                "auth state 구조 오류 (%s): %s — 손상된 상태로 기동하지 않습니다",
+                self._state_file,
+                reason,
+            )
+            return RuntimeError(
+                f"auth state file is corrupt or unreadable: {self._state_file} ({reason})"
+            )
 
-        sessions = data.get("sessions") or {}
+        if not isinstance(data, dict):
+            raise corrupt("top level is not an object")
+        for required in ("users", "sessions", "api_keys", "deny_list"):
+            if required not in data:
+                raise corrupt(f"missing {required}")
+
+        users = data["users"]
+        if not isinstance(users, dict):
+            raise corrupt("users is not an object")
+        for user_id, entry in users.items():
+            if not isinstance(entry, dict):
+                raise corrupt(f"user {user_id!r} entry is not an object")
+            if not isinstance(entry.get("password_hash"), str) or not isinstance(
+                entry.get("salt"), str
+            ):
+                raise corrupt(f"user {user_id!r} entry is malformed")
+        self._users = users
+
+        sessions = data["sessions"]
+        if not isinstance(sessions, dict):
+            raise corrupt("sessions is not an object")
         restored_sessions: dict[str, Session] = {}
         for sid, s in sessions.items():
             session: Session | None = None
@@ -375,14 +401,25 @@ class AuthenticationManager:
                 restored_sessions[sid] = session
         self._sessions = restored_sessions
 
-        api_keys = data.get("api_keys") or {}
+        api_keys = data["api_keys"]
+        if not isinstance(api_keys, dict):
+            raise corrupt("api_keys is not an object")
         restored_keys: dict[str, Token] = {}
         for key, t in api_keys.items():
-            with suppress(TypeError, ValueError):
+            if not isinstance(t, dict):
+                raise corrupt("api_keys entry is not an object")
+            try:
                 restored_keys[key] = _token_from_dict(t)
+            except (KeyError, TypeError, ValueError) as e:
+                raise corrupt(f"api_keys entry malformed: {e}") from e
         self._api_keys = restored_keys
 
-        self._deny_list = set(data.get("deny_list", []))
+        deny_list = data["deny_list"]
+        if not isinstance(deny_list, list) or not all(
+            isinstance(item, str) for item in deny_list
+        ):
+            raise corrupt("deny_list is not a list of strings")
+        self._deny_list = set(deny_list)
 
     def _save_state(self) -> None:
         """인증 상태를 디스크에 원자적으로 저장합니다 (실패 시 경고만)."""
@@ -436,10 +473,9 @@ class AuthenticationManager:
     ) -> tuple[str, str] | None:  # (access_token, session_id)
         """사용자 인증"""
         with self._lock:
-            if user_id not in self._users:
+            user_data = self._users.get(user_id)
+            if not isinstance(user_data, dict):
                 return None
-
-            user_data = self._users[user_id]
 
             # 활성 여부 확인
             if not user_data.get("is_active"):
@@ -450,9 +486,11 @@ class AuthenticationManager:
                 return None
 
             # 비밀번호 검증
-            if not PasswordHasher.verify_password(
-                password, user_data["password_hash"], user_data["salt"]
-            ):
+            stored_hash = user_data.get("password_hash")
+            stored_salt = user_data.get("salt")
+            if not isinstance(stored_hash, str) or not isinstance(stored_salt, str):
+                return None
+            if not PasswordHasher.verify_password(password, stored_hash, stored_salt):
                 self._record_failed_login(user_id, ip_address)
                 return None
 
@@ -490,7 +528,9 @@ class AuthenticationManager:
         """관리자 역할 여부"""
         with self._lock:
             user_data = self._users.get(user_id)
-            return bool(user_data and user_data.get("role") == "admin")
+            return bool(
+                isinstance(user_data, dict) and user_data.get("role") == "admin"
+            )
 
     def authenticate_by_username(
         self,
@@ -505,7 +545,7 @@ class AuthenticationManager:
                 (
                     uid
                     for uid, u in self._users.items()
-                    if u.get("username") == username
+                    if isinstance(u, dict) and u.get("username") == username
                 ),
                 None,
             )
@@ -544,6 +584,11 @@ class AuthenticationManager:
         if user_id in self._failed_logins:
             del self._failed_logins[user_id]
 
+    def _user_is_active(self, user_id: str) -> bool:
+        """사용자가 존재하고 비활성화되지 않았는가 (자격증명 검증 공용)."""
+        entry = self._users.get(user_id)
+        return isinstance(entry, dict) and bool(entry.get("is_active"))
+
     def verify_token(self, token_string: str) -> str | None:  # user_id
         """토큰 검증 (지속된 deny-list 를 무효화의 근거로 사용)"""
         with self._lock:
@@ -557,7 +602,7 @@ class AuthenticationManager:
 
             user_id = payload.get("user_id")
 
-            if not user_id or user_id not in self._users:
+            if not user_id or not self._user_is_active(user_id):
                 return None
 
             return user_id
@@ -622,6 +667,9 @@ class AuthenticationManager:
             if token_obj.is_expired() or not token_obj.is_valid:
                 # 만료되거나 무효화된 키 자동 삭제
                 del self._api_keys[api_key]
+                return None
+
+            if not self._user_is_active(token_obj.user_id):
                 return None
 
             token_obj.last_used = time.time()
