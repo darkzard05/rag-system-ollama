@@ -52,7 +52,21 @@ def _fake_write_stream(generator):
     return accumulated
 
 
+def _clear_registries() -> None:
+    from ui.components import reference_plan as rp
+
+    with rp._registry_lock:
+        rp._ACTIVE_PLANS.clear()
+        rp._PREWARM_FUTURES.clear()
+        rp._PREWARM_FILE_HASH.clear()
+        rp._PREWARM_PLAN_HASH.clear()
+        rp._PREWARM_CALLBACK_ATTACHED.clear()
+        rp._PREWARM_TURN_HASH.clear()
+    rp._DOCS_SIG_CACHE.clear()
+
+
 def _run_render(monkeypatch, *, fail: bool) -> Future:
+    _clear_registries()
     SessionManager.reset_all_state(SID)
     SessionManager.set_session_id(SID)
     SessionManager.set("pdf_file_path", "dummy.pdf", session_id=SID)
@@ -112,6 +126,7 @@ def test_early_completion_annotations_cleared_on_error_finalize(monkeypatch) -> 
     from ui.components.reference_plan import note_stream_references
     from ui.components.streaming import _finalize_pdf_side_effects
 
+    _clear_registries()
     SessionManager.reset_all_state(SID)
     SessionManager.set_session_id(SID)
     SessionManager.set("pdf_file_path", "dummy.pdf", session_id=SID)
@@ -214,6 +229,7 @@ def _racing_future(interleave) -> Future:
 def _setup_streaming_turn(monkeypatch, fut: Future) -> list:
     from ui.components.reference_plan import note_stream_references
 
+    _clear_registries()
     SessionManager.reset_all_state(SID)
     SessionManager.set_session_id(SID)
     SessionManager.set("pdf_file_path", "dummy.pdf", session_id=SID)

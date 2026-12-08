@@ -458,7 +458,7 @@ def _attach_prewarm_done_callback(
             _forget_subscription()
             return
         try:
-            _make_prewarm_done_callback(sid, docs_signature, file_hash)(done)
+            _make_prewarm_done_callback(sid, docs_signature, file_hash, msg_id)(done)
         finally:
             _forget_subscription()
 
@@ -478,7 +478,10 @@ def _drop_prewarm_future_locked(
 
 
 def _make_prewarm_done_callback(
-    sid: str, docs_signature: str, file_hash: str | None = None
+    sid: str,
+    docs_signature: str,
+    file_hash: str | None = None,
+    msg_id: str | None = None,
 ) -> Callable[[Future[list[dict[str, Any]]]], None]:
     """prewarm 완료 시 ``SessionManager.pdf_annotations`` 를 채운다.
 
@@ -526,19 +529,42 @@ def _make_prewarm_done_callback(
             if resolved_hash is None and SessionManager.get("file_hash", None, sid):
                 logger.debug("[PREFETCH] 제출 해시 없음으로 prewarm 하이드레이션 생략")
                 return
-            existing = SessionManager.get("pdf_annotations", None, sid)
-            if isinstance(existing, dict):
-                had_annotations = bool(existing.get("annotations"))
-            else:
-                # 레거시 list 페이로드도 resolve_pdf_annotations가 지원한다.
-                # 여기서 .get()을 호출하면 콜백 예외가 삼켜져 새 좌표가 영구히
-                # 쓰이지 않으므로 리스트 자체를 기존 주석으로 취급한다.
-                had_annotations = bool(existing)
-            SessionManager.set(
-                "pdf_annotations",
-                {"file_hash": resolved_hash, "annotations": annotations},
-                sid,
-            )
+            # Revalidate under the session lock at write time: the attach
+            # wrapper checked earlier, but the turn may since have been
+            # persisted as an error or the conversation reset. Holding the
+            # lock across check+write serializes against both.
+            with SessionManager._session_lock_ctx(sid):
+                state = SessionManager._fallback_sessions.get(sid)
+                if state is None:
+                    return
+                if msg_id is not None:
+                    turn = next(
+                        (
+                            m
+                            for m in state.get("messages") or []
+                            if isinstance(m, dict) and m.get("msg_id") == msg_id
+                        ),
+                        None,
+                    )
+                    if turn is None or turn.get("error"):
+                        logger.debug(
+                            "[PREFETCH] 턴 상태 변경으로 하이드레이션 생략: %s", msg_id
+                        )
+                        return
+                existing = state.get("pdf_annotations")
+                if isinstance(existing, dict):
+                    had_annotations = bool(existing.get("annotations"))
+                else:
+                    # 레거시 list 페이로드도 resolve_pdf_annotations가 지원한다.
+                    # 여기서 .get()을 호출하면 콜백 예외가 삼켜져 새 좌표가 영구히
+                    # 쓰이지 않으므로 리스트 자체를 기존 주석으로 취급한다.
+                    had_annotations = bool(existing)
+                state["pdf_annotations"] = {
+                    "file_hash": resolved_hash,
+                    "annotations": annotations,
+                }
+                state.setdefault("_deleted_keys", set()).discard("pdf_annotations")
+                SessionManager._mark_dirty_locked(state, {"pdf_annotations"})
             is_list = isinstance(annotations, list)
             if (
                 is_list
