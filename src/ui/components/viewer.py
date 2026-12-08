@@ -5,6 +5,7 @@ PDF 뷰어 및 문서 관련 UI 컴포넌트.
 
 import json
 import logging
+import math
 import os
 import time
 
@@ -32,6 +33,17 @@ from ui.widget_keys import (
 )
 
 logger = logging.getLogger(__name__)
+
+_TOKEN_ABSENT = object()
+
+
+def _safe_ts(value: object) -> float:
+    """Parse a session timestamp defensively (malformed/non-finite -> 0.0)."""
+    try:
+        parsed = float(value or 0)  # type: ignore[arg-type]
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+    return parsed if math.isfinite(parsed) else 0.0
 
 
 def _render_coord_cache_warnings() -> None:
@@ -407,8 +419,8 @@ def _resolve_pdf_state() -> dict | None:
         return None
 
     # Handle external page navigation (e.g., from chat references)
-    target = SessionManager.get(PDF_TARGET_PAGE_KEY, session_id=sid)
-    if target is not None:
+    target = SessionManager.get(PDF_TARGET_PAGE_KEY, _TOKEN_ABSENT, session_id=sid)
+    if target is not _TOKEN_ABSENT:
         page: int | None = None
         source = "manual"
         ts = 0.0
@@ -418,7 +430,9 @@ def _resolve_pdf_state() -> dict | None:
             source = target.get("source", "manual")
             try:
                 ts = float(target.get("ts", 0) or 0)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
+                malformed = True
+            if not math.isfinite(ts):
                 malformed = True
         # Plain ints keep the legacy clamp-to-range meaning (0 -> page 1);
         # every other shape goes through the shared coercion.
@@ -432,8 +446,7 @@ def _resolve_pdf_state() -> dict | None:
             st.session_state.pop(PDF_TARGET_PAGE_KEY, None)
         elif (
             source == "auto"
-            and float(SessionManager.get(MANUAL_NAV_TS_KEY, 0, session_id=sid) or 0)
-            > ts
+            and _safe_ts(SessionManager.get(MANUAL_NAV_TS_KEY, 0, session_id=sid)) > ts
         ):
             # 사용자가 자동 점프 토큰 설정 이후 더 최근에 수동 네비게이션함
             # → 토큰 폐기 (점프 없음), 정상 nav-input 분기로 폴스루.
