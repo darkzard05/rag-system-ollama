@@ -175,35 +175,41 @@ async def upload_document(
     # orphan-live case was rejected by _authorize_session above).
     claimed_by_me = _session_owner_entry(session_id) is None
     session_existed_before = not claimed_by_me
-    # [TOCTOU 방지] 소유권 바인딩은 저장·세션 생성 전에 수행한다.
-    # 첫 업로드가 진행되는 동안 다른 사용자의 동일 세션 업로드가 교차 주입되는
-    # 경합은 first-wins 바인딩으로 차단한다.
-    _bind_session_owner(session_id, user_id)
-
-    # 명시적으로 세션 초기화 (최적화: 직접 호출)
-    srv.SessionManager.init_session(session_id=session_id)
 
     file_hash: str | None = None
     persisted_path: Path | None = None
     persisted_existed = False
 
     def _discard_failed_upload() -> None:
-        """Undo exactly what this request created after a build failure."""
-        if persisted_path is not None and not persisted_existed:
-            try:
+        """Undo exactly what this request created after a build failure.
+
+        Best-effort: a cleanup failure must never mask the original
+        exception or its JSON error mapping.
+        """
+        try:
+            if persisted_path is not None and not persisted_existed:
                 persisted_path.unlink(missing_ok=True)
-            except OSError:
-                logger.warning(
-                    "실패한 업로드 파일 정리 실패: %s", persisted_path, exc_info=True
-                )
-        if file_hash is not None:
-            _unbind_file_owner(file_hash, user_id)
-        if claimed_by_me:
-            _unbind_session_owner(session_id, user_id)
-            if not session_existed_before:
-                srv.SessionManager.delete_session(session_id)
+        except Exception:
+            logger.warning(
+                "실패한 업로드 파일 정리 실패: %s", persisted_path, exc_info=True
+            )
+        try:
+            if file_hash is not None:
+                _unbind_file_owner(file_hash, user_id)
+            if claimed_by_me:
+                _unbind_session_owner(session_id, user_id)
+                if not session_existed_before:
+                    srv.SessionManager.delete_session(session_id)
+        except Exception:
+            logger.warning("실패한 업로드 소유권 정리 실패", exc_info=True)
 
     try:
+        # [TOCTOU 방지] 소유권 바인딩은 저장·세션 생성 전에 수행한다.
+        # 첫 업로드가 진행되는 동안 다른 사용자의 동일 세션 업로드가 교차 주입되는
+        # 경합은 first-wins 바인딩으로 차단한다. 바인딩·초기화도 try 안에 두어
+        # 실패 시 _discard_failed_upload 정리와 JSON 500 변환을 보장한다.
+        _bind_session_owner(session_id, user_id)
+        srv.SessionManager.init_session(session_id=session_id)
         # PDF를 file_hash 기반 스토리지에 영구 보존 (PDF 서빙 + 좌표 하이드레이션용)
         file_hash = compute_file_hash("", data=content)
         # [TOCTOU 방지] 파일 소유권 바인딩을 파일 저장 직전으로 이동.
