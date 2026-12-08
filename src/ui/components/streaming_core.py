@@ -658,16 +658,19 @@ def merge_citations_add(
     병합한다 — 생산자(`_generate_pass`) 검증의 두 번째 방어망. `None`이면
     레거시 passthrough(기존 호출·테스트 호환).
     """
+    items = [it for it in items if isinstance(it, dict)]
     if valid_ids is not None:
         items = [it for it in items if str(it.get("doc_id")) in valid_ids]
     merged = list(incr)
     for i, item in enumerate(items):
-        idx = base_index + i
+        # Clamp negative indexes: merged[-1] would silently overwrite the
+        # last citation (or raise on an empty list).
+        idx = max(0, base_index + i)
         if idx < len(merged):
             merged[idx] = item
         else:
             merged.append(item)
-    if arr_len is not None and arr_len < len(merged):
+    if arr_len is not None and 0 <= arr_len < len(merged):
         merged = merged[:arr_len]
     seen: set[tuple[str, Any, Any, str]] = set()
     deduped: list[dict[str, Any]] = []

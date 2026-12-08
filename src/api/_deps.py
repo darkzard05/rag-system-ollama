@@ -18,6 +18,7 @@ from typing import Any
 from fastapi import Depends, Header, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from common.utils import doc_stable_id
 from core.document_processor import compute_file_hash
 from security.auth_system import AuthenticationManager
 
@@ -346,12 +347,28 @@ def _doc_to_source(doc: Any, max_chars: int = 200, suffix: str = "") -> dict[str
     기존 page/content 필드를 유지하면서 좌표 및 해시 메타데이터를
     존재할 때만 Optional로 노출합니다 (구버전 클라이언트 호환).
     """
-    metadata = doc.metadata
-    content = doc.page_content[:max_chars]
+    if isinstance(doc, dict):
+        raw_meta = doc.get("metadata")
+    else:
+        raw_meta = getattr(doc, "metadata", None)
+    metadata = raw_meta if isinstance(raw_meta, dict) else {}
+    raw_content = (
+        doc.get("page_content")
+        if isinstance(doc, dict)
+        else getattr(doc, "page_content", "")
+    )
+    text = raw_content if isinstance(raw_content, str) else ""
+    truncated = len(text) > max_chars
     source: dict[str, Any] = {
         "page": metadata.get("page"),
-        "content": content + suffix,
+        "content": text[:max_chars] + (suffix if truncated else ""),
+        # Stable join key for citations[].doc_id plus the section label, so
+        # clients never have to guess a source by page alone.
+        "doc_id": doc_stable_id(doc),
     }
+    section = metadata.get("section_path") or metadata.get("current_section")
+    if section:
+        source["section"] = section
     for key in (
         "pages",
         "page_coords",

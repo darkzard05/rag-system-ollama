@@ -828,7 +828,9 @@ def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
         events.append(StreamEvent("sources", {"documents": metadata["documents"]}))
 
     # 5. citations_add — 증분 인용 (items/base_index/arr_len/attempt 보존)
-    if citations_add:
+    # Non-dict payloads are producer defects; skip the event instead of
+    # crashing the whole stream on .get.
+    if isinstance(citations_add, dict) and citations_add:
         events.append(
             StreamEvent(
                 "citations_add",
