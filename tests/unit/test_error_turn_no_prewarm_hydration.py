@@ -107,6 +107,97 @@ def test_error_turn_gets_no_prewarm_annotations(monkeypatch) -> None:
     assert SessionManager.get("pdf_annotations", None, SID) is None
 
 
+def test_early_completion_annotations_cleared_on_error_finalize(monkeypatch) -> None:
+    """Prewarm finishing mid-stream (before the error persists) is undone."""
+    from ui.components.reference_plan import note_stream_references
+    from ui.components.streaming import _finalize_pdf_side_effects
+
+    SessionManager.reset_all_state(SID)
+    SessionManager.set_session_id(SID)
+    SessionManager.set("pdf_file_path", "dummy.pdf", session_id=SID)
+    SessionManager.set("file_hash", "h1", session_id=SID)
+    SessionManager.set("is_generating_answer", True, session_id=SID)
+    SessionManager.add_message("user", "q", session_id=SID)
+    SessionManager.add_message(
+        "assistant", "", msg_type="streaming", msg_id=MSG_ID, session_id=SID
+    )
+
+    fut: Future = Future()
+    captured: list = []
+
+    class FakeAsyncWorker:
+        def submit(self, coro):
+            captured.append(coro)
+            return fut
+
+    monkeypatch.setattr(async_worker, "AsyncWorker", FakeAsyncWorker)
+    plan = note_stream_references(
+        SID, MSG_ID, DOCUMENTS, CITATIONS, extractor=lambda docs: []
+    )
+    assert plan is not None
+    fut.set_result([{"page": 1, "x0": 0, "y0": 0, "x1": 1, "y1": 1}])
+    assert SessionManager.get("pdf_annotations", None, SID) is not None
+
+    SessionManager.add_message(
+        "assistant",
+        "partial answer",
+        msg_type="general",
+        msg_id=MSG_ID,
+        documents=DOCUMENTS,
+        citations=CITATIONS,
+        metrics={},
+        thought="",
+        processed_content=None,
+        cancelled=False,
+        error="synthetic streaming failure",
+        session_id=SID,
+    )
+    _finalize_pdf_side_effects(SID, MSG_ID)
+    for coro in captured:
+        coro.close()
+
+    assert SessionManager.get("pdf_annotations", None, SID) in (None, [])
+
+
+def test_consume_error_path_clears_annotations_and_plan(monkeypatch) -> None:
+    """consume_stream_into_message error path finalizes PDF side effects."""
+    import ui.components.streaming as streaming_mod
+    from ui.components import reference_plan as rp
+    from ui.components.streaming import consume_stream_into_message
+
+    SessionManager.reset_all_state(SID)
+    SessionManager.set_session_id(SID)
+    SessionManager.set("pdf_file_path", "dummy.pdf", session_id=SID)
+    SessionManager.set("file_hash", "h1", session_id=SID)
+
+    fut: Future = Future()
+    captured: list = []
+
+    class FakeAsyncWorker:
+        def submit(self, coro):
+            captured.append(coro)
+            return fut
+
+    monkeypatch.setattr(async_worker, "AsyncWorker", FakeAsyncWorker)
+
+    def fake_chunks(query, model_name, session_id):
+        yield StreamChunk(metadata={"documents": DOCUMENTS})
+        yield StreamChunk(citations=CITATIONS)
+        fut.set_result([{"page": 1, "x0": 0, "y0": 0, "x1": 1, "y1": 1}])
+        raise RuntimeError("synthetic failure after citations")
+
+    monkeypatch.setattr(streaming_mod, "stream_chunks", fake_chunks)
+    result = consume_stream_into_message(SID, "q", "m", msg_id=MSG_ID)
+    for coro in captured:
+        coro.close()
+
+    assert result is not None and result.get("error")
+    assert SessionManager.get("pdf_annotations", None, SID) in (None, [])
+    with rp._registry_lock:
+        assert (SID, MSG_ID) not in rp._ACTIVE_PLANS
+        assert (SID, MSG_ID) not in rp._PREWARM_TURN_HASH
+
+
 def test_successful_turn_still_hydrates_annotations(monkeypatch) -> None:
     fut = _run_render(monkeypatch, fail=False)
     message = SessionManager.get_messages(session_id=SID)[-1]
