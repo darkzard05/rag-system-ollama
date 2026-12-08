@@ -28,6 +28,9 @@ from api._deps import (
     _bind_session_owner,
     _require_file_owner,
     _resolve_pdf_path,
+    _session_owner_entry,
+    _unbind_file_owner,
+    _unbind_session_owner,
     _validate_session_id,
     verify_token,
 )
@@ -165,6 +168,11 @@ async def upload_document(
     # Authorization is read-only; the claim below is the only mutation, so a
     # rejected upload cannot reserve the session.
     _authorize_session(session_id, user_id)
+    # Snapshot pre-upload ownership so a build-stage rejection below can
+    # undo exactly what this request created (claim, session state,
+    # persisted file) without touching pre-existing state.
+    claimed_by_me = _session_owner_entry(session_id) is None
+    session_existed_before = srv.SessionManager.session_exists(session_id)
     # [TOCTOU 방지] 소유권 바인딩은 저장·세션 생성 전에 수행한다.
     # 첫 업로드가 진행되는 동안 다른 사용자의 동일 세션 업로드가 교차 주입되는
     # 경합은 first-wins 바인딩으로 차단한다.
@@ -173,6 +181,9 @@ async def upload_document(
     # 명시적으로 세션 초기화 (최적화: 직접 호출)
     srv.SessionManager.init_session(session_id=session_id)
 
+    file_hash: str | None = None
+    persisted_path: Path | None = None
+    persisted_existed = False
     try:
         # PDF를 file_hash 기반 스토리지에 영구 보존 (PDF 서빙 + 좌표 하이드레이션용)
         file_hash = compute_file_hash("", data=content)
@@ -181,6 +192,7 @@ async def upload_document(
         storage = Path(srv.PDF_STORAGE_DIR)
         storage.mkdir(parents=True, exist_ok=True)
         persisted_path = storage / f"{file_hash}.pdf"
+        persisted_existed = persisted_path.exists()
         # 이벤트 루프 블로킹 방지를 위해 worker 스레드로 오프로드
         await asyncio.to_thread(persist_pdf_atomically, persisted_path, content)
 
@@ -231,10 +243,25 @@ async def upload_document(
         ) from e
     except PDFProcessingError as e:
         # Definitive parse/extraction failure of the uploaded bytes is a
-        # client error, not a server fault.
+        # client error, not a server fault. Undo exactly what this request
+        # created (persisted file, ownership claims, fresh session state)
+        # so a rejected upload leaves nothing behind to serve or squat on.
         logger.error(
             f"업로드 PDF 처리 실패 (Session: {session_id}): {e}", exc_info=True
         )
+        if persisted_path is not None and not persisted_existed:
+            try:
+                persisted_path.unlink(missing_ok=True)
+            except OSError:
+                logger.warning(
+                    "거부된 업로드 파일 정리 실패: %s", persisted_path, exc_info=True
+                )
+        if file_hash is not None:
+            _unbind_file_owner(file_hash, user_id)
+        if claimed_by_me:
+            _unbind_session_owner(session_id, user_id)
+            if not session_existed_before:
+                srv.SessionManager.delete_session(session_id)
         raise HTTPException(
             status_code=400,
             detail="손상되었거나 읽을 수 없는 PDF 파일입니다.",
