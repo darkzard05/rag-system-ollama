@@ -1,0 +1,301 @@
+{
+  "generated_at": "2026-12-09T02:21:07",
+  "rounds": 3,
+  "summary": {
+    "ml384_t8_n18": {
+      "median_ms": 4102.0,
+      "min_ms": 3977.4,
+      "max_ms": 4262.1,
+      "runs": 24,
+      "mean_overlap10_vs_baseline": 10.0,
+      "required_hits": 9,
+      "required_total": 11
+    },
+    "ml384_t8_n12": {
+      "median_ms": 2783.7,
+      "min_ms": 2484.0,
+      "max_ms": 2844.4,
+      "runs": 24,
+      "mean_overlap10_vs_baseline": 7.88,
+      "required_hits": 9,
+      "required_total": 11
+    },
+    "ml384_t8_n10": {
+      "median_ms": 2327.8,
+      "min_ms": 2110.7,
+      "max_ms": 2400.4,
+      "runs": 24,
+      "mean_overlap10_vs_baseline": 7.0,
+      "required_hits": 10,
+      "required_total": 11
+    },
+    "ml256_t8_n12": {
+      "median_ms": 1790.1,
+      "min_ms": 1766.5,
+      "max_ms": 1895.0,
+      "runs": 24,
+      "mean_overlap10_vs_baseline": 7.88,
+      "required_hits": 9,
+      "required_total": 11
+    },
+    "ml384_t12_n18": {
+      "median_ms": 3679.3,
+      "min_ms": 3594.3,
+      "max_ms": 5513.0,
+      "runs": 24,
+      "mean_overlap10_vs_baseline": 10.0,
+      "required_hits": 9,
+      "required_total": 11
+    }
+  },
+  "detail": [
+    {
+      "query": "CM3 모델이 이미지를 학습할 때 사용하는 구체적인 원리와 토큰화 방식은 뭐야? 기존 DALL-E와는 어떤 ",
+      "candidates": 18,
+      "variants": {
+        "ml384_t8_n18": {
+          "overlap10_vs_baseline": 10,
+          "required_hits": 4,
+          "required_total": 4
+        },
+        "ml384_t8_n12": {
+          "overlap10_vs_baseline": 6,
+          "required_hits": 4,
+          "required_total": 4
+        },
+        "ml384_t8_n10": {
+          "overlap10_vs_baseline": 7,
+          "required_hits": 4,
+          "required_total": 4
+        },
+        "ml256_t8_n12": {
+          "overlap10_vs_baseline": 7,
+          "required_hits": 4,
+          "required_total": 4
+        },
+        "ml384_t12_n18": {
+          "overlap10_vs_baseline": 10,
+          "required_hits": 4,
+          "required_total": 4
+        }
+      }
+    },
+    {
+      "query": "문서 내에서 언급된 모델의 파라미터 수와 학습 데이터셋의 규모는 어떻게 돼?",
+      "candidates": 18,
+      "variants": {
+        "ml384_t8_n18": {
+          "overlap10_vs_baseline": 10,
+          "required_hits": 3,
+          "required_total": 4
+        },
+        "ml384_t8_n12": {
+          "overlap10_vs_baseline": 8,
+          "required_hits": 3,
+          "required_total": 4
+        },
+        "ml384_t8_n10": {
+          "overlap10_vs_baseline": 6,
+          "required_hits": 3,
+          "required_total": 4
+        },
+        "ml256_t8_n12": {
+          "overlap10_vs_baseline": 8,
+          "required_hits": 3,
+          "required_total": 4
+        },
+        "ml384_t12_n18": {
+          "overlap10_vs_baseline": 10,
+          "required_hits": 3,
+          "required_total": 4
+        }
+      }
+    },
+    {
+      "query": "이 논문의 핵심 기여점(Contribution) 3가지만 요약해줘.",
+      "candidates": 18,
+      "variants": {
+        "ml384_t8_n18": {
+          "overlap10_vs_baseline": 10,
+          "required_hits": 2,
+          "required_total": 3
+        },
+        "ml384_t8_n12": {
+          "overlap10_vs_baseline": 6,
+          "required_hits": 2,
+          "required_total": 3
+        },
+        "ml384_t8_n10": {
+          "overlap10_vs_baseline": 5,
+          "required_hits": 3,
+          "required_total": 3
+        },
+        "ml256_t8_n12": {
+          "overlap10_vs_baseline": 6,
+          "required_hits": 2,
+          "required_total": 3
+        },
+        "ml384_t12_n18": {
+          "overlap10_vs_baseline": 10,
+          "required_hits": 2,
+          "required_total": 3
+        }
+      }
+    },
+    {
+      "query": "CM3 모델의 Medium과 Large 버전은 각각 몇 개의 파라미터를 가지고 있나요?",
+      "candidates": 18,
+      "variants": {
+        "ml384_t8_n18": {
+          "overlap10_vs_baseline": 10,
+          "required_hits": 0,
+          "required_total": 0
+        },
+        "ml384_t8_n12": {
+          "overlap10_vs_baseline": 9,
+          "required_hits": 0,
+          "required_total": 0
+        },
+        "ml384_t8_n10": {
+          "overlap10_vs_baseline": 8,
+          "required_hits": 0,
+          "required_total": 0
+        },
+        "ml256_t8_n12": {
+          "overlap10_vs_baseline": 9,
+          "required_hits": 0,
+          "required_total": 0
+        },
+        "ml384_t12_n18": {
+          "overlap10_vs_baseline": 10,
+          "required_hits": 0,
+          "required_total": 0
+        }
+      }
+    },
+    {
+      "query": "Causally Masked Language Modeling이 양방향 맥락(Bidirectional cont",
+      "candidates": 18,
+      "variants": {
+        "ml384_t8_n18": {
+          "overlap10_vs_baseline": 10,
+          "required_hits": 0,
+          "required_total": 0
+        },
+        "ml384_t8_n12": {
+          "overlap10_vs_baseline": 8,
+          "required_hits": 0,
+          "required_total": 0
+        },
+        "ml384_t8_n10": {
+          "overlap10_vs_baseline": 6,
+          "required_hits": 0,
+          "required_total": 0
+        },
+        "ml256_t8_n12": {
+          "overlap10_vs_baseline": 8,
+          "required_hits": 0,
+          "required_total": 0
+        },
+        "ml384_t12_n18": {
+          "overlap10_vs_baseline": 10,
+          "required_hits": 0,
+          "required_total": 0
+        }
+      }
+    },
+    {
+      "query": "CM3 모델이 제로샷(Zero-shot)으로 수행할 수 있는 작업들을 모두 나열해 주세요.",
+      "candidates": 18,
+      "variants": {
+        "ml384_t8_n18": {
+          "overlap10_vs_baseline": 10,
+          "required_hits": 0,
+          "required_total": 0
+        },
+        "ml384_t8_n12": {
+          "overlap10_vs_baseline": 8,
+          "required_hits": 0,
+          "required_total": 0
+        },
+        "ml384_t8_n10": {
+          "overlap10_vs_baseline": 7,
+          "required_hits": 0,
+          "required_total": 0
+        },
+        "ml256_t8_n12": {
+          "overlap10_vs_baseline": 8,
+          "required_hits": 0,
+          "required_total": 0
+        },
+        "ml384_t12_n18": {
+          "overlap10_vs_baseline": 10,
+          "required_hits": 0,
+          "required_total": 0
+        }
+      }
+    },
+    {
+      "query": "Entity Linking 작업에서 CM3 모델은 기존 SOTA와 비교해 어떤 성과를 냈나요?",
+      "candidates": 18,
+      "variants": {
+        "ml384_t8_n18": {
+          "overlap10_vs_baseline": 10,
+          "required_hits": 0,
+          "required_total": 0
+        },
+        "ml384_t8_n12": {
+          "overlap10_vs_baseline": 10,
+          "required_hits": 0,
+          "required_total": 0
+        },
+        "ml384_t8_n10": {
+          "overlap10_vs_baseline": 9,
+          "required_hits": 0,
+          "required_total": 0
+        },
+        "ml256_t8_n12": {
+          "overlap10_vs_baseline": 8,
+          "required_hits": 0,
+          "required_total": 0
+        },
+        "ml384_t12_n18": {
+          "overlap10_vs_baseline": 10,
+          "required_hits": 0,
+          "required_total": 0
+        }
+      }
+    },
+    {
+      "query": "CM3가 이미지 인필링(Image In-filling)을 수행할 때 사용하는 프롬프트 구조는 어떤 식인가요?",
+      "candidates": 18,
+      "variants": {
+        "ml384_t8_n18": {
+          "overlap10_vs_baseline": 10,
+          "required_hits": 0,
+          "required_total": 0
+        },
+        "ml384_t8_n12": {
+          "overlap10_vs_baseline": 8,
+          "required_hits": 0,
+          "required_total": 0
+        },
+        "ml384_t8_n10": {
+          "overlap10_vs_baseline": 8,
+          "required_hits": 0,
+          "required_total": 0
+        },
+        "ml256_t8_n12": {
+          "overlap10_vs_baseline": 9,
+          "required_hits": 0,
+          "required_total": 0
+        },
+        "ml384_t12_n18": {
+          "overlap10_vs_baseline": 10,
+          "required_hits": 0,
+          "required_total": 0
+        }
+      }
+    }
+  ]
+}
