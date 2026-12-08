@@ -338,13 +338,28 @@ class AuthenticationManager:
         self._jwt = SimpleJWT(secret_file=self._secret_file)
 
     def _load_state(self) -> None:
-        """디스크에서 인증 상태를 복원합니다 (실패 시 무시)."""
+        """디스크에서 인증 상태를 복원합니다.
+
+        파일 없음은 정상적인 최초 실행으로 빈 상태에서 시작하지만,
+        손상된 파일은 fail-closed로 기동을 중단한다. 무음으로 빈
+        상태로 시작하면 deny-list가 소실되어 철회된 JWT가 부트스트랩
+        후 다시 유효해진다.
+        """
         path = Path(self._state_file)
         try:
             with open(path, encoding="utf-8") as f:
                 data = json.load(f)
-        except (OSError, json.JSONDecodeError):
+        except FileNotFoundError:
             return
+        except (OSError, json.JSONDecodeError) as e:
+            logger.error(
+                "auth state 로드 실패 (%s): %s — 손상된 상태로 기동하지 않습니다",
+                self._state_file,
+                e,
+            )
+            raise RuntimeError(
+                f"auth state file is corrupt or unreadable: {self._state_file}"
+            ) from e
 
         users = data.get("users") or {}
         if isinstance(users, dict):
