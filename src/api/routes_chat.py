@@ -109,11 +109,14 @@ async def query_rag(
         raise HTTPException(
             status_code=400, detail=f"질문은 {MAX_QUERY_LENGTH}자 이하여야 합니다."
         )
-    # Check the document before claiming ownership: a rejected query must not
+    # Authorization (read-only) runs before the document check so a
+    # foreign-owned session fails closed with 403 whether or not it has a
+    # document — checking the document first would oracle its state.
+    # Claiming stays after the document check: a rejected query must not
     # reserve an unbound session for its caller.
+    _authorize_session(sid, user_id)
     if srv.SessionManager.get("last_uploaded_file_name", session_id=sid) is None:
         raise HTTPException(status_code=400, detail="먼저 문서를 업로드해주세요.")
-    _authorize_session(sid, user_id)
     # Claim only after the request is known to be valid; authorization above is
     # read-only, so a rejected request cannot reserve the id.
     _bind_session_owner(sid, user_id)
@@ -172,10 +175,13 @@ async def stream_query_rag(
         raise HTTPException(
             status_code=400, detail=f"질문은 {MAX_QUERY_LENGTH}자 이하여야 합니다."
         )
+    # Owner-first, same as query_rag: the read-only authorization must
+    # precede the document check or the status code oracles whether a
+    # foreign session has a document. Claiming stays after the check.
+    _authorize_session(sid, user_id)
     file_name = srv.SessionManager.get("last_uploaded_file_name", session_id=sid)
     if file_name is None:
         raise HTTPException(status_code=400, detail="먼저 문서를 업로드해주세요.")
-    _authorize_session(sid, user_id)
     _bind_session_owner(sid, user_id)
     srv.SessionManager.init_session(session_id=sid)
     logger.debug(f"[TEST] Session ID: {sid}, last_uploaded_file_name: {file_name}")
