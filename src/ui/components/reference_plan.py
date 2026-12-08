@@ -696,7 +696,8 @@ def adopt_prewarmed_annotations(
 
     current_hash = SessionManager.get("file_hash", None, sid)
     if (
-        registry_hash is not None
+        turn_hash_present
+        and registry_hash is not None
         and current_hash is not None
         and registry_hash != current_hash
     ):
