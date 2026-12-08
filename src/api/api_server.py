@@ -266,14 +266,21 @@ async def logout(
     credentials: HTTPAuthorizationCredentials = Depends(auth_scheme),
     user_id: str = Depends(verify_token),
 ):
-    """현재 접근 토큰을 무효화하고, 제공된 세션을 비활성화합니다."""
+    """현재 접근 토큰을 무효화하고, 제공된 세션을 비활성화합니다.
+
+    The response is uniform whatever session_id is supplied: the
+    presented credential is always the caller's own and is revoked
+    first; a session owned by someone else is silently left alone
+    (never deleted, never confirmed) so the status code cannot oracle
+    session existence or ownership, and probing a foreign id cannot
+    keep the caller's token alive.
+    """
     session_id = request.session_id if request else None
-    if session_id:
-        # Authorization only: a logout must not claim an id it does not own.
-        _authorize_session(session_id, user_id)
+    with _owners_lock:
+        entry = _session_owners.get(session_id) if session_id else None
     if not auth_manager.revoke_token(credentials.credentials):
         raise HTTPException(status_code=401, detail="유효하지 않은 토큰입니다.")
-    if session_id:
+    if session_id and (entry is None or entry[0] == user_id):
         auth_manager.logout(session_id)
     return {"message": "로그아웃되었습니다."}
 
