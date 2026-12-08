@@ -15,7 +15,6 @@ import pytest
 from fastapi import HTTPException, UploadFile
 
 import api._deps as deps
-import api.api_server as srv
 import api.routes_docs as routes_docs
 from api.routes_docs import upload_document
 from common.exceptions import PDFProcessingError
@@ -71,8 +70,19 @@ async def test_build_stage_pdf_failure_maps_to_400(monkeypatch, tmp_path) -> Non
         async def build_pipeline(self, **kwargs):
             raise PDFProcessingError("broken xref table")
 
-    monkeypatch.setattr(srv, "PDF_STORAGE_DIR", str(tmp_path))
-    monkeypatch.setattr(srv, "RAGSystem", _FakeRagSystem)
+    # The handler resolves the server module preferring
+    # ``src.api.api_server`` when both entry-path instances are loaded
+    # (full-suite runs), so patch every loaded alias instance.
+    import sys
+
+    patched = False
+    for name in ("api.api_server", "src.api.api_server"):
+        mod = sys.modules.get(name)
+        if mod is not None:
+            monkeypatch.setattr(mod, "PDF_STORAGE_DIR", str(tmp_path))
+            monkeypatch.setattr(mod, "RAGSystem", _FakeRagSystem)
+            patched = True
+    assert patched
     monkeypatch.setattr(
         routes_docs, "get_resource_manager", lambda: _FakeResourceManager()
     )
