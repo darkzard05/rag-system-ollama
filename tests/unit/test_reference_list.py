@@ -121,6 +121,73 @@ def test_button_wiring_tertiary_and_callback() -> None:
     assert call.args[0].endswith(":gray[p.5]")
 
 
+def test_citation_without_excerpt_still_renders_page_button() -> None:
+    """발췌가 비어도 인용 페이지로 점프하는 버튼은 렌더되어야 한다."""
+    st_mock = MagicMock()
+    citations = [{"doc_id": "missing-doc", "page": 7, "section": "S7"}]
+    with patch.object(refs, "st", st_mock):
+        ok = render_reference_list("m-empty-excerpt", [], citations)
+    assert ok is True
+    (call,) = _button_calls(st_mock)
+    assert ":gray[p.7]" in call.args[0]
+    assert call.kwargs["args"] == (7,)
+
+
+def test_non_dict_citation_does_not_break_rendering() -> None:
+    """인용 목록에 비딕셔너리가 섞여도 나머지 참조가 렌더되어야 한다."""
+    doc = _doc(3, "문서 본문입니다.", doc_id="docA")
+    citations = [
+        {"doc_id": "docA", "section": "S", "page": 3, "text_span": "핵심"},
+        "oops",
+        None,
+    ]
+    st_mock = MagicMock()
+    with patch.object(refs, "st", st_mock):
+        ok = render_reference_list("m-mixed-citations", [doc], citations)
+    assert ok is True
+    assert len(_button_calls(st_mock)) == 1
+
+
+def test_malformed_pages_fall_back_without_losing_citation() -> None:
+    """깨진 페이지 값은 문서 페이지로 정규화되고 인용은 사라지지 않는다."""
+    from ui.components.chat_references import ordered_reference_view
+
+    docs = [
+        {
+            "page_content": "alpha span",
+            "metadata": {"doc_id": "doc-a", "page": 5},
+        }
+    ]
+    for bad in (-2, "abc", 3.5, True):
+        entries, _ = ordered_reference_view(
+            docs, [{"doc_id": "doc-a", "page": bad, "text_span": "alpha span"}]
+        )
+        assert [e["page"] for e in entries] == [5], bad
+    entries, _ = ordered_reference_view(
+        docs, [{"doc_id": "doc-a", "page": "3", "text_span": "alpha span"}]
+    )
+    assert [e["page"] for e in entries] == [3]
+
+
+def test_rows_cache_key_covers_docs_beyond_max_rows() -> None:
+    """max_rows 너머 문서의 본문이 바뀌면 캐시된 행을 재사용하면 안 된다."""
+    docs = [_doc(p, f"doc p{p} original body", doc_id=f"d{p}") for p in (2, 3, 4, 5, 6)]
+    docs.append(_doc(1, "ORIGINAL target excerpt body", doc_id="d1"))
+    citations = [{"doc_id": "d1", "section": "S", "page": 1}]
+    st_mock = MagicMock()
+    with patch.object(refs, "st", st_mock):
+        assert render_reference_list("m-cache6", docs, citations) is True
+    first_label = _button_calls(st_mock)[0].args[0]
+    assert "ORIGINAL target excerpt body" in first_label
+
+    docs[-1] = _doc(1, "CHANGED target excerpt body", doc_id="d1")
+    st_mock2 = MagicMock()
+    with patch.object(refs, "st", st_mock2):
+        assert render_reference_list("m-cache6", docs, citations) is True
+    second_label = _button_calls(st_mock2)[0].args[0]
+    assert "CHANGED target excerpt body" in second_label
+
+
 def test_empty_documents_returns_false() -> None:
     """문서/인용이 모두 비면 見出 없이 False."""
     ok, st_mock = _render([])
