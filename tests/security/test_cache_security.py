@@ -59,12 +59,12 @@ def temp_file(temp_dir):
 
 
 @pytest.fixture
-def security_manager():
+def security_manager(temp_dir):
     """캐시 보안 관리자 (기본 설정)"""
     return CacheSecurityManager(
         security_level="medium",
         hmac_secret=None,
-        trusted_paths=[],
+        trusted_paths=[temp_dir],
         check_permissions=False,
     )
 
@@ -462,6 +462,27 @@ class TestFullVerification:
 
         assert success is True
         assert error is None
+
+    def test_full_verification_rejects_untrusted_path(self, temp_dir):
+        """신뢰 경로 밖 파일은 무결성이 맞아도 full_verification에서 거부."""
+        manager = CacheSecurityManager(
+            security_level="medium",
+            hmac_secret=None,
+            trusted_paths=[os.path.join(temp_dir, "trusted_zone")],
+            check_permissions=False,
+        )
+        file_path = os.path.join(temp_dir, "cache.pkl")
+        with open(file_path, "wb") as f:
+            f.write(b"valid cache data")
+        metadata = manager.create_metadata_for_file(file_path)
+        metadata_path = file_path + ".meta"
+        manager.save_cache_metadata(metadata_path, metadata)
+
+        success, error = manager.full_verification(file_path, metadata_path)
+
+        assert success is False
+        assert error is not None
+        assert "불신" in error or "신뢰" in error
 
     def test_full_verification_failure(self, temp_dir, security_manager):
         """전체 검증 실패"""
