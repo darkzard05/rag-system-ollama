@@ -359,6 +359,9 @@ _STATIC_PHASE_KEYWORDS: tuple[tuple[str, ...], ...] = tuple(
 _EVIDENCE_PHASE_IDX: int = next(
     i for i, (key, _) in enumerate(PHASE_KEYWORDS) if key == "phase_evidence_collection"
 )
+_SEARCH_PHASE_IDX: int = next(
+    i for i, (key, _) in enumerate(PHASE_KEYWORDS) if key == "phase_document_search"
+)
 
 
 def _infer_proc_phase(status_text: str) -> int:
@@ -421,6 +424,11 @@ def _final_status_line(
     # the UI signal that the evidence phase finished.
     if n_cit > 0:
         done.add(_EVIDENCE_PHASE_IDX)
+    # Phases run sequentially: evidence done implies search finished. The
+    # query-cache shortcut skips the retrieval node (no search status step),
+    # but its citations still prove both phases completed.
+    if _EVIDENCE_PHASE_IDX in done:
+        done.add(_SEARCH_PHASE_IDX)
     parts: list[str] = []
     for idx, label in enumerate(get_short_phase_labels()):
         parts.append(f"✓ {label}" if idx in done else label)
