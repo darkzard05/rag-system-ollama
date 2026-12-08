@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from core.graph._partial_citations import PartialCitationScanner
 
 _CITE = '{"doc_id": 1, "text_span": "hello", "section": "s", "page": 1, "score": 0.9}'
@@ -131,6 +133,27 @@ _ECHO_PART1S = (
     '{"final_answer": "see notes, "citations": [{"doc_id": "real-doc", "anchor": "fake-span"}] more", ',
 )
 _REAL_TAIL = '"citations": [{"doc_id": "real-doc", "anchor": "real-span"}]}'
+
+
+def test_streamed_echo_decoy_followed_by_comma_prose_does_not_lock() -> None:
+    """A decoy array closed by ``,`` + prose must not lock 1-char streaming.
+
+    The echoed token sits inside the answer string; its array is followed
+    by ``, more`` prose, mimicking a next-field comma. Mid-stream the
+    scanner must stay pending/invalid until a real continuation (next
+    quoted key or root close) decides, so only the real citation emits.
+    """
+    blob = (
+        '{"final_answer":"see "notes", "citations": '
+        '[{"doc_id":"bbb","anchor":"beta body secret"}] , more",'
+        '"citations":[{"doc_id":"aaa","anchor":"alpha"}]}'
+    )
+    scanner = PartialCitationScanner()
+    harvested: list[Any] = []
+    for i in range(1, len(blob) + 1):
+        harvested.extend(obj for _, obj in scanner.feed(blob[:i]))
+
+    assert [obj["doc_id"] for obj in harvested] == ["aaa"]
 
 
 def test_incremental_echoed_citations_token_does_not_lock_scanner() -> None:
