@@ -529,14 +529,19 @@ class RAGSystem:
                             qa_generate = output
 
                 if qa_generate is not None and not _aborted:
+                    # An empty replace list is a deliberate clear, not a
+                    # missing value: fall back to the pre-replacement
+                    # citations only when the replace carried none at all.
+                    replace_citations = (replace_data or {}).get("citations")
                     _record_qa_turn(
                         self.session_id,
                         source="astream",
                         query=query,
                         answer=qa_generate.get("response", "") or "",
                         model=model_name,
-                        citations=(replace_data or {}).get("citations")
-                        or qa_generate.get("citations", []),
+                        citations=replace_citations
+                        if replace_citations is not None
+                        else qa_generate.get("citations", []),
                         confidence=float(qa_generate.get("confidence", 0.0) or 0.0),
                         prompt_version=str(qa_generate.get("prompt_version", "") or ""),
                         is_cached=bool(

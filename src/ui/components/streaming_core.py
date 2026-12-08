@@ -681,7 +681,17 @@ def merge_citations_add(
         # A malformed base has no valid meaning; coercing it to 0 would
         # overwrite existing citations, so drop the batch and keep intact.
         base_valid = False
-    if not base_valid or base < 0:
+    # A batch whose arr_len cannot even hold its own items is malformed
+    # (the producer invariant is arr_len >= base_index + len(items)):
+    # drop the batch and skip truncation so it cannot wipe a healthy list.
+    malformed_batch = (
+        not base_valid
+        or base < 0
+        or isinstance(arr_len, bool)
+        or not isinstance(arr_len, int)
+        or arr_len < base + len(items)
+    )
+    if malformed_batch:
         items = []
     if valid_ids is not None:
         items = [it for it in items if str(it.get("doc_id")) in valid_ids]
@@ -692,7 +702,7 @@ def merge_citations_add(
             merged[idx] = item
         else:
             merged.append(item)
-    if arr_len is not None and 0 <= arr_len < len(merged):
+    if not malformed_batch and arr_len is not None and 0 <= arr_len < len(merged):
         merged = merged[:arr_len]
     seen: set[tuple[str, Any, Any, str]] = set()
     deduped: list[dict[str, Any]] = []

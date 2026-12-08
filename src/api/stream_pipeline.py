@@ -845,8 +845,18 @@ def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
 
     # 6. citations — 구조화된 인용. 재생성 확정분은 빈 배열도 내려보내어
     #    소비자가 이전 패스의 인용을 지운다 (빈 배열 필터는 오래된 참조 잔류).
-    if citations is not None or is_replace:
-        events.append(StreamEvent("citations", {"citations": citations or []}))
+    #    Non-list payloads are producer defects: passing a string/dict
+    #    through would fabricate items in list(payload) consumers, so a
+    #    replace clears with [] and a plain chunk emits no citations event.
+    if is_replace:
+        events.append(
+            StreamEvent(
+                "citations",
+                {"citations": citations if isinstance(citations, list) else []},
+            )
+        )
+    elif isinstance(citations, list):
+        events.append(StreamEvent("citations", {"citations": citations}))
 
     # 7. metrics — 성능 통계
     if performance:
