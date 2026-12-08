@@ -128,7 +128,11 @@ def test_logout_revokes_token():
 
 
 def test_other_user_cannot_logout_owned_session():
-    """A user must not be able to end another user's session through logout."""
+    """A user must not be able to end another user's session through logout.
+
+    The response is uniform 200 (no existence oracle); the victim's
+    session and token survive, and the caller's own token is consumed.
+    """
     from src.api.api_server import auth_manager
 
     users = (
@@ -151,9 +155,11 @@ def test_other_user_cannot_logout_owned_session():
         json={"session_id": sessions["logout_owner_b"]},
         headers=other_headers,
     )
-    assert resp.status_code == 403
+    assert resp.status_code == 200, resp.text
     assert auth_manager.get_session(sessions["logout_owner_b"]).is_active
     assert auth_manager.verify_token(tokens["logout_owner_b"])
+    # The caller's own presented token is always consumed.
+    assert auth_manager.verify_token(tokens["logout_owner_a"]) is None
 
 
 # --- D. 세션 소유권 검사 ---

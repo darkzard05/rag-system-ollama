@@ -280,8 +280,17 @@ async def logout(
         entry = _session_owners.get(session_id) if session_id else None
     if not auth_manager.revoke_token(credentials.credentials):
         raise HTTPException(status_code=401, detail="유효하지 않은 토큰입니다.")
-    if session_id and (entry is None or entry[0] == user_id):
-        auth_manager.logout(session_id)
+    if session_id:
+        # The in-memory owner registry is empty after a restart while auth
+        # sessions persist on disk: entry=None must not mean "anyone may
+        # end this session". The persisted auth session's own user_id is
+        # the ownership truth when it exists.
+        auth_session = auth_manager.get_session(session_id)
+        if auth_session is not None:
+            if auth_session.user_id == user_id:
+                auth_manager.logout(session_id)
+        elif entry is None or entry[0] == user_id:
+            auth_manager.logout(session_id)
     return {"message": "로그아웃되었습니다."}
 
 
