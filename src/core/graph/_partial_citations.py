@@ -34,6 +34,7 @@ class PartialCitationScanner:
         self._cursor = 0
         self._emitted = 0
         self._array_start: int | None = None
+        self._array_element_count = 0
         self._obj_start = 0
         self._depth = 0
         self._array_depth = 0
@@ -99,6 +100,7 @@ class PartialCitationScanner:
                 if ch == "[":
                     self._array_start = self._cursor
                     self._array_depth = 1
+                    self._array_element_count = 0
                     self._cursor += 1
                     self._state = _IN_ARRAY
                 elif ch in " \t\r\n:":
@@ -114,19 +116,28 @@ class PartialCitationScanner:
                     # A string element is skipped as a whole: brackets and
                     # braces inside it must not end the array or start an
                     # object. Quotes/escapes reuse the _IN_STRING states.
+                    self._array_element_count += 1
                     self._string_return = _IN_ARRAY
                     self._state = _IN_STRING
                     self._cursor += 1
                 elif ch == "[":
+                    self._array_element_count += 1
                     self._array_depth += 1
                     self._cursor += 1
                 elif ch == "]":
                     self._cursor += 1
                     if self._array_depth <= 1:
-                        self._state = _DONE
+                        # An empty array may be a duplicate-key placeholder
+                        # ("citations": [], "citations": [{...}]); whole-buffer
+                        # parsing chooses the last key, so keep seeking
+                        # instead of finishing with nothing harvested.
+                        self._state = (
+                            _SEEK_KEY if self._array_element_count == 0 else _DONE
+                        )
                     else:
                         self._array_depth -= 1
                 elif ch == "{":
+                    self._array_element_count += 1
                     self._obj_start = self._cursor
                     self._depth = 1
                     # Only a "{" at array depth 1 (outside strings) opens a
