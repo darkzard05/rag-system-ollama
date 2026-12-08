@@ -165,6 +165,40 @@ async def test_any_build_failure_cleans_up_and_returns_json(
 
 
 @pytest.mark.asyncio
+async def test_init_session_failure_cleans_up_and_returns_json(
+    _upload_env, monkeypatch
+):
+    _holder, tmp_path, srv = _upload_env
+    good = _good_pdf()
+    good_hash = compute_file_hash("", data=good)
+
+    def _boom_init(session_id=None, **kwargs):
+        raise RuntimeError("init boom")
+
+    for name in ("api.api_server", "src.api.api_server"):
+        mod = sys.modules.get(name)
+        if mod is not None:
+            monkeypatch.setattr(
+                mod.SessionManager, "init_session", staticmethod(_boom_init)
+            )
+
+    transport = ASGITransport(srv.app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.post(
+            "/api/v1/upload",
+            files={"file": ("good.pdf", io.BytesIO(good), "application/pdf")},
+            data={"session_id": SID},
+        )
+
+        assert resp.status_code == 500
+        assert resp.json() == {"detail": "문서 업로드 처리 중 오류가 발생했습니다."}
+        assert not (tmp_path / f"{good_hash}.pdf").exists()
+        with deps._owners_lock:
+            assert SID not in deps._session_owners
+            assert good_hash not in deps._file_owners
+
+
+@pytest.mark.asyncio
 async def test_rejected_upload_preserves_preexisting_shared_file(_upload_env):
     holder, tmp_path, srv = _upload_env
     blank = _blank_pdf()
