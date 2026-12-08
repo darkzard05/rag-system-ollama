@@ -635,7 +635,6 @@ class StreamingResponseHandler:
         on_chunk: Callable[[StreamChunk], Coroutine[Any, Any, None]],
         on_complete: Callable[[], Coroutine[Any, Any, None]] | None = None,
         on_error: Callable[[Exception], Coroutine[Any, Any, None]] | None = None,
-        operation_name: str = "response_streaming",
         adaptive_controller: Any = None,
     ) -> StreamingMetrics:
         self.start_time = time.time()
