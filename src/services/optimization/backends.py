@@ -209,6 +209,7 @@ class MemoryCache(CacheBackend[T]):
             # 만료 확인
             if entry.is_expired():
                 logger.debug(f"[Cache] 만료된 항목 제거: {key}")
+                self.stats.total_memory_bytes -= entry.metadata.get("size_bytes", 0)
                 del self.cache[key]
                 self.stats.total_misses += 1
                 self.stats.total_expirations += 1
@@ -274,6 +275,7 @@ class MemoryCache(CacheBackend[T]):
         with self.lock:
             self.cache.clear()
             self.stats.cache_size = 0
+            self.stats.total_memory_bytes = 0
             logger.info("[Cache] 캐시 전체 삭제")
 
     def get_stats(self) -> CacheStatistics:
@@ -288,7 +290,7 @@ class MemoryCache(CacheBackend[T]):
             stats.avg_age_seconds = sum(ages) / len(ages) if ages else 0
             stats.update_hit_rate()
 
-            return stats
+            return dataclasses.replace(stats)
 
     def _cleanup_if_needed(self, new_value: T) -> None:
         """메모리 및 크기 조건에 따라 정리 (계산 최적화)"""
@@ -526,7 +528,7 @@ class DiskCache(CacheBackend[T]):
         """통계 조회"""
         with self.lock:
             self.stats.update_hit_rate()
-            return self.stats
+            return dataclasses.replace(self.stats)
 
     def _delete_file(self, path: Path) -> None:
         """파일 및 메타데이터 삭제 (증분 카운터 동기화 포함)"""
@@ -633,7 +635,7 @@ class ObjectCache(CacheBackend[T]):
             ages = [entry.get_age() for entry in self.cache.values()]
             self.stats.avg_age_seconds = sum(ages) / len(ages) if ages else 0
             self.stats.update_hit_rate()
-            return self.stats
+            return dataclasses.replace(self.stats)
 
     def _evict_lru(self) -> None:
         """LRU 항목 제거"""
@@ -792,7 +794,7 @@ class SemanticCache(CacheBackend[T]):
         with self.lock:
             self.stats.cache_size = len(self.cache)
             self.stats.update_hit_rate()
-            return self.stats
+            return dataclasses.replace(self.stats)
 
     async def get(
         self,
