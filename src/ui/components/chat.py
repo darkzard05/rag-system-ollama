@@ -47,44 +47,6 @@ from ui.widget_keys import MAIN_CHAT_INPUT_KEY
 logger = logging.getLogger(__name__)
 
 
-def _metrics_caption(
-    metrics: dict | None,
-    model: str | None = None,
-    *,
-    elapsed_sec: float | None = None,
-    turn_start: float | None = None,
-) -> str:
-    """완료 캡션(답변 아래)용 핵심 메트릭 문자열 생성 (중복 모델명 제외).
-
-    Incremental 계약: 최종 ``total_time``이 도착하기 전에는 단조(monotonic)
-    경과 시드로 캡션을 먼저 보여주고, 최종 메트릭이 오면 업그레이드한다.
-    시드는 ``turn_start`` (Task0 ``_record_turn_start``/``_t_submit`` perf
-    clock) 또는 이미 계산된 ``elapsed_sec`` (streaming ``on_status`` 경과)
-    중 하나면 충분하다. 렌더는 호출자의 ``st.caption`` 한 줄 전용이며
-    절대 블로킹하지 않는다 (순수 문자열, I/O 없음).
-    """
-    _ = model
-    metrics = metrics or {}
-    parts: list[str] = []
-    total_time = metrics.get("total_time", 0)
-    if isinstance(total_time, (int, float)) and total_time > 0:
-        parts.append(f"{total_time:.1f}s")
-    else:
-        seed = elapsed_sec
-        if seed is None and turn_start is not None:
-            try:
-                seed = time.perf_counter() - float(turn_start)
-            except (TypeError, ValueError):
-                seed = None
-        if isinstance(seed, (int, float)) and seed > 0:
-            parts.append(f"{seed:.1f}s ▍")
-    input_tokens = metrics.get("input_token_count", 0)
-    output_tokens = metrics.get("token_count", 0)
-    if input_tokens or output_tokens:
-        parts.append(f"{int(input_tokens or 0)}→{int(output_tokens or 0)} tok")
-    return status_line(*parts)
-
-
 def render_message(
     role: str,
     content: str,

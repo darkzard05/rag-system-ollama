@@ -1,10 +1,7 @@
-"""Task2: incremental metrics caption + mid-stream citation badges (TDD).
+"""Task2: mid-stream citation badges (TDD).
 
-Failing-first coverage for:
-  (a) caption seeded with the monotonic elapsed clock before the final
-      metrics event arrives, then upgraded when final total_time/tokens land;
-  (b) citation badges painted mid-stream via the _on_aux path while the full
-      references body renders only on finalize.
+Coverage for citation badges painted mid-stream via the _on_aux path
+while the full references body renders only on finalize.
 """
 
 from types import SimpleNamespace
@@ -12,7 +9,7 @@ from unittest.mock import MagicMock, patch
 
 from api.stream_pipeline import StreamChunk
 from core.session import SessionManager
-from ui.components.chat import _metrics_caption, _paint_midstream_badges
+from ui.components.chat import _paint_midstream_badges
 from ui.components.chat_references import render_inline_citation_badges
 from ui.components.streaming_core import _content_generator
 
@@ -24,43 +21,7 @@ def _cit(i: int) -> dict:
     return {"doc_id": f"doc-{i}", "section": f"sec-{i}", "page": i + 1}
 
 
-# --- (a) seeded caption ----------------------------------------------------
-
-
-def test_metrics_caption_seeded_with_elapsed_before_final_event() -> None:
-    """Final metrics가 없어도 elapsed seed로 캡션이 먼저 보인다."""
-    caption = _metrics_caption({}, elapsed_sec=3.2)
-    assert caption != ""
-    assert "3.2s" in caption
-
-
-def test_metrics_caption_seed_uses_turn_start_clock() -> None:
-    """turn_start(perf monotonic clock)만으로 seed 캡션을 만든다."""
-    import time
-
-    caption = _metrics_caption({}, turn_start=time.monotonic() - 5.0)
-    assert caption != ""
-    assert caption.rstrip().endswith("s ▍") or "5." in caption
-
-
-def test_metrics_caption_final_upgrades_seed() -> None:
-    """final total_time/tokens 도착 시 seed가 아닌 최종값으로 업그레이드된다."""
-    caption = _metrics_caption(
-        {"total_time": 9.5, "input_token_count": 10, "token_count": 20},
-        elapsed_sec=3.2,
-    )
-    assert "9.5s" in caption
-    assert "3.2s" not in caption
-    assert "10→20 tok" in caption
-
-
-def test_metrics_caption_empty_without_any_signal() -> None:
-    """신호가 전혀 없으면 팬텀 캡션을 만들지 않는다."""
-    assert _metrics_caption({}) == ""
-    assert _metrics_caption(None) == ""
-
-
-# --- (b) mid-stream badges --------------------------------------------------
+# --- mid-stream badges -------------------------------------------------------
 
 
 def test_midstream_badges_use_caption_only_never_buttons() -> None:
