@@ -33,6 +33,7 @@ from core.graph._graph_core import (
     _query_cache_key,
     _reset_stage_timings,
     _safe_score,
+    _valid_enriched_citations,
     get_state_attr,
     query_cache_model,
 )
@@ -186,7 +187,7 @@ async def preprocess(
             cached_response = response
             citations = cached.get("citations")
             if isinstance(citations, list):
-                cached_citations = [c for c in citations if isinstance(c, dict)]
+                cached_citations = _valid_enriched_citations(citations)
             intent = "general"  # 라우터가 generate로 단축 라우팅
             logger.info("[RAG] [PREPROCESS] 쿼리 캐시 히트 — generate 단축 경로")
 

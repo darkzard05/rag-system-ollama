@@ -94,10 +94,34 @@ def query_cache_model(session_id: str) -> str | None:
     ) or SessionManager.get("last_selected_model", session_id=session_id)
 
 
+def _valid_enriched_citations(raw: Any) -> list[dict[str, Any]]:
+    """Drop cache entries that break the enriched citation shape.
+
+    Replay entries are the 5-field dicts ``_enrich_citations`` writes
+    (``doc_id`` + ``text_span`` at minimum). Anything else — a dict without
+    a doc_id, a non-dict — is legacy or forged residue and must never reach
+    the UI as a reference.
+    """
+    if not isinstance(raw, list):
+        return []
+    valid: list[dict[str, Any]] = []
+    for cit in raw:
+        if not isinstance(cit, dict):
+            continue
+        doc_id = cit.get("doc_id")
+        if not isinstance(doc_id, str) or not doc_id.strip():
+            continue
+        if not isinstance(cit.get("text_span"), str):
+            continue
+        valid.append(cit)
+    return valid
+
+
 def _is_valid_query_cache_value(cached: Any, min_conf: float) -> bool:
     """쿼리 캐시 히트 판정 (테스트 가능한 순수 조건).
 
     빈 응답·신뢰도 미달·버전 불일치(구 스키마·위조)는 모두 미스다.
+    citations가 있으면 enriched 형식을 깨는 항목이 섞인 엔트리도 미스다.
     """
     if not isinstance(cached, dict):
         return False
@@ -106,7 +130,13 @@ def _is_valid_query_cache_value(cached: Any, min_conf: float) -> bool:
     conf = _safe_score(cached.get("confidence", 0.0))
     if conf < min_conf:
         return False
-    return cached.get("version") == _QUERY_CACHE_VALUE_VERSION
+    if cached.get("version") != _QUERY_CACHE_VALUE_VERSION:
+        return False
+    if "citations" in cached:
+        raw = cached["citations"]
+        if not isinstance(raw, list) or len(_valid_enriched_citations(raw)) != len(raw):
+            return False
+    return True
 
 
 # ============================================================================

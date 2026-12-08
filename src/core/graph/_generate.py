@@ -57,6 +57,7 @@ from core.graph._graph_core import (
     _sanitize_channel_value,
     _stage_timing_var,
     _strip_json_fence,
+    _valid_enriched_citations,
     get_state_attr,
     loads_with_repair,
     query_cache_model,
@@ -1455,11 +1456,7 @@ async def generate(
         if cached_response:
             logger.info("[RAG] [GENERATE] 캐시 응답 스트리밍 (LLM 미호출)")
             stored_citations = get_state_attr(state, "cached_citations", None)
-            citations = (
-                [c for c in stored_citations if isinstance(c, dict)]
-                if isinstance(stored_citations, list)
-                else []
-            )
+            citations = _valid_enriched_citations(stored_citations)
             if docs:
                 # Replay only citations that belong to the current corpus.
                 # Legacy cache entries written under a superseded build's hash
