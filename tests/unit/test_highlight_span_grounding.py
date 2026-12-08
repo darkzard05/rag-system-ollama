@@ -217,6 +217,125 @@ def test_grounded_table_sentence_paints_only_its_own_line(tmp_path: Any) -> None
     assert all(a["y"] < 90 for a in annotations), annotations
 
 
+def test_head_continuation_beats_weak_tail_repeat() -> None:
+    """A repeated 2-token tail must not shadow the 18-token head continuation."""
+    head = [f"ch{i}" for i in range(18)]
+    coords = [_word(float(i * 22), 100.0, w) for i, w in enumerate(head)]
+    coords += [_word(float(i * 22), 300.0, f"pf{i}") for i in range(20)]
+    coords += [_word(0.0, 900.0, "ct0"), _word(22.0, 900.0, "ct1")]
+    doc: dict[str, Any] = {
+        "page_content": "ct0 ct1 " + " ".join(head),
+        "metadata": {"doc_id": "d-head-win", "page": 2, "page_coords": {2: coords}},
+    }
+
+    annotations = extract_annotations_from_docs([doc])
+
+    assert annotations
+    assert all(a["y"] < 200 for a in annotations)
+    assert max(a["x"] + a["width"] for a in annotations) >= 396.0
+
+
+def test_head_continuation_after_running_header() -> None:
+    """Continuation after a 5-token running header paints only the continuation."""
+    header = ["hdr0", "hdr1", "hdr2", "hdr3", "hdr4"]
+    head = [f"ch{i}" for i in range(18)]
+    words = header + head
+    coords = [_word(float(i * 22), 100.0, w) for i, w in enumerate(words)]
+    doc: dict[str, Any] = {
+        "page_content": "ct0 ct1 ct2 ct3 ct4 ct5 " + " ".join(head),
+        "metadata": {"doc_id": "d-header", "page": 2, "page_coords": {2: coords}},
+    }
+
+    annotations = extract_annotations_from_docs([doc])
+
+    assert annotations
+    assert min(a["x"] for a in annotations) >= 110.0
+
+
+def test_three_token_span_requires_every_token() -> None:
+    """A 3-token grounded span matching only 2 tokens paints nothing."""
+    doc: dict[str, Any] = {
+        "page_content": "alpha beta gamma",
+        "metadata": {
+            "doc_id": "d-short3",
+            "page": 1,
+            "page_coords": {
+                1: [
+                    _word(0.0, 100.0, "alpha"),
+                    _word(22.0, 100.0, "beta"),
+                    _word(44.0, 100.0, "delta"),
+                ]
+            },
+            "grounded_span": "alpha beta gamma",
+        },
+    }
+
+    assert extract_annotations_from_docs([doc]) == []
+
+
+def test_grounded_abbreviation_span_paints_only_its_line(tmp_path: Any) -> None:
+    """Abbreviation fragments ("u", "s") must not search-paint unrelated lines."""
+    import pymupdf as fitz
+
+    pdf_path = tmp_path / "abbrev.pdf"
+    pdf = fitz.open()
+    page = pdf.new_page()
+    page.insert_text((72, 72), "U.S. revenue grew sharply during the quarter")
+    page.insert_text((72, 108), "US markets rallied after the announcement today")
+    page.insert_text((72, 144), "A survey of households was published on Tuesday")
+    page.insert_text((72, 180), "S and P futures moved modestly at the open")
+    pdf.save(str(pdf_path))
+    pdf.close()
+    doc: dict[str, Any] = {
+        "page_content": (
+            "The report begins. U.S. revenue grew sharply during the quarter. "
+            "More follows here."
+        ),
+        "metadata": {
+            "doc_id": "d-abbrev",
+            "page": 1,
+            "file_path": str(pdf_path),
+            "grounded_span": "U.S. revenue grew sharply during the quarter",
+        },
+    }
+
+    annotations = extract_annotations_from_docs([doc])
+
+    assert annotations
+    assert all(a["y"] < 90 for a in annotations)
+
+
+def test_grounded_prefix_collision_paints_only_cited_line(tmp_path: Any) -> None:
+    """Lines sharing a long prefix must not both paint for one grounded span."""
+    import pymupdf as fitz
+
+    prefix = "The committee approved the annual budget"
+    wrong = prefix + " proposal for roads"
+    cited = prefix + " proposal for schools in the region"
+    pdf_path = tmp_path / "prefix.pdf"
+    pdf = fitz.open()
+    page = pdf.new_page()
+    page.insert_text((72, 72), wrong)
+    page.insert_text((72, 108), cited)
+    page.insert_text((72, 144), "Unrelated closing remarks about the weather today")
+    pdf.save(str(pdf_path))
+    pdf.close()
+    doc: dict[str, Any] = {
+        "page_content": f"{wrong}. {cited}.",
+        "metadata": {
+            "doc_id": "d-prefix",
+            "page": 1,
+            "file_path": str(pdf_path),
+            "grounded_span": cited,
+        },
+    }
+
+    annotations = extract_annotations_from_docs([doc])
+
+    assert annotations
+    assert all(a["y"] > 90 for a in annotations)
+
+
 def _isolated_coord_cache(tmp_path: Any, monkeypatch: Any) -> Any:
     """격리된 임시 coord_cache DB를 연결하고 cache 싱글턴을 반환한다."""
     import asyncio
