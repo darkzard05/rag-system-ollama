@@ -205,7 +205,7 @@ def render_reference_list(
             str(get_doc_metadata(d).get("page")),
             fast_hash(_doc_text(d)),
         )
-        for d in (documents or [])[:max_rows]
+        for d in documents or []
     )
     cache_key = (
         msg_id,
@@ -225,8 +225,8 @@ def render_reference_list(
             # 배지와 동일한 페이지 정렬·병합 결과를 행 순서로 재사용한다.
             for entry in ordered_reference_entries(documents or [], citations or []):
                 excerpt = normalize_excerpt(entry["excerpt"], excerpt_chars)
-                if not excerpt:
-                    continue
+                # An empty excerpt still renders a page-only jump button;
+                # skipping it desyncs the rows from the citation count.
                 rows.append((excerpt, entry["page"]))
                 if len(rows) >= max(1, max_rows):
                     break
@@ -238,8 +238,6 @@ def render_reference_list(
                     continue
                 seen.add(sid)
                 excerpt = normalize_excerpt(_doc_text(doc), excerpt_chars)
-                if not excerpt:
-                    continue
                 page = _coerce_page(get_doc_metadata(doc).get("page")) or 1
                 rows.append((excerpt, page))
                 if len(rows) >= max(1, max_rows):
@@ -257,7 +255,9 @@ def render_reference_list(
         # 페이지수를 라벨의 별도 `:gray[...]` 스팬으로 두어, 긴 발췌가
         # 말줄임으로 잘려도 페이지 번호가 항상 우측 끝에 노출된다.
         st.button(
-            f"{idx}. :blue[{excerpt}] :gray[p.{page}]",
+            f"{idx}. :blue[{excerpt}] :gray[p.{page}]"
+            if excerpt
+            else f"{idx}. :gray[p.{page}]",
             key=f"reflink_{msg_id}_{idx}_{page}",
             type="tertiary",
             width="stretch",
@@ -319,7 +319,11 @@ def ordered_reference_view(
     순수 함수다(Streamlit 호출 없음 — 단위 테스트 직접 검증 가능).
     """
     # 1. 인용 데이터 수집
-    doc_citations = [c for c in (citations or []) if c.get("doc_id") is not None]
+    doc_citations = [
+        c
+        for c in (citations or [])
+        if isinstance(c, dict) and c.get("doc_id") is not None
+    ]
     if not doc_citations and documents:
         seen_keys = set()
         fallback_citations = []
@@ -345,10 +349,9 @@ def ordered_reference_view(
 
     for d in documents or []:
         sid = doc_stable_id(d)
-        p = get_doc_metadata(d).get("page")
-        if p is not None:
-            with contextlib.suppress(ValueError, TypeError):
-                doc_page_map[sid] = int(p)
+        coerced_doc_page = _coerce_page(get_doc_metadata(d).get("page"))
+        if coerced_doc_page is not None:
+            doc_page_map[sid] = coerced_doc_page
 
         if sid not in doc_raw_map:
             content = getattr(d, "page_content", None)
@@ -368,13 +371,11 @@ def ordered_reference_view(
     targets: list[tuple[int, dict[str, Any]]] = []
     for cit in doc_citations:
         sid = str(cit.get("doc_id"))
-        target_p = cit.get("page") or doc_page_map.get(sid, 1)
-        with contextlib.suppress(ValueError, TypeError):
-            target_p = int(target_p)
-        if not isinstance(target_p, int):
-            # A malformed page cannot be sorted against integer pages. Keep
-            # the rest of the references instead of crashing the view.
-            continue
+        # One page coercion for label and jump target alike: an invalid
+        # citation page falls back to the document page (then 1) instead
+        # of silently dropping the reference or labelling a page the
+        # button will not open.
+        target_p = _coerce_page(cit.get("page")) or doc_page_map.get(sid) or 1
         targets.append((target_p, cit))
     targets.sort(key=lambda item: item[0])
     for target_p, cit in targets:
@@ -479,9 +480,7 @@ def _render_references_content(
     # 실경로로 전환되어 스테일 고스트가 남지 않는다. 실경로는 아래 그대로.
     if generating and is_ghost_state(documents, citations):
         for doc in documents or []:
-            page = get_doc_metadata(doc).get("page", 1)
-            with contextlib.suppress(ValueError, TypeError):
-                page = int(page)
+            page = _coerce_page(get_doc_metadata(doc).get("page")) or 1
             st.markdown(
                 f'<div data-ghost="true" data-msg-id="{html.escape(msg_id)}">'
                 f"{html.escape(t('ref_ghost_searching').format(page=page))}</div>",
