@@ -197,6 +197,111 @@ def _parallel_extract_enabled() -> bool:
     return os.environ.get("RAG_PARALLEL_EXTRACT", "0") == "1"
 
 
+# Hybrid table extraction thresholds (points). ``find_tables`` costs
+# ~250ms/page but can only detect ruled tables, so pages with table-like
+# vector graphics (long horizontal rules, long vertical rules, or stroke
+# rectangles) keep the configured strategy and the rest are extracted with
+# ``table_strategy=None`` — byte-identical text on pages where the strict
+# strategy detects no table (verified on 2201.07520v1.pdf: only pages
+# routed strict change output). Thresholds bias toward recall: a missed
+# candidate only loses markdown table formatting, never page text, and a
+# false candidate only costs the strict extraction for that page.
+_TABLE_MIN_LONG_HLINES = 3
+_TABLE_MIN_LONG_VLINES = 3
+_TABLE_MIN_STROKE_RECTS = 6
+_TABLE_LONG_HLINE_PT = 120.0
+_TABLE_LONG_VLINE_PT = 40.0
+
+
+def _table_candidate_pages(doc: Any, pages: list[int]) -> set[int]:
+    """Pages whose vector graphics look like a ruled table.
+
+    Raises on any unexpected page/drawing shape — the caller falls back
+    to the plain configured-strategy extraction for the whole range.
+    """
+    candidates: set[int] = set()
+    for idx in pages:
+        hlines = 0
+        vlines = 0
+        rects = 0
+        for drawing in doc[idx].get_drawings():
+            for item in drawing.get("items") or []:
+                if not item:
+                    continue
+                kind = item[0]
+                if kind == "l":
+                    p1, p2 = item[1], item[2]
+                    if (
+                        abs(p1.y - p2.y) <= 1.5
+                        and abs(p1.x - p2.x) >= _TABLE_LONG_HLINE_PT
+                    ):
+                        hlines += 1
+                    elif (
+                        abs(p1.x - p2.x) <= 1.5
+                        and abs(p1.y - p2.y) >= _TABLE_LONG_VLINE_PT
+                    ):
+                        vlines += 1
+                elif kind == "re":
+                    rects += 1
+        if (
+            hlines >= _TABLE_MIN_LONG_HLINES
+            or vlines >= _TABLE_MIN_LONG_VLINES
+            or rects >= _TABLE_MIN_STROKE_RECTS
+        ):
+            candidates.add(idx)
+    return candidates
+
+
+def _to_markdown_pages(
+    doc: Any,
+    pages: list[int],
+    *,
+    table_strategy: Any,
+    **kwargs: Any,
+) -> Any:
+    """Extract ``pages`` with pymupdf4llm, skipping ``find_tables`` on
+    pages that cannot contain a ruled table.
+
+    Single-call passthrough when the strategy is falsy, the range has one
+    page, every page is a candidate, the candidate scan fails, or a
+    sub-extraction returns an unexpected chunk count — in every doubt the
+    configured strategy extraction runs exactly as before.
+    """
+    import pymupdf4llm
+
+    def _call(call_pages: list[int], strategy: Any) -> Any:
+        return pymupdf4llm.to_markdown(
+            doc,
+            pages=call_pages,
+            table_strategy=strategy,
+            **kwargs,
+        )
+
+    if not table_strategy or len(pages) <= 1:
+        return _call(pages, table_strategy)
+    try:
+        candidates = _table_candidate_pages(doc, pages)
+    except Exception:
+        return _call(pages, table_strategy)
+    if not candidates:
+        return _call(pages, None)
+    if len(candidates) == len(pages):
+        return _call(pages, table_strategy)
+
+    plain_pages = [p for p in pages if p not in candidates]
+    strict_pages = [p for p in pages if p in candidates]
+    plain_chunks = _call(plain_pages, None)
+    strict_chunks = _call(strict_pages, table_strategy)
+    if not isinstance(plain_chunks, list) or not isinstance(strict_chunks, list):
+        return _call(pages, table_strategy)
+    if len(plain_chunks) != len(plain_pages) or len(strict_chunks) != len(strict_pages):
+        return _call(pages, table_strategy)
+    by_page: dict[int, Any] = {}
+    by_page.update(zip(plain_pages, plain_chunks, strict=True))
+    by_page.update(zip(strict_pages, strict_chunks, strict=True))
+    return [by_page[p] for p in pages]
+
+
 def _extract_markdown_range(
     file_path: str,
     pages: list[int],
@@ -215,15 +320,14 @@ def _extract_markdown_range(
     호출부가 해당 범위를 C-Engine 단건 추출로 폴백한다.
     """
     _ensure_ocr_silenced()
-    import pymupdf4llm
 
     with open_pdf_document(file_path) as doc:
-        chunks: Any = pymupdf4llm.to_markdown(
+        chunks: Any = _to_markdown_pages(
             doc,
-            pages=pages,
+            pages,
+            table_strategy=table_strategy,
             page_chunks=True,
             extract_words=extract_words,
-            table_strategy=table_strategy,
             graphics_limit=graphics_limit,
             fontsize_limit=fontsize_limit,
             ignore_code=ignore_code,
@@ -365,11 +469,12 @@ def _extract_markdown_via_thread(
     import pymupdf4llm
 
     def _extract() -> list:
-        return pymupdf4llm.to_markdown(
+        return _to_markdown_pages(
             doc,
+            list(range(len(doc))),
+            table_strategy=table_strategy,
             page_chunks=True,
             extract_words=extract_words,
-            table_strategy=table_strategy,
             graphics_limit=graphics_limit,
             fontsize_limit=fontsize_limit,
             ignore_code=ignore_code,
