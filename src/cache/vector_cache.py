@@ -703,6 +703,12 @@ class EngineCacheManager:
         # the session hash here binds a late build to a newer upload instead.
         if not isinstance(file_hash, str) or not file_hash:
             raise ValueError("set_engine requires the owning build file_hash")
-        SessionManager.set("rag_engine", engine, session_id=session_id)
-        SessionManager.set("rag_engine_file_hash", file_hash, session_id=session_id)
+        # One multi-key set: SessionManager holds the session lock for the
+        # whole batch, so a late worker interleaving with a newer build
+        # can never tear the (engine, hash) pair across two builds.
+        SessionManager.set(
+            session_id=session_id,
+            rag_engine=engine,
+            rag_engine_file_hash=file_hash,
+        )
         _engine_cache_logger.info("[RAG] [ENGINE] 엔진 캐시됨")
