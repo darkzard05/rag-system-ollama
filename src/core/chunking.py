@@ -214,9 +214,15 @@ def _embedding_token_counts(texts: list[str]) -> list[int]:
         return [int(c) for c in counts if c is not None]
 
     fresh, cacheable = _encode_missing(tokenizer, missing)
-    if cacheable:
+    if cacheable and bound:
         with _token_count_cache_lock:
-            if _token_count_cache_tokenizer is tokenizer:
+            # Re-check the generation, not just identity: a capture that
+            # went stale mid-encode must not store under a same-object
+            # rebind (interrogate round-2 stale-write pin).
+            if (
+                _token_count_cache_tokenizer is tokenizer
+                and _token_capture_generation == generation
+            ):
                 for text, count in fresh.items():
                     cache[text] = count
                 while len(cache) > _TOKEN_COUNT_CACHE_MAX:
