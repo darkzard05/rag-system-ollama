@@ -57,3 +57,10 @@ def test_recover_citation_decodes_unicode_escaped_doc_id() -> None:
     blob = r'{"citations": [{"doc_id": "aa\u0061", "anchor": "alpha"}'
 
     assert _recover_citations(blob) == [{"doc_id": "aaa", "anchor": "alpha"}]
+
+
+def test_recover_citation_unicode_escaped_key() -> None:
+    """A \\uXXXX escape inside the citations key itself still locates it."""
+    blob = r'{"cit\u0061tions": [{"doc_id": "aaa", "anchor": "alpha"}'
+
+    assert _recover_citations(blob) == [{"doc_id": "aaa", "anchor": "alpha"}]

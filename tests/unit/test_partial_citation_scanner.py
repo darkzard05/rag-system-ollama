@@ -171,6 +171,17 @@ def test_incremental_echoed_citations_token_does_not_lock_scanner() -> None:
         assert scanner.emitted == 1
 
 
+def test_unicode_escaped_citations_key_emits() -> None:
+    """``"cit\\u0061tions"`` is the citations key once JSON-decoded."""
+    blob = '{"cit\\u0061tions": [{"doc_id":"aaa","anchor":"alpha"}]}'
+    for step in (len(blob), 1):
+        scanner = PartialCitationScanner()
+        harvested: list[Any] = []
+        for i in range(0, len(blob), step):
+            harvested.extend(obj for _, obj in scanner.feed(blob[: i + step]))
+        assert [obj["doc_id"] for obj in harvested] == ["aaa"], f"step={step}"
+
+
 def test_empty_duplicate_array_then_real_array_emits_real() -> None:
     """``"citations": [], "citations": [{...}]`` must not lose the real array.
 
