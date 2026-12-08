@@ -762,6 +762,7 @@ def extract_annotations_from_docs(
                 "file_path": str(file_path),
                 "page_val": page_val,
                 "memo_key": memo_key,
+                "grounded": bool(grounded_text),
                 "min_len": 1 if grounded_text else 20,
                 "min_query_len": 1 if grounded_text else 12,
             }
@@ -789,9 +790,20 @@ def extract_annotations_from_docs(
                             p = pdf[page_val - 1]
                             page_cache[page_val] = (p, p.get_textpage())
                         page, textpage = page_cache[page_val]
-                        sentences = _extract_search_sentences(
-                            content, min_len=min_len
-                        ) or _extract_search_sentences(full_content)
+                        if item.get("grounded"):
+                            # An explicit cited span is searched as-is: the
+                            # whole-chunk sentence filters (table captions,
+                            # references) must not drop it and fall back to
+                            # painting unrelated chunk sentences.
+                            sentences = [
+                                s.strip()
+                                for s in re.split(r"[.!?\n]", content)
+                                if s.strip()
+                            ]
+                        else:
+                            sentences = _extract_search_sentences(
+                                content, min_len=min_len
+                            ) or _extract_search_sentences(full_content)
 
                         doc_quads = []
                         # [최적화] TextPage를 사용하여 고속 검색 (상한: 3문장 x 선두 1프로브)
