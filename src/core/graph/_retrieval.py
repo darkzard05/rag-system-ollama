@@ -576,7 +576,7 @@ async def retrieve_and_rerank(
                 AggregatedSearchResult(
                     doc_id=doc_id,
                     content=doc.page_content,
-                    score=float(raw_score),
+                    score=_safe_score(raw_score),
                     node_id=source,
                     metadata=doc.metadata,
                 )
