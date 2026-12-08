@@ -74,10 +74,12 @@ async def test_stale_worker_does_not_finalize_newer_build():
     new_build_holder: dict[str, object] = {}
 
     async def fake_build_pipeline(**kwargs):
-        new_build = initial_build_state("new.pdf", "new_hash")
+        # A newer upload creates its build through the real creation path;
+        # the generic set() path rejects foreign-token overwrites.
+        new_build = SessionManager.init_build_state(
+            "new.pdf", "new_hash", session_id=SID
+        )
         new_build_holder["state"] = new_build
-        SessionManager.set("build_state", new_build, session_id=SID)
-        SessionManager.set("is_building_rag", True, session_id=SID)
         return "new build done", False
 
     fake_rag = MagicMock()

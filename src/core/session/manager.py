@@ -142,6 +142,7 @@ class SessionManager:
             # Internal upload hand-off (callback -> viewer/worker). Holds the
             # pending PDF bytes until the background flush writes them.
             "pending_upload_persist",
+            "_cleared_build_token",
         }
     )
 
@@ -689,18 +690,25 @@ class SessionManager:
             for k, v in updates.items():
                 if k == "build_state" and isinstance(v, BuildState):
                     # The generic write path must not resurrect or overwrite a
-                    # terminal build, nor terminalize a live build with a
-                    # foreign-token snapshot. Legitimate creation/clearing goes
-                    # through init_build_state/reset paths (direct dict writes
-                    # under the same lock) or a None clear here.
+                    # terminal build, nor overwrite a live build with a
+                    # foreign-token snapshot (terminal or not). Legitimate
+                    # creation/clearing goes through init_build_state/reset
+                    # paths (direct dict writes under the same lock) or a
+                    # None clear here. Planting a fresh build on an empty
+                    # slot stays allowed, but the exact snapshot removed by
+                    # a reset/None-clear must not resurrect the slot.
                     current = state.get("build_state")
-                    if isinstance(current, BuildState) and (
-                        is_terminal(current.phase)
-                        or (
-                            is_terminal(v.phase)
-                            and v.build_token != current.build_token
+                    if isinstance(current, BuildState):
+                        rejected = (
+                            is_terminal(current.phase)
+                            or v.build_token != current.build_token
                         )
-                    ):
+                    else:
+                        cleared_token = state.get("_cleared_build_token")
+                        rejected = bool(cleared_token) and (
+                            v.build_token == cleared_token
+                        )
+                    if rejected:
                         logger.debug(
                             "[SESSION] stale build_state write ignored: %s", sid
                         )
@@ -708,6 +716,10 @@ class SessionManager:
                     # Copy on write: later caller-side mutation of the handed
                     # object must not rewrite stored state outside the lock.
                     v = copy.copy(v)
+                elif k == "build_state" and v is None:
+                    current = state.get("build_state")
+                    if isinstance(current, BuildState):
+                        state["_cleared_build_token"] = current.build_token
                 state[k] = v
                 written.add(k)
                 # 부활한 키의 tombstone 제거 (삭제-후-재생성 경합 해소)
@@ -1016,6 +1028,7 @@ class SessionManager:
                 attempt=max(prev_attempt, legacy_attempt),
             )
             st["build_state"] = build
+            st["_cleared_build_token"] = None
             st["rebuild_cancelled"] = False
             st["rebuild_error"] = None
             st["is_building_rag"] = True
@@ -1070,17 +1083,12 @@ class SessionManager:
                 BuildPhase.INDEXING,
                 BuildPhase.REGISTERING,
             )
+            dirty = {"build_state", "rebuild_cancelled", "is_building_rag"}
             if build.phase == BuildPhase.ERROR and build.error:
                 st["rebuild_error"] = build.error
                 st["pdf_processing_error"] = build.error
-            cls._mark_dirty_locked(
-                st,
-                {
-                    "build_state",
-                    "rebuild_cancelled",
-                    "is_building_rag",
-                },
-            )
+                dirty.update({"rebuild_error", "pdf_processing_error"})
+            cls._mark_dirty_locked(st, dirty)
             return copy.copy(build)
 
     @classmethod
@@ -1109,6 +1117,11 @@ class SessionManager:
             if isinstance(current, BuildState):
                 if is_terminal(current.phase):
                     return copy.copy(current)
+                if not is_terminal(build.phase):
+                    # Only terminal transitions may be stored through
+                    # finalize. A non-terminal snapshot would regress the
+                    # live build and clear is_building_rag while it runs.
+                    return copy.copy(current)
                 if (
                     build.attempt != current.attempt
                     or build.started_at != current.started_at
@@ -1122,17 +1135,12 @@ class SessionManager:
             st["build_state"] = stored
             st["rebuild_cancelled"] = stored.phase == BuildPhase.CANCELLED
             st["is_building_rag"] = False
+            dirty = {"build_state", "rebuild_cancelled", "is_building_rag"}
             if stored.phase == BuildPhase.ERROR and stored.error:
                 st["rebuild_error"] = stored.error
                 st["pdf_processing_error"] = stored.error
-            cls._mark_dirty_locked(
-                st,
-                {
-                    "build_state",
-                    "rebuild_cancelled",
-                    "is_building_rag",
-                },
-            )
+                dirty.update({"rebuild_error", "pdf_processing_error"})
+            cls._mark_dirty_locked(st, dirty)
             return copy.copy(stored)
 
     @classmethod
@@ -1141,6 +1149,11 @@ class SessionManager:
         sid = session_id or cls.get_session_id()
         with cls._session_lock_ctx(sid):
             st = cls._get_state(sid)
+            current = st.get("build_state")
+            if isinstance(current, BuildState):
+                # Remember the cleared build so a late generic set() with
+                # that exact snapshot cannot resurrect the empty slot.
+                st["_cleared_build_token"] = current.build_token
             st["build_state"] = None
             cls._mark_dirty_locked(st, {"build_state"})
 
