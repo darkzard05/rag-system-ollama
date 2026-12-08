@@ -227,6 +227,116 @@ def test_resubmitted_prewarm_after_hash_change_hydrates(pdf_sid: str):
     discard_reference_plan(sid, "m1")
 
 
+def test_midturn_hash_change_resubmits_even_on_early_return_path(pdf_sid: str):
+    """Same-plan re-note after a hash change must submit a fresh prewarm.
+
+    The fast-path early return (empty citations, plan hash unchanged)
+    bypassed the registry hash check, so the stale first future stayed
+    registered under the old hash and the new extractor never ran.
+    """
+    import threading
+
+    sid = pdf_sid
+    docs = _make_docs()
+    _seed_pdf_session(sid, docs, _make_citations())
+    gate1 = threading.Event()
+    gate2 = threading.Event()
+    started1 = threading.Event()
+    started2 = threading.Event()
+
+    def _ex1(_snapshot: list[Any]) -> list[dict[str, Any]]:
+        started1.set()
+        gate1.wait(timeout=10)
+        return [{"origin": "F1", "page": 3}]
+
+    def _ex2(_snapshot: list[Any]) -> list[dict[str, Any]]:
+        started2.set()
+        gate2.wait(timeout=10)
+        return [{"origin": "F2", "page": 3}]
+
+    note_stream_references(sid, "m1", docs, [], extractor=_ex1)
+    assert started1.wait(5)
+    SessionManager.set("file_hash", "hash-bbb", sid)
+    note_stream_references(sid, "m1", docs, [], extractor=_ex2)
+    assert started2.wait(5), "hash-changed re-note must resubmit prewarm"
+
+    gate2.set()
+    stored: Any = None
+    deadline = time.monotonic() + 10.0
+    while time.monotonic() < deadline:
+        stored = SessionManager.get("pdf_annotations", None, sid)
+        if isinstance(stored, dict) and stored.get("annotations") == [
+            {"origin": "F2", "page": 3}
+        ]:
+            break
+        time.sleep(0.05)
+    assert isinstance(stored, dict)
+    assert stored["file_hash"] == "hash-bbb"
+
+    gate1.set()
+    time.sleep(0.5)
+    assert SessionManager.get("pdf_annotations", None, sid) == stored
+    discard_reference_plan(sid, "m1")
+
+
+def test_adopt_rejects_future_when_session_hash_changed(pdf_sid: str):
+    """Adopt must not return annotations submitted under a replaced document."""
+    import threading
+
+    sid = pdf_sid
+    docs = _make_docs()
+    cits = _make_citations()
+    _seed_pdf_session(sid, docs, cits)
+    gate = threading.Event()
+
+    def _ex(_snapshot: list[Any]) -> list[dict[str, Any]]:
+        gate.wait(timeout=10)
+        return [{"origin": "F1", "page": 3}]
+
+    note_stream_references(sid, "m1", docs, cits, extractor=_ex)
+    SessionManager.set("file_hash", "hash-bbb", sid)
+    gate.set()
+
+    from ui.components import reference_plan as rp_mod
+
+    deadline = time.monotonic() + 10.0
+    while time.monotonic() < deadline:
+        with rp_mod._registry_lock:
+            futures = list(rp_mod._PREWARM_FUTURES.values())
+        if futures and all(f.done() for f in futures):
+            break
+        time.sleep(0.05)
+
+    adopted = adopt_prewarmed_annotations(sid, "m1", docs, cits)
+    assert adopted is None
+    discard_reference_plan(sid, "m1")
+
+
+def test_discarded_plan_does_not_hydrate_late(pdf_sid: str):
+    """A prewarm discarded before completion must not hydrate afterwards."""
+    import threading
+
+    sid = pdf_sid
+    docs = _make_docs()
+    cits = _make_citations()
+    _seed_pdf_session(sid, docs, cits)
+    gate = threading.Event()
+    started = threading.Event()
+
+    def _ex(_snapshot: list[Any]) -> list[dict[str, Any]]:
+        started.set()
+        gate.wait(timeout=10)
+        return [{"origin": "discarded", "page": 3}]
+
+    note_stream_references(sid, "m1", docs, cits, extractor=_ex)
+    assert started.wait(5)
+    discard_reference_plan(sid, "m1")
+    gate.set()
+    time.sleep(0.5)
+
+    assert SessionManager.get("pdf_annotations", None, sid) is None
+
+
 def test_discard_on_citation_change(pdf_sid: str):
     """단순안: 인용 변경은 폐기 사유가 아니다 (문서기준 매칭).
 
