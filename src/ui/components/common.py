@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import html
 import math
+import re
 import time
 from typing import Any
 
@@ -130,6 +131,13 @@ def show_pdf_error(kind: str = "open") -> None:
 # ---------------------------------------------------------------------------
 # Navigation (D4): single page-jump helper shared by viewer callbacks
 # ---------------------------------------------------------------------------
+
+
+def normalize_text_for_dedup(text: object) -> str:
+    """Branch-D dedup 본문 정규화: 연속 공백 축소 + 소문자화 (단일 진원)."""
+    if not isinstance(text, str):
+        return ""
+    return re.sub(r"\s+", " ", text).strip().lower()
 
 
 def coerce_page(value: object) -> int | None:

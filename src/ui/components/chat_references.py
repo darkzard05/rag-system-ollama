@@ -21,7 +21,12 @@ import streamlit as st
 
 from common.utils import doc_stable_id, fast_hash
 from core.session import SessionManager
-from ui.components.common import coerce_page, get_doc_metadata, navigate_to_page
+from ui.components.common import (
+    coerce_page,
+    get_doc_metadata,
+    navigate_to_page,
+    normalize_text_for_dedup,
+)
 from ui.strings import t
 
 logger = logging.getLogger(__name__)
@@ -232,11 +237,8 @@ def render_reference_list(
     return True
 
 
-def _normalize_text_for_dedup(text: object) -> str:
-    """Branch-D 제거용 본문 정규화: 연속 공백 축소 + 소문자화."""
-    if not isinstance(text, str):
-        return ""
-    return re.sub(r"\s+", " ", text).strip().lower()
+# Shared single source (ui.components.common); alias keeps call sites local.
+_normalize_text_for_dedup = normalize_text_for_dedup
 
 
 def is_ghost_state(

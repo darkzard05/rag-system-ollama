@@ -19,7 +19,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import re
 import threading
 import time
 from collections.abc import Callable
@@ -31,7 +30,11 @@ from typing import Any
 
 from common.utils import doc_stable_id, fast_hash
 from ui.components.chat_references import ordered_reference_view
-from ui.components.common import get_doc_metadata
+from ui.components.common import (
+    coerce_page,
+    get_doc_metadata,
+    normalize_text_for_dedup,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -84,19 +87,13 @@ _registry_lock = threading.Lock()
 _PREWARM_CALLBACK_ATTACHED: set[tuple[str, str, str, str, int]] = set()
 
 
-def _normalize_text(text: object) -> str:
-    """중복 판별용 본문 정규화: 연속 공백 축소 + 소문자화."""
-    if not isinstance(text, str):
-        return ""
-    return re.sub(r"\s+", " ", text).strip().lower()
+# Shared single source (ui.components.common); alias keeps call sites local.
+_normalize_text = normalize_text_for_dedup
 
 
 def _doc_page(doc: Any) -> int:
     """문서 메타데이터의 페이지 번호 (실패 시 1)."""
-    try:
-        return int(get_doc_metadata(doc).get("page", 1))
-    except (ValueError, TypeError, AttributeError):
-        return 1
+    return coerce_page(get_doc_metadata(doc).get("page")) or 1
 
 
 def _doc_file_key(doc: Any) -> str:

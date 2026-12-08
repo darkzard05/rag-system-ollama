@@ -24,6 +24,7 @@ from common.utils import (
     extract_annotations_from_docs,
 )
 from core.session import SessionManager
+from ui.components.chat_references import is_ghost_state
 from ui.components.common import format_chat_display_text
 from ui.components.reference_plan import (
     adopt_prewarmed_annotations,
@@ -43,10 +44,10 @@ from ui.components.streaming_core import (
     _content_generator,
     _extract_final_answer_delta,
     _FinalAnswerExtractor,
+    _merge_citations_add_payload,
     _recover_final_answer,
     _target_message_dict,
     _write_aux_state,
-    merge_citations_add,
     stream_chunks,
     stream_content,
 )
@@ -368,7 +369,7 @@ def consume_stream_into_message(
 
     def _emit(cancelled: bool) -> None:
         if on_chunk is not None:
-            has_ghost = bool(documents) and not citations
+            has_ghost = is_ghost_state(documents, citations)
             on_chunk(
                 {
                     "accumulated": accumulated,
@@ -447,20 +448,8 @@ def consume_stream_into_message(
                         extractor=extract_annotations_from_docs,
                     )
                 elif ev.type == "citations_add":
-                    payload = ev.payload
-                    attempt = payload.get("attempt")
-                    if attempt != incr_attempt:
-                        incr_citations = []
-                        incr_attempt = attempt
-                    arr_len_raw = payload.get("arr_len")
-                    incr_citations = merge_citations_add(
-                        incr_citations,
-                        items=payload.get("items") or [],
-                        base_index=int(payload.get("base_index", 0) or 0),
-                        arr_len=int(arr_len_raw)
-                        if isinstance(arr_len_raw, int)
-                        else len(incr_citations),
-                        valid_ids=valid_ids,
+                    incr_citations, incr_attempt = _merge_citations_add_payload(
+                        incr_citations, ev.payload, valid_ids, incr_attempt
                     )
                     citations = incr_citations
                     note_stream_references(

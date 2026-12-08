@@ -49,6 +49,7 @@ from common.stream_worker import (
 )
 from common.utils import doc_stable_id, fast_hash
 from core.session import SessionManager
+from ui.components.chat_references import is_ghost_state
 from ui.components.common import get_doc_metadata
 from ui.components.reference_plan import note_stream_references
 from ui.strings import t
@@ -683,6 +684,35 @@ def merge_citations_add(
     return deduped
 
 
+def _merge_citations_add_payload(
+    incr_citations: list[dict[str, Any]],
+    payload: dict[str, Any],
+    valid_ids: set[str] | None,
+    incr_attempt: Any,
+) -> tuple[list[dict[str, Any]], Any]:
+    """Apply one ``citations_add`` payload: attempt reset + merge.
+
+    Shared by both streaming consumers (``streaming.py`` event path and the
+    ``_content_generator`` chunk path) so attempt/arr_len handling cannot
+    drift between them.
+    """
+    attempt = payload.get("attempt")
+    if attempt != incr_attempt:
+        incr_citations = []
+        incr_attempt = attempt
+    arr_len_raw = payload.get("arr_len")
+    merged = merge_citations_add(
+        incr_citations,
+        items=payload.get("items") or [],
+        base_index=int(payload.get("base_index", 0) or 0),
+        arr_len=int(arr_len_raw)
+        if isinstance(arr_len_raw, int)
+        else len(incr_citations),
+        valid_ids=valid_ids,
+    )
+    return merged, incr_attempt
+
+
 def _content_generator(
     query: str,
     model_name: str,
@@ -730,7 +760,7 @@ def _content_generator(
     valid_ids: set[str] | None = None
 
     def _ghost_flags() -> dict[str, Any]:
-        has_ghost = bool(documents) and not citations
+        has_ghost = is_ghost_state(documents, citations)
         return {
             "has_ghost": has_ghost,
             "ghost_msg_id": msg_id,
@@ -838,19 +868,8 @@ def _content_generator(
                 metrics = chunk.performance
             citations_add = getattr(chunk, "citations_add", None)
             if citations_add:
-                attempt = citations_add.get("attempt")
-                if attempt != incr_attempt:
-                    incr_citations = []
-                    incr_attempt = attempt
-                arr_len_raw = citations_add.get("arr_len")
-                incr_citations = merge_citations_add(
-                    incr_citations,
-                    items=citations_add.get("items") or [],
-                    base_index=int(citations_add.get("base_index", 0) or 0),
-                    arr_len=int(arr_len_raw)
-                    if isinstance(arr_len_raw, int)
-                    else len(incr_citations),
-                    valid_ids=valid_ids,
+                incr_citations, incr_attempt = _merge_citations_add_payload(
+                    incr_citations, citations_add, valid_ids, incr_attempt
                 )
                 citations = incr_citations
                 if _t_first_citation_paint is None:
