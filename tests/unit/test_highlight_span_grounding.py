@@ -63,6 +63,124 @@ def test_verbatim_punctuated_words_are_highlighted() -> None:
     assert all(a["x"] < 100.0 for a in annotations)
 
 
+def test_cross_page_chunk_paints_tail_and_head() -> None:
+    """A chunk spanning the page boundary paints its tail and head parts."""
+    tail = ["ct0", "ct1", "ct2", "ct3", "ct4", "ct5"]
+    head = ["ch0", "ch1", "ch2", "ch3", "ch4", "ch5"]
+    page1 = [_word(float(i * 22), 100.0, f"pf{i}") for i in range(20)] + [
+        _word(float(440 + i * 22), 200.0, w) for i, w in enumerate(tail)
+    ]
+    page2 = [_word(float(i * 22), 100.0, w) for i, w in enumerate(head)] + [
+        _word(float(132 + i * 22), 200.0, f"sf{i}") for i in range(20)
+    ]
+    doc: dict[str, Any] = {
+        "page_content": " ".join(tail + head),
+        "metadata": {
+            "doc_id": "d-cross",
+            "page": 1,
+            "pages": [1, 2],
+            "page_coords": {1: page1, 2: page2},
+        },
+    }
+
+    annotations = extract_annotations_from_docs([doc])
+
+    assert {a["page"] for a in annotations} == {1, 2}
+    p1 = [a for a in annotations if a["page"] == 1]
+    p2 = [a for a in annotations if a["page"] == 2]
+    assert min(a["x"] for a in p1) == 440.0
+    assert max(a["x"] + a["width"] for a in p2) <= 132.0
+
+
+def test_exact_later_occurrence_beats_partial_earlier() -> None:
+    """An 80%-matching earlier phrase must not shadow a later exact match."""
+    toks = [f"w{i}" for i in range(20)]
+    partial = toks[:16] + ["x16", "x17", "x18", "x19"]
+    words = [_word(float(i * 22), 100.0, w) for i, w in enumerate(partial)]
+    words += [_word(float(440 + i * 22), 200.0, f"f{i}") for i in range(10)]
+    words += [_word(float(660 + i * 22), 300.0, w) for i, w in enumerate(toks)]
+    doc: dict[str, Any] = {
+        "page_content": " ".join(toks),
+        "metadata": {
+            "doc_id": "d-early",
+            "page": 1,
+            "word_coords": words,
+        },
+    }
+
+    annotations = extract_annotations_from_docs([doc])
+
+    assert annotations
+    assert min(a["x"] for a in annotations) == 660.0
+
+
+def test_short_span_requires_every_token() -> None:
+    """A two-token span matching only its first token paints nothing."""
+    doc: dict[str, Any] = {
+        "page_content": "alpha beta",
+        "metadata": {
+            "doc_id": "d-short",
+            "page": 1,
+            "page_coords": {
+                1: [
+                    _word(0.0, 100.0, "alpha"),
+                    _word(66.0, 100.0, "zeta"),
+                ]
+            },
+            "grounded_span": "alpha beta",
+        },
+    }
+
+    assert extract_annotations_from_docs([doc]) == []
+
+
+def test_scattered_single_words_without_sequence_paint_nothing() -> None:
+    """Loose fallback needs a shared word pair, not isolated common words."""
+    content = (
+        "zebra alpha bravo charlie delta echo foxtrot golf hotel india "
+        "quantum juliet kilo lima mike november oscar papa quebec romeo"
+    )
+    doc: dict[str, Any] = {
+        "page_content": content,
+        "metadata": {
+            "doc_id": "d-scatter",
+            "page": 1,
+            "word_coords": [
+                _word(0.0, 100.0, "zebra"),
+                _word(22.0, 100.0, "one"),
+                _word(44.0, 100.0, "two"),
+                _word(66.0, 100.0, "three"),
+                _word(0.0, 120.0, "quantum"),
+                _word(22.0, 120.0, "four"),
+                _word(44.0, 120.0, "five"),
+                _word(66.0, 120.0, "six"),
+            ],
+        },
+    }
+
+    assert extract_annotations_from_docs([doc]) == []
+
+
+def test_dict_shaped_coords_paint() -> None:
+    """Legacy dict coord entries (cache passthrough) still produce boxes."""
+    doc: dict[str, Any] = {
+        "page_content": "alpha beta",
+        "metadata": {
+            "doc_id": "d-dict",
+            "page": 1,
+            "word_coords": [
+                {"x0": 0.0, "y0": 100.0, "x1": 18.0, "y1": 110.0, "word": "alpha"},
+                {"x0": 22.0, "y0": 100.0, "x1": 40.0, "y1": 110.0, "word": "beta"},
+            ],
+        },
+    }
+
+    annotations = extract_annotations_from_docs([doc])
+
+    assert annotations
+    assert max(a["x"] + a["width"] for a in annotations) >= 40.0
+
+
 def _isolated_coord_cache(tmp_path: Any, monkeypatch: Any) -> Any:
     """격리된 임시 coord_cache DB를 연결하고 cache 싱글턴을 반환한다."""
     import asyncio
