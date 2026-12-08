@@ -660,6 +660,46 @@ def _is_object_key(blob: str, key_start: int) -> bool:
     return cursor >= 0 and blob[cursor] in "{,"
 
 
+def _find_element_key(obj: str, key: str) -> int:
+    """Return the index just after ``:`` for ``key`` at the object's own level.
+
+    Keys of nested objects (depth > 1) and text inside strings are skipped,
+    so a nested ``meta: {"doc_id": ...}`` never supplies the element's id or
+    anchor. Returns ``-1`` when the key is absent at the top level.
+    """
+    token = f'"{key}"'
+    depth = 0
+    in_string = False
+    escaped = False
+    i = 0
+    while i < len(obj):
+        ch = obj[i]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            i += 1
+            continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+        elif ch == '"' and depth == 1 and obj.startswith(token, i):
+            j = i + len(token)
+            while j < len(obj) and obj[j] in " \t\r\n":
+                j += 1
+            if j < len(obj) and obj[j] == ":":
+                return j + 1
+            return -1
+        elif ch == '"':
+            in_string = True
+        i += 1
+    return -1
+
+
 def _recover_citations(blob: str) -> list[dict[str, Any]]:
     """깨진 JSON 에서 citations[] 를 객체 단위로 추출한다.
 
@@ -687,37 +727,65 @@ def _recover_citations(blob: str) -> list[dict[str, Any]]:
             # (or container close); treating -1 as unbounded would also
             # recover objects from fields after the array.
             scan_end = _find_unclosed_array_bound(blob, array_open)
-    obj_start = blob.find('"doc_id"', search_from)
-    while obj_start != -1 and obj_start < scan_end:
-        if not _is_object_key(blob, obj_start):
-            obj_start = blob.find('"doc_id"', obj_start + len('"doc_id"'))
+    # Harvest whole array elements only: an object that starts at array
+    # depth 1 is one element, and its fields are read at its own level.
+    # A doc_id inside a nested meta object, an echoed "doc_id" in prose, or
+    # a field after the array therefore never becomes a citation, and an
+    # anchor written before doc_id (or as the text_span alias) is kept.
+    cursor = array_open + 1 if array_open != -1 else search_from
+    bracket_depth = 1
+    in_string = False
+    escaped = False
+    while cursor < scan_end:
+        ch = blob[cursor]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            cursor += 1
             continue
-        obj_end = _find_json_object_end(blob, obj_start)
-        if obj_end == -1:
-            # This key can echo inside final_answer without a closing object.
-            # Keep looking so a real citation later in the blob is not lost.
-            obj_start = blob.find('"doc_id"', obj_start + len('"doc_id"'))
+        if ch == '"':
+            in_string = True
+        elif ch == "[":
+            bracket_depth += 1
+        elif ch == "]":
+            bracket_depth -= 1
+        elif ch == "{" and bracket_depth == 1:
+            obj_end = _find_json_object_end(blob, cursor + 1)
+            if obj_end == -1 or obj_end >= scan_end:
+                # Truncated element: later bytes cannot be attributed to
+                # this element without cross-matching the next one.
+                break
+            obj = blob[cursor : obj_end + 1]
+            cursor = obj_end + 1
+            key_end = _find_element_key(obj, "doc_id")
+            if key_end < 0:
+                continue
+            # stable_id 는 fast_hash 결과뿐 아니라 메타데이터의 임의 문자열
+            # (UUID의 하이픈, "chunk_12" 등)일 수 있다. 16진수/숫자만 허용하면
+            # 절단된 JSON 에서 인용 id가 잘려 멤버십 검증에서 드롭된다.
+            # _extract_json_string decodes \" and \uXXXX escapes, so an
+            # escaped id ("aa\u0061") recovers as the real id, not a token.
+            doc_id, _ = _extract_json_string(obj, key_end)
+            if doc_id is None:
+                token_m = re.search(r"[^\s,}\]]+", obj[key_end:])
+                if not token_m:
+                    continue
+                doc_id = token_m.group(0).strip('"')
+            anchor = ""
+            for anchor_key in ("anchor", "text_span"):
+                anchor_end = _find_element_key(obj, anchor_key)
+                if anchor_end < 0:
+                    continue
+                _anchor, _ = _extract_json_string(obj, anchor_end)
+                anchor = _anchor or ""
+                break
+            citations.append({"doc_id": doc_id, "anchor": anchor})
             continue
-        obj = blob[obj_start : obj_end + 1]
-        # stable_id 는 fast_hash 결과뿐 아니라 메타데이터의 임의 문자열
-        # (UUID의 하이픈, "chunk_12" 등)일 수 있다. 16진수/숫자만 허용하면
-        # 절단된 JSON 에서 인용 id가 잘려 멤버십 검증에서 드롭된다.
-        doc_id_m = re.search(r'"doc_id"\s*:\s*(?:"([^"\\]*)"|([^\s,}\]]+))', obj)
-        if not doc_id_m:
-            # The first match can be an echoed key inside final_answer. Moving
-            # past obj_end would skip the real citation object that follows it.
-            obj_start = blob.find('"doc_id"', obj_start + len('"doc_id"'))
-            continue
-        doc_id = (
-            doc_id_m.group(1) if doc_id_m.group(1) is not None else doc_id_m.group(2)
-        )
-        anchor_m = re.search(r'"anchor"\s*:', obj)
-        anchor: str = ""
-        if anchor_m:
-            _anchor, _ = _extract_json_string(obj, anchor_m.end())
-            anchor = _anchor or ""
-        citations.append({"doc_id": doc_id, "anchor": anchor})
-        obj_start = blob.find('"doc_id"', obj_end + 1)
+        cursor += 1
 
     if citations:
         return citations
