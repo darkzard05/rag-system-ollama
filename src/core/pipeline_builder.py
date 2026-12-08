@@ -10,6 +10,7 @@ import contextlib
 import copy
 import logging
 import time
+import uuid
 from collections.abc import Callable
 from typing import Any, NamedTuple
 
@@ -42,6 +43,12 @@ logger = logging.getLogger(__name__)
 # published at build entry is never written here, so a failed overlapping build
 # rolls back to the real baseline instead of another build's in-flight hash.
 _COMMITTED_FILE_KEY = "pipeline_committed_file"
+
+# Per-invocation ownership token for build(). The newest build() call owns
+# the session publish; older overlapping builds must neither roll back nor
+# commit over it. The committed-marker guard alone cannot tell siblings
+# apart before either of them commits.
+_BUILD_OWNER_KEY = "_pipeline_build_owner"
 
 
 class _CommittedFile(NamedTuple):
@@ -345,10 +352,13 @@ class PipelineBuilder:
         # UI/API 업로드 경로는 이미 세션에 설정되지만, build_pipeline을 직접
         # 호출하는 경로(스크립트/테스트)는 비어 있어 쿼리 시점 퇴출 자기 치유
         # 재구축(get_or_build → build_fn)이 file_path=None으로 실패했습니다.
-        SessionManager.set("file_hash", resolved_hash, session_id=self.session_id)
-        SessionManager.set("pdf_file_path", file_path, session_id=self.session_id)
+        build_owner = uuid.uuid4().hex
         SessionManager.set(
-            "last_uploaded_file_name", file_name, session_id=self.session_id
+            session_id=self.session_id,
+            file_hash=resolved_hash,
+            pdf_file_path=file_path,
+            last_uploaded_file_name=file_name,
+            **{_BUILD_OWNER_KEY: build_owner},
         )
 
         try:
@@ -377,10 +387,12 @@ class PipelineBuilder:
             committed_now = SessionManager.get(
                 _COMMITTED_FILE_KEY, session_id=self.session_id
             )
+            owner_now = SessionManager.get(_BUILD_OWNER_KEY, session_id=self.session_id)
             if (
                 current_hash == resolved_hash
                 and current_path == file_path
                 and committed_now == baseline
+                and owner_now == build_owner
             ):
                 SessionManager.set(
                     file_hash=baseline.file_hash,
@@ -402,10 +414,16 @@ class PipelineBuilder:
 
         # B2: a late success must not overwrite a newer build's committed
         # identity. Mirror the failure-path ownership guard: commit only
-        # while this build still owns the session hash/path it published.
+        # while this build still owns the session (owner token plus the
+        # hash/path it published).
         current_hash = SessionManager.get("file_hash", session_id=self.session_id)
         current_path = SessionManager.get("pdf_file_path", session_id=self.session_id)
-        if current_hash == resolved_hash and current_path == file_path:
+        owner_now = SessionManager.get(_BUILD_OWNER_KEY, session_id=self.session_id)
+        if (
+            current_hash == resolved_hash
+            and current_path == file_path
+            and owner_now == build_owner
+        ):
             SessionManager.set(
                 _COMMITTED_FILE_KEY,
                 _CommittedFile(resolved_hash, file_path, file_name),

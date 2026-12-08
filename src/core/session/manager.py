@@ -143,6 +143,7 @@ class SessionManager:
             # pending PDF bytes until the background flush writes them.
             "pending_upload_persist",
             "_cleared_build_token",
+            "_pipeline_build_owner",
         }
     )
 
