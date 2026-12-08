@@ -151,7 +151,7 @@ def as_list(value: object) -> list[Any]:
     return list(value) if isinstance(value, (list, tuple)) else []
 
 
-_PAGE_DIGITS_RE = re.compile(r"\+?\d+")
+_PAGE_DIGITS_RE = re.compile(r"\+?\d+(?:\.0+)?")
 
 
 def coerce_page(value: object) -> int | None:
@@ -160,10 +160,10 @@ def coerce_page(value: object) -> int | None:
     Single source for page coercion across reference rendering and viewer
     token consumption: bools, non-integers, and unparseable strings are
     ``None`` so callers fall back explicitly instead of truncating or
-    crashing on ``int()``. Strings must be plain integer form — routing
-    them through ``float()`` also accepted ``"1e3"``, ``"1_0"``, and
-    precision-loss forms like ``"1.0000000000000001"``, rendering and
-    jumping to pages nobody cited.
+    crashing on ``int()``. Strings must be plain integer form, optionally
+    with an all-zero fraction (``"2.0"``) — routing them through ``float()``
+    also accepted ``"1e3"``, ``"1_0"``, and precision-loss forms like
+    ``"1.0000000000000001"``, rendering and jumping to pages nobody cited.
     """
     if isinstance(value, bool):
         return None
@@ -177,7 +177,7 @@ def coerce_page(value: object) -> int | None:
         text = value.strip()
         if _PAGE_DIGITS_RE.fullmatch(text) is None:
             return None
-        digits = text.lstrip("+").lstrip("0") or "0"
+        digits = text.lstrip("+").split(".", 1)[0].lstrip("0") or "0"
         if len(digits) > 18:
             return None
         number = int(digits)

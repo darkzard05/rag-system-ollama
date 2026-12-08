@@ -559,12 +559,16 @@ def _make_prewarm_done_callback(
                         msg_id,
                     )
                     return
-            if msg_id is not None and not SessionManager.get(
-                "pdf_file_path", None, sid
+            if (
+                turn_seq is not None
+                and msg_id is not None
+                and not SessionManager.get("pdf_file_path", None, sid)
             ):
-                # The document pointer was cleared after submission: a
-                # pending prewarm must not recreate highlights for a
-                # document the session no longer has.
+                # The document pointer was cleared after a stamped
+                # submission: a pending prewarm must not recreate
+                # highlights for a document the session no longer has.
+                # Legacy direct callbacks (no submission stamp) keep their
+                # existing contract, like the hash guard above.
                 logger.debug(
                     "[PREFETCH] 문서가 제거된 세션의 하이드레이션 생략: %s", msg_id
                 )

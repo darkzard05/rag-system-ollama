@@ -49,6 +49,7 @@ def test_coerce_page_rejects_non_integer_strings(raw: str) -> None:
         (7, 7),
         ("3", 3),
         (" 4 ", 4),
+        ("2.0", 2),
         (2.0, 2),
         (0, None),
         (-2, None),
