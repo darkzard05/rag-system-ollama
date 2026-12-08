@@ -137,16 +137,68 @@ async def warm_embedding_tokenizer_async() -> bool:
     return await asyncio.to_thread(warm_embedding_tokenizer)
 
 
+# Token counts are a pure function of (text, tokenizer). The overflow path
+# recounts the same sentences/chunks up to three times per ingest (budget
+# split → chunk enforce → finalize enforce), so memoize per text. Bounded
+# FIFO; a tokenizer identity swap clears the cache (counts from a different
+# tokenizer must never leak). Rough-fallback counts produced while a real
+# tokenizer was raising are not cached — the next call may succeed.
+_TOKEN_COUNT_CACHE_MAX = 8192
+_token_count_cache: dict[str, int] = {}
+_token_count_cache_tokenizer: Any = None
+_token_count_cache_lock = threading.Lock()
+
+
 def _embedding_token_counts(texts: list[str]) -> list[int]:
-    """임베딩 모델 기준 토큰 수를 배치로 계산한다. HF 실패 시 보수적 폴백."""
+    """임베딩 모델 기준 토큰 수를 배치로 계산한다. HF 실패 시 보수적 폴백.
+
+    동일 텍스트 반복 호출은 토크나이저가 고정된 동안 캐시에서 답한다
+    (오버플로우 경로의 문장/청크 재계산 제거). 토크나이저 객체가 바뀌면
+    캐시를 비운다.
+    """
+    global _token_count_cache_tokenizer
     tokenizer = _hf_embedding_tokenizer()
+    with _token_count_cache_lock:
+        if _token_count_cache_tokenizer is not tokenizer:
+            _token_count_cache.clear()
+            _token_count_cache_tokenizer = tokenizer
+        cache = _token_count_cache
+        counts: list[int | None] = [cache.get(text) for text in texts]
+    missing: list[str] = []
+    seen_missing: set[str] = set()
+    for text, count in zip(texts, counts, strict=True):
+        if count is None and text not in seen_missing:
+            seen_missing.add(text)
+            missing.append(text)
+    if not missing:
+        return [int(c) for c in counts if c is not None]
+
+    fresh: dict[str, int] = {}
+    cacheable = True
     if tokenizer is not None:
         try:
-            encoded = tokenizer(texts, add_special_tokens=False)["input_ids"]
-            return [len(ids) for ids in encoded]
+            encoded = tokenizer(missing, add_special_tokens=False)["input_ids"]
+            fresh = {text: len(ids) for text, ids in zip(missing, encoded, strict=True)}
         except Exception as e:
             logger.debug("[RAG] [CHUNKING] 배치 토큰 계산 실패 — 폴백: %s", e)
-    return [int(count_tokens_rough(text) * 1.6) for text in texts]
+            cacheable = False
+    if not fresh:
+        fresh = {text: int(count_tokens_rough(text) * 1.6) for text in missing}
+
+    if cacheable:
+        with _token_count_cache_lock:
+            # A concurrent caller may have swapped the tokenizer while this
+            # batch was encoding; only store under the same identity.
+            if _token_count_cache_tokenizer is tokenizer:
+                for text, count in fresh.items():
+                    cache[text] = count
+                while len(cache) > _TOKEN_COUNT_CACHE_MAX:
+                    cache.pop(next(iter(cache)))
+
+    return [
+        int(count) if count is not None else fresh[text]
+        for text, count in zip(texts, counts, strict=True)
+    ]
 
 
 def _embedding_token_count(text: str) -> int:
