@@ -315,7 +315,6 @@ class VectorStoreCache:
     def load(
         self,
         embedder: Embeddings,
-        resource_manager: Any | None = None,
     ) -> tuple[list[Document] | None, Any | None, Any | None]:
         # [R4/R9] 통합 객체 캐시: 디스크에서 파싱된 인메모리 객체를 먼저 조회해
         # 중복 파싱(특히 FAISS 인덱스 로드)을 방지합니다. 키는 캐시 디렉터리 경로
