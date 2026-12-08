@@ -65,8 +65,7 @@ def render_message(
     """메시지를 렌더링하는 통합 엔진.
 
     신뢰 경계: `processed_content`는 호출자가 이미 HTML 이스케이프한 안전한
-    마크다운/HTML만 전달해야 한다(예: streaming.py의 생산 경로는 content를
-    html.escape 후 apply_tooltips_to_response로 <span>을 주입). 이 인자는
+    마크다운/HTML만 전달해야 한다. 이 인자는
     unsafe_allow_html=True로 렌더되므로 원시 LLM 출력을 그대로 넘기지 않는다.
     원시 텍스트는 `content`로 전달하면 본문 경로에서 자동 이스케이프된다.
     """

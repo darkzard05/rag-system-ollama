@@ -13,7 +13,6 @@
 
 import contextlib
 import hashlib
-import html
 import logging
 import math
 import os
@@ -219,18 +218,6 @@ def safe_cache_resource(func=None, **kwargs):
         )
     return func
 
-
-_RE_CITATION_BLOCK = re.compile(
-    r"(\[|(?:\s|^)\()((?:[^\]\)]*?[Pp](?:age)?\.?\s*)?\d+(?:[\s,]*)(?:(?:[Pp](?:age)?\.?\s*)?\d+(?:[\s,]*))*)([\]\)]|(?:\s|$))",
-    re.IGNORECASE,
-)
-# [수정] 문서 인용 패턴: [doc:<stable_id>] — stable_id는 문서의 doc_id 메타데이터
-# (없으면 page_content 해시)이며, enumerate 위치/페이지 번호가 아님. 기존
-# _RE_CITATION_BLOCK이 [doc:chunk_B]를 페이지로 오인하는 버그를 막기 위해 전용
-# 패턴으로 먼저 처리한다.
-_RE_DOC_CITATION = re.compile(r"\[doc:([\w-]+)\]")
-
-_RE_EXTRACT_PAGES = re.compile(r"(\d+)")
 
 # 단어 토큰 정규화용 사전 컴파일 정규식 (hot path에서 매 호출 재컴파일 방지).
 _RE_WORD_CLEAN = re.compile(r"[^\w\d]+")
@@ -874,157 +861,7 @@ def extract_annotations_from_docs(
     return annotations
 
 
-def apply_tooltips_to_response(
-    response_text: str,
-    documents: list | None = None,
-    msg_index: int = 0,
-    citations: list[dict] | None = None,
-) -> str:
-    """
-    답변 내의 인용구([1], [p.5] 등)에 문서 정보 툴팁을 입힙니다.
-    스팬은 시각적 구분용이며 클릭 동작이 없습니다 (단순 메타데이터).
-    실제 페이지 이동은 네이티브 참조 popover 버튼이 담당합니다.
-
-    citations: 구조화 인용 배열(doc_id 기반). 본문 말미 블록은 덧붙이지
-    않는다 — 답변 말미 출처 표시는 짧은 회색 [N] 배지로 별도 렌더된다.
-    """
-    if not response_text:
-        return response_text
-
-    # 1. LaTeX 정규화 먼저 수행
-    text = normalize_latex_delimiters(response_text)
-
-    # 조기 반환 (Early Return): 문서가 없거나 인용 트리거 문자('[', '(')가
-    # 전혀 없으면 O(D) 인덱싱 전에 즉시 반환한다. _RE_DOC_CITATION과
-    # _RE_CITATION_BLOCK 모두 선두가 '[' 또는 '('로 시작해야 매칭되므로
-    # 두 문자가 없는 텍스트는 정규식 치환 결과가 원본과 동일하다.
-    if not documents or ("[" not in text and "(" not in text):
-        return text
-
-    # 1. 문서 메타데이터 및 사전 정제 텍스트 색인 구축 (단일 패스 O(N))
-    doc_by_stable_id: dict[str, Any] = {}
-    page_to_docs: dict[
-        int, list[tuple[str, str]]
-    ] = {}  # page -> [(section, clean_content), ...]
-
-    for _doc in documents:
-        _sid = doc_stable_id(_doc)
-        doc_by_stable_id[_sid] = _doc
-
-        meta = (
-            _doc.metadata
-            if hasattr(_doc, "metadata")
-            else (_doc.get("metadata", {}) if isinstance(_doc, dict) else {})
-        )
-        try:
-            p = int(meta.get("page", -1))
-        except (ValueError, TypeError):
-            p = -1
-        sec = str(meta.get("current_section") or "")
-        content = getattr(_doc, "page_content", None) or (
-            _doc.get("page_content", "") if isinstance(_doc, dict) else ""
-        )
-        clean = html.escape(content).replace("\n", " ").strip()[:300] + "..."
-        page_to_docs.setdefault(p, []).append((sec, clean))
-
-    def replace_doc_citation(match):
-        # [doc:<stable_id>] — stable_id는 page_content 해시/위치가 아니라
-        # 문서 식별자. 페이지 정규식이 stable_id를 페이지로 오인하는 버그를
-        # 차단하기 위해 전용 패턴이 먼저 처리한다.
-        cited_id = match.group(1)
-        if cited_id not in doc_by_stable_id:
-            # 알 수 없는 id면 원본 그대로 반환 (죽은 인용 방지).
-            return match.group(0)
-
-        doc = doc_by_stable_id[cited_id]
-        content = (
-            getattr(doc, "page_content", "")
-            if hasattr(doc, "page_content")
-            else doc.get("page_content", "")
-        )
-        clean_content = html.escape(content).replace("\n", " ").strip()[:300] + "..."
-
-        return (
-            f'<span class="citation-highlight" title="{clean_content}" '
-            f'data-doc-id="{cited_id}" '
-            # ACC-6: #0056b3 (7:1 on white) + weight 700 for link contrast.
-            f'style="color: #0056b3; font-weight: 700; text-decoration: underline; text-underline-offset: 3px;">'
-            f"{match.group(0)}</span>"
-        )
-
-    def replace_citation(match):
-        full_match = match.group(0).strip()
-        inner_text = match.group(2)
-
-        # 1. 페이지 번호 추출 (p.X 또는 page X 패턴 우선 검색)
-        target_page = -1
-        p_match = re.search(r"[Pp](?:age)?\.?\s*(\d+)", inner_text)
-        if p_match:
-            target_page = int(p_match.group(1))
-        else:
-            # 키워드가 없는 경우 첫 번째 숫자 시도
-            page_matches = _RE_EXTRACT_PAGES.findall(inner_text)
-            if page_matches:
-                target_page = int(page_matches[0])
-
-        if target_page == -1:
-            return full_match
-
-        # 2. 섹션명 추출 시도 (예: "[섹션: 3 CM3, p.3]" -> "3 CM3")
-        target_section = None
-        if "섹션:" in inner_text:
-            try:
-                # '섹션:' 이후부터 ',' 또는 'p.' 이전까지 추출
-                sec_part = inner_text.split("섹션:")[1]
-                target_section = sec_part.split(",")[0].strip()
-            except Exception:
-                logger.debug(
-                    "Section extraction failed; section omitted", exc_info=True
-                )
-
-        # 3. 툴팁에 표시할 문서 내용 찾기
-        clean_content = "인용된 원문 정보를 불러올 수 없습니다."
-        candidates = page_to_docs.get(target_page)
-        if candidates:
-            # 섹션 일치 우선 탐색, 없으면 해당 페이지 첫 문서 선택 (O(1) 수준)
-            best_clean = candidates[0][1]
-            if target_section:
-                for sec, clean in candidates:
-                    if target_section in sec:
-                        best_clean = clean
-                        break
-            clean_content = best_clean
-
-        # 인용 스타일: 색/밑줄로 시각적 구분만 유지한다. 스팬은 클릭
-        # 동작이 없으므로 cursor: pointer를 사용하지 않는다 (죽은 제스처 방지).
-        # 페이지 이동은 네이티브 참조 popover 버튼(documents 기반)이 담당.
-        # data-page는 순수 메타데이터로만 남긴다 (클릭 트리거가 아님).
-        return (
-            f'<span class="citation-highlight" title="{clean_content}" '
-            f'data-page="{target_page}" '
-            # ACC-6: #0056b3 (7:1 on white) + weight 700 for link contrast.
-            f'style="color: #0056b3; font-weight: 700; text-decoration: underline; text-underline-offset: 3px;">'
-            f"{full_match}</span>"
-        )
-
-    try:
-        # 1. 문서 인용 [doc:N] 치환 (호버 시 툴팁 표시)
-        text = _RE_DOC_CITATION.sub(replace_doc_citation, text)
-        # 2. 페이지 인용 [p.3] 치환 (호버 시 툴팁 표시)
-        text = _RE_CITATION_BLOCK.sub(replace_citation, text)
-    except Exception as e:
-        logger.error(f"[Utils] 인용구 처리 오류: {e}")
-
-    # 3. 구조화 citations[]는 본문에 덧붙이지 않는다: 답변 말미 출처 표시는
-    #    chat_references.render_inline_citation_badges가 짧은 회색 [N] 배지
-    #    (발췌는 help= 호버)로 렌더한다. 클릭 불가한 파란 전문 블록 제거.
-    #    인라인 [doc:N]/[p.X] 스팬 툴팁(위 단계)은 그대로 유지된다.
-
-    return text
-
-
 __all__ = [
-    "apply_tooltips_to_response",
     "compute_file_hash",
     "count_tokens_rough",
     "doc_stable_id",

@@ -78,7 +78,6 @@ def test_citations_array_rendered_by_doc_id():
     """
     from unittest.mock import patch
 
-    from common.utils import apply_tooltips_to_response
     from ui.components.chat_references import render_inline_citation_badges
 
     known_doc_id = "doc_abc123"
@@ -95,34 +94,23 @@ def test_citations_array_rendered_by_doc_id():
         }
     ]
 
-    html_out = apply_tooltips_to_response(
-        "The model says topic X applies.",
-        documents,
-        citations=citations,
-    )
-
-    # Blue full-text block is gone from the answer body.
-    assert "citation-sources" not in html_out
-
     # Inline markers keyed by stable doc_id (doc_abc123 content).
     with patch("ui.components.chat_references.st") as mock_st:
         assert render_inline_citation_badges(citations, documents) is True
     mock_st.badge.assert_not_called()
     assert mock_st.markdown.call_count == 1
     assert "[1]" in str(mock_st.markdown.call_args.args[0])
-    # Must NOT fall back to page-1 mis-link (doc_id, not page, is the key).
-    assert 'data-doc-id="1"' not in html_out
-    # Inline [doc:N] fallback path is preserved/independent.
-    assert "citation-sources" not in html_out
 
 
 def test_citations_array_ignored_without_documents():
-    """When no documents are supplied, citations are not injected (no dead
-    anchors pointing at nothing)."""
-    from common.utils import apply_tooltips_to_response
+    """When no documents are supplied, no badges are injected."""
+    from unittest.mock import patch
 
-    out = apply_tooltips_to_response("Plain answer with no doc context.")
-    assert "citation-sources" not in out
+    from ui.components.chat_references import render_inline_citation_badges
+
+    with patch("ui.components.chat_references.st") as mock_st:
+        assert render_inline_citation_badges([], []) is False
+    mock_st.markdown.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

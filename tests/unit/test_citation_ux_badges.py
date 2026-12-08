@@ -139,23 +139,3 @@ def test_jump_behavior_intact_branch_d() -> None:
     assert buttons[0].kwargs["args"] == (3,)
 
 
-def test_no_blue_full_text_block_after_answer() -> None:
-    """apply_tooltips output has no full-sentence blue citation-sources block."""
-    from common.utils import apply_tooltips_to_response
-
-    documents: list[Any] = [_doc(7, "Deep content about topic X.", "doc_abc123")]
-    citations: list[dict[str, Any]] = [
-        {
-            "doc_id": "doc_abc123",
-            "text_span": LONG_SPAN,
-            "section": "§3",
-            "page": 7,
-            "score": 0.91,
-        }
-    ]
-    out = apply_tooltips_to_response(
-        "The model says topic X applies.", documents, citations=citations
-    )
-    assert "citation-sources" not in out
-    assert "citation-source" not in out
-    assert LONG_SPAN.strip() not in out

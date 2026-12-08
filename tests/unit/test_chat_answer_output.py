@@ -4,7 +4,7 @@
 대상 경로:
 - ui.components.streaming._extract_final_answer_delta / bg_task finally
 - ui.components.chat.render_message (processed_content / escape / thought)
-- common.utils.apply_tooltips_to_response / friendly_error_message
+- common.utils.friendly_error_message
 """
 
 import uuid
