@@ -293,18 +293,26 @@ def note_stream_references(
             return None
 
         # 빠른 검사: 이미 플랜이 등록되어 있고 인용과 문서 수가 동일한 경우 재계산 바이패스
+        peek_file_hash = SessionManager.get("file_hash", None, sid)
         with _registry_lock:
             existing_plan = _ACTIVE_PLANS.get((sid, msg_id))
+            existing_registry_hash = (
+                _PREWARM_FILE_HASH.get(existing_plan.docs_signature)
+                if existing_plan is not None
+                else None
+            )
 
         # 인용구 변경이 없는 동일 호출이면 기존 플랜 즉시 반환. 단, 문서가
         # 교체됐거나 인용이 비워진 최종 확정에서는 낡은 플랜을 재사용하면
-        # 안 되므로 플랜 해시(문서+인용 서명)가 일치할 때만 바이패스한다.
+        # 안 되므로 플랜 해시(문서+인용 서명)와 레지스트리 해시가 모두
+        # 일치할 때만 바이패스한다 (해시가 바뀌면 아래 재제출 경로로 간다).
         if (
             existing_plan is not None
             and not citations
             and len(existing_plan.pages) > 0
             and existing_plan.plan_hash
             == _expected_plan_hash(_docs_signature(documents), citations)
+            and existing_registry_hash == peek_file_hash
         ):
             return existing_plan
 
@@ -518,6 +526,18 @@ def _make_prewarm_done_callback(
             if resolved_hash is None and SessionManager.get("file_hash", None, sid):
                 logger.debug("[PREFETCH] 제출 해시 없음으로 prewarm 하이드레이션 생략")
                 return
+            if msg_id is not None and resolved_hash is not None:
+                current_hash = SessionManager.get("file_hash", None, sid)
+                if current_hash is not None and current_hash != resolved_hash:
+                    # Turn-scoped submissions must not hydrate coordinates
+                    # captured for a document the session has since
+                    # replaced. (Direct legacy callbacks without a turn
+                    # keep the stamp-old-hash contract.)
+                    logger.debug(
+                        "[PREFETCH] 제출 후 해시가 바뀐 prewarm 하이드레이션 생략: %s",
+                        msg_id,
+                    )
+                    return
             # Revalidate under the session lock at write time: the attach
             # wrapper checked earlier, but the turn may since have been
             # persisted as an error or the conversation reset. Holding the
@@ -561,6 +581,16 @@ def _make_prewarm_done_callback(
                     # turn None + empty timeline + same generation:
                     # pre-persistence streaming, allowed (attach wrapper
                     # already validated this shape).
+                    # Recheck supersession at write time: a resubmission
+                    # may have landed between the outer check and now.
+                    with _registry_lock:
+                        latest_future_id = _PREWARM_TURN_FUTURE.get((sid, msg_id))
+                    if latest_future_id is not None and latest_future_id != id(fut):
+                        logger.debug(
+                            "[PREFETCH] 같은 턴의 새 future로 대체된 prewarm 생략: %s",
+                            msg_id,
+                        )
+                        return
                 existing = state.get("pdf_annotations")
                 if isinstance(existing, dict):
                     had_annotations = bool(existing.get("annotations"))
@@ -662,6 +692,18 @@ def adopt_prewarmed_annotations(
     if turn_hash_present and registry_hash != turn_hash:
         logger.info("[PREFETCH] prewarm 해시 불일치로 채택 생략 msg_id=%s", msg_id)
         return None
+    from core.session import SessionManager
+
+    current_hash = SessionManager.get("file_hash", None, sid)
+    if (
+        registry_hash is not None
+        and current_hash is not None
+        and registry_hash != current_hash
+    ):
+        # The session document was replaced after submission; adopting the
+        # old future would hand stale coordinates to the new document.
+        logger.info("[PREFETCH] 세션 해시 변경으로 prewarm 채택 생략 msg_id=%s", msg_id)
+        return None
     try:
         annotations = future.result(timeout=0)
     except (FutureTimeoutError, TimeoutError):
@@ -706,4 +748,7 @@ def discard_reference_plan(sid: str, msg_id: str) -> None:
     with _registry_lock:
         _ACTIVE_PLANS.pop((sid, msg_id), None)
         _PREWARM_TURN_HASH.pop((sid, msg_id), None)
-        _PREWARM_TURN_FUTURE.pop((sid, msg_id), None)
+        # Tombstone instead of pop: a pending future for this turn must
+        # recognize itself as superseded when it completes late. A later
+        # note for the same turn overwrites the tombstone with its id.
+        _PREWARM_TURN_FUTURE[(sid, msg_id)] = -1

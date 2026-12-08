@@ -309,6 +309,8 @@ def test_adopt_rejects_future_when_session_hash_changed(pdf_sid: str):
 
     adopted = adopt_prewarmed_annotations(sid, "m1", docs, cits)
     assert adopted is None
+    time.sleep(0.3)
+    assert SessionManager.get("pdf_annotations", None, sid) is None
     discard_reference_plan(sid, "m1")
 
 
