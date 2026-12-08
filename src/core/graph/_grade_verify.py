@@ -592,7 +592,7 @@ async def rewrite_query(
 
 # verify 노드와 테스트에서 공유하는 안정-id 인용 검증 정규식.
 # 형식은 format_context가 내보내는 토큰과 동일해야 한다 ([doc:<stable_id>]).
-_RE_VERIFY_DOC_CITATION = re.compile(r"\[doc:([\w-]+)\]")
+_RE_VERIFY_DOC_CITATION = re.compile(r"\[doc:([^\]\s]+)\]", re.IGNORECASE)
 
 
 def _validate_cited_doc_ids(answer: str, docs: list[Document]) -> list[str]:
