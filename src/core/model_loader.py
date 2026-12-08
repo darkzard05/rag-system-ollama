@@ -368,11 +368,6 @@ def load_embedding_model(
             if backend == "onnx":
                 model_kwargs["backend"] = "onnx"
 
-            if target_device == "cuda":
-                # [수정] SentenceTransformer 직접 생성 시 torch_dtype 관련 오류 방지를 위해 일단 제외
-                # 필요한 경우 model_kwargs 대신 별도 최적화 경로 사용
-                pass
-
             def _build_hf() -> Embeddings:
                 # [B11] 페이로드 크기 선분할+비동기 타임아웃 래퍼로 감싼다.
                 return _PayloadCappedEmbeddings(
