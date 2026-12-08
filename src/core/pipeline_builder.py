@@ -365,12 +365,23 @@ class PipelineBuilder:
         except BaseException:
             # A newer upload can replace the session state while this worker is
             # still building. Roll back only while this build still owns the
-            # state it committed at entry.
+            # state it committed at entry. The hash/path check alone cannot
+            # distinguish a same-file replacement: after a newer build commits
+            # the same file, this worker's pointers still look current, so also
+            # require the committed identity to still be the baseline captured
+            # at entry (nobody committed since this build started).
             current_hash = SessionManager.get("file_hash", session_id=self.session_id)
             current_path = SessionManager.get(
                 "pdf_file_path", session_id=self.session_id
             )
-            if current_hash == resolved_hash and current_path == file_path:
+            committed_now = SessionManager.get(
+                _COMMITTED_FILE_KEY, session_id=self.session_id
+            )
+            if (
+                current_hash == resolved_hash
+                and current_path == file_path
+                and committed_now == baseline
+            ):
                 SessionManager.set(
                     file_hash=baseline.file_hash,
                     pdf_file_path=baseline.pdf_file_path,
@@ -866,13 +877,31 @@ async def prepare_query_config_or_build(
         # [A1-self-heal] 세션 캐시 리트리버가 현재 file_hash와 다르면 폐기 후 재생성.
         # reset_for_new_file 누락·임베딩 변경 등 어떤 경로로 오염돼도 쿼리 설정 단계에서
         # 자기 치유된다. 해시 키는 파일 해시에서 파생된 별도 키로 약한 키와 충돌 방지.
+        # 임베더 신원도 함께 본다: 같은 파일이라도 임베더가 바뀌면(핀된 풀 키는
+        # hash::model-b) 옛 임베더 리트리버를 계속 서빙하면 안 된다. 기록된
+        # 임베더 키가 없는 캐시(레거시/수동 주입)는 출처 불명으로 보고 폐기한다.
         stored_retriever_hash = SessionManager.get(
             "active_retriever_hash", session_id=session_id
         )
-        if stored_retriever_hash is not None and stored_retriever_hash != file_hash:
+        stored_embedder_key = SessionManager.get(
+            "active_retriever_embedder_key", session_id=session_id
+        )
+        cached_retrievers = faiss_ret or bm25_ret
+        if (
+            stored_retriever_hash is not None and stored_retriever_hash != file_hash
+        ) or (
+            cached_retrievers
+            and (
+                stored_retriever_hash != file_hash
+                or stored_embedder_key != embedder_key
+            )
+        ):
             SessionManager.set("active_faiss_retriever", None, session_id=session_id)
             SessionManager.set("active_bm25_retriever", None, session_id=session_id)
             SessionManager.delete("active_retriever_hash", session_id=session_id)
+            SessionManager.delete(
+                "active_retriever_embedder_key", session_id=session_id
+            )
             faiss_ret = None
             bm25_ret = None
         if not faiss_ret and vector_store:
@@ -891,6 +920,11 @@ async def prepare_query_config_or_build(
         if (faiss_ret or bm25_ret) and file_hash:
             SessionManager.set(
                 "active_retriever_hash", file_hash, session_id=session_id
+            )
+            SessionManager.set(
+                "active_retriever_embedder_key",
+                embedder_key,
+                session_id=session_id,
             )
 
         if bm25_ret:

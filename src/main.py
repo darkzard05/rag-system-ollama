@@ -1071,13 +1071,17 @@ def _handle_pending_tasks() -> None:
         if not has_pending:
             return
 
-    def _safe_dispatch(kind: str, coro: Any) -> None:
+    def _safe_dispatch(kind: str, coro: Any, build_token: str | None = None) -> None:
         """백그라운드 디스패치를 감싸 실패 시 플래그가 영구 잔류되지 않게 한다.
 
         ``run_in_background_worker`` 가 submit 에서 실패하면 ``_on_complete``
         가 영원히 호출되지 않아 ``is_building_rag``/``needs_*`` 플래그가
         굳어 입력창이 비활성화된다(INT-입력동결). 디스패치 직후 죽으면
         여기서 플래그를 롤백한다.
+
+        rebuild 실패 처리는 디스패치 시점에 캡처한 빌드 토큰을 소유한 경우에만
+        수행한다. 그 사이 새 빌드가 세션을 소유하게 됐으면(토큰 불일치) 실패는
+        이 워커의 것이므로 새 빌드의 BuildState·세션 스칼라를 건드리지 않는다.
         """
         from common.utils import run_in_background_worker
 
@@ -1086,14 +1090,34 @@ def _handle_pending_tasks() -> None:
         except Exception as exc:
             logger.error("[MAIN] 백그라운드 디스패치 실패 (%s): %s", kind, exc)
             if kind == "rebuild":
-                SessionManager.set("needs_rag_rebuild", True, current_sid)
                 from core.build_state import fail_build, is_terminal
 
-                failed = SessionManager.get_build_state(session_id=current_sid)
-                if failed is not None and not is_terminal(failed.phase):
+                current_build = SessionManager.get_build_state(session_id=current_sid)
+                if build_token is not None:
+                    if (
+                        current_build is None
+                        or current_build.build_token != build_token
+                    ):
+                        logger.warning(
+                            "[MAIN] stale rebuild dispatch failure ignored "
+                            "(session=%s)",
+                            current_sid,
+                        )
+                        return
+                elif current_build is not None and not is_terminal(current_build.phase):
+                    # 토큰 미캡처 경로: 살아 있는 빌드는 소유가 증명되지 않으므로
+                    # 빌드 상태도 스칼라도 건드리지 않는다.
+                    logger.warning(
+                        "[MAIN] unowned rebuild dispatch failure ignored (session=%s)",
+                        current_sid,
+                    )
+                    return
+                SessionManager.set("needs_rag_rebuild", True, current_sid)
+                if current_build is not None and not is_terminal(current_build.phase):
                     message = t("build_error_dispatch")
                     SessionManager.finalize_build_state(
-                        fail_build(failed, message), session_id=current_sid
+                        fail_build(current_build, message),
+                        session_id=current_sid,
                     )
             elif kind == "qa_update":
                 SessionManager.set("needs_qa_chain_update", True, current_sid)
@@ -1157,6 +1181,10 @@ def _handle_pending_tasks() -> None:
         # 첫 페이지 페인트 보호 윈도우(0.8s) 동안 즉각 리런을 유발하지 않도록 기준 시각을 등록한다.
         _BUILD_RERUN_LAST[current_sid] = (time.monotonic(), "preparing")
 
+        _dispatch_build = SessionManager.get_build_state(session_id=current_sid)
+        _owned_build_token = (
+            _dispatch_build.build_token if _dispatch_build is not None else None
+        )
         _safe_dispatch(
             "rebuild",
             _bg_rebuild_task(
@@ -1165,8 +1193,10 @@ def _handle_pending_tasks() -> None:
                 current_file_name,
                 current_embedding_model,
                 expected_file_hash=current_file_hash,
+                expected_build_token=_owned_build_token,
                 defer_seconds=_BUILD_START_DELAY_S,
             ),
+            build_token=_owned_build_token,
         )
         # [UX-FIRST-PAGE] 신규 파일 업로드 직후 st.rerun()을 호출하지 않는다.
         # 첫 렌더링 프레임에서 브라우저가 좌측 PDF 1페이지 뷰어를 즉시 화면에
@@ -1215,6 +1245,7 @@ def _handle_pending_tasks() -> None:
         SessionManager.set("active_faiss_retriever", None, current_sid)
         SessionManager.set("active_bm25_retriever", None, current_sid)
         SessionManager.delete("active_retriever_hash", current_sid)
+        SessionManager.delete("active_retriever_embedder_key", current_sid)
 
         # [FIX] 임베딩 변경 재빌드도 동기 init으로 즉시 running 카드를 노출한다.
         if current_file_name:
@@ -1224,6 +1255,10 @@ def _handle_pending_tasks() -> None:
                 session_id=current_sid,
             )
 
+        _dispatch_build = SessionManager.get_build_state(session_id=current_sid)
+        _owned_build_token = (
+            _dispatch_build.build_token if _dispatch_build is not None else None
+        )
         _safe_dispatch(
             "rebuild",
             _bg_rebuild_task(
@@ -1232,7 +1267,9 @@ def _handle_pending_tasks() -> None:
                 current_file_name,
                 current_embedding_model,
                 expected_file_hash=current_file_hash,
+                expected_build_token=_owned_build_token,
             ),
+            build_token=_owned_build_token,
         )
         needs_rerun = True
 
@@ -1429,6 +1466,7 @@ async def _bg_rebuild_task(
     embedder_name: str,
     *,
     expected_file_hash: str | None = None,
+    expected_build_token: str | None = None,
     defer_seconds: float = 0.0,
 ):
     """
@@ -1475,6 +1513,18 @@ async def _bg_rebuild_task(
             None if _initial_state is None else _initial_state.file_hash,
         )
         return
+    if expected_build_token is not None and (
+        _initial_state is None or _initial_state.build_token != expected_build_token
+    ):
+        # Same-file replacement has a different per-build token: this worker's
+        # build is gone even though the file hash still matches.
+        logger.info(
+            "[MAIN] stale build worker ignored by token (session=%s)", session_id
+        )
+        return
+    _entry_build_token = (
+        _initial_state.build_token if _initial_state is not None else None
+    )
 
     def _fail_setup_before_main_try(exc: Exception) -> None:
         """Terminalize a failure in the setup segment before the main try.
@@ -1488,7 +1538,21 @@ async def _bg_rebuild_task(
         logger.error(f"Background RAG rebuild setup error: {exc}", exc_info=True)
         error_msg = _build_failure_message(exc)
         current = SessionManager.get_build_state(session_id=session_id)
-        if current is not None and current.file_hash == worker_file_hash:
+        # Scope the terminalization to this worker's own build identity: the
+        # dispatch token when threaded, otherwise the token adopted at entry.
+        # A same-file replacement (different token) must survive this failure.
+        _owned_setup_token = (
+            expected_build_token
+            if expected_build_token is not None
+            else _entry_build_token
+        )
+        if (
+            current is not None
+            and current.file_hash == worker_file_hash
+            and (
+                _owned_setup_token is None or current.build_token == _owned_setup_token
+            )
+        ):
             if not is_terminal(current.phase):
                 SessionManager.finalize_build_state(
                     fail_build(current, error_msg), session_id=session_id
@@ -1546,6 +1610,15 @@ async def _bg_rebuild_task(
                 None if _after_flush_state is None else _after_flush_state.file_hash,
             )
             return
+        if expected_build_token is not None and (
+            _after_flush_state is None
+            or _after_flush_state.build_token != expected_build_token
+        ):
+            logger.info(
+                "[MAIN] stale build worker ignored after flush by token (session=%s)",
+                session_id,
+            )
+            return
 
         SessionManager.set("rebuild_error", None, session_id=session_id)
         SessionManager.set("rebuild_start_time", time.time(), session_id=session_id)
@@ -1553,6 +1626,16 @@ async def _bg_rebuild_task(
         # 업로드 콜백에서 이미 동기 init한 동일 파일의 비터미널 상태가 있으면
         # 재사용한다 (started_at 보존, 첫 페인트의 running 카드와 연속성 유지).
         _existing = SessionManager.get_build_state(session_id=session_id)
+        if expected_build_token is not None and (
+            _existing is None or _existing.build_token != expected_build_token
+        ):
+            # Replaced (or cleared) during setup: never adopt or overwrite the
+            # replacement build from a stale worker.
+            logger.info(
+                "[MAIN] stale build worker ignored at init by token (session=%s)",
+                session_id,
+            )
+            return
         if (
             _existing is None
             or _existing.file_name != file_name
@@ -1569,7 +1652,8 @@ async def _bg_rebuild_task(
             SessionManager.set("rebuild_cancelled", False, session_id=session_id)
 
         _started_state = SessionManager.get_build_state(session_id=session_id)
-        build_token = _started_state.started_at if _started_state is not None else None
+        # Per-build identity is the uuid build_token, never started_at: rapid
+        # same-file re-inits collide on the same clock tick while tokens differ.
         # Core identity guard for progress events: only this worker's build
         # token may advance the stored state (see update_build_state).
         worker_build_token = (
@@ -1579,10 +1663,10 @@ async def _bg_rebuild_task(
         def _is_current_build() -> bool:
             """True only while this worker's BuildState is still the session's own."""
             current = SessionManager.get_build_state(session_id=session_id)
-            if current is None or build_token is None:
+            if current is None or not worker_build_token:
                 return False
             return (
-                current.started_at == build_token
+                current.build_token == worker_build_token
                 and current.file_hash == worker_file_hash
             )
 
@@ -1638,10 +1722,15 @@ async def _bg_rebuild_task(
         if not _is_current_build():
             return
         build = SessionManager.get_build_state(session_id=session_id)
-        if build is not None:
-            SessionManager.finalize_build_state(
-                cancel_build(build), session_id=session_id
-            )
+        if build is None or build.build_token != worker_build_token:
+            return
+        result = SessionManager.finalize_build_state(
+            cancel_build(build), session_id=session_id
+        )
+        if result.build_token != worker_build_token:
+            # Replaced between the identity check and the finalize commit:
+            # the replacement's scalars/messages are not this worker's to write.
+            return
         _BUILD_RERUN_LAST.pop(session_id, None)
         SessionManager.set("rebuild_cancelled", False, session_id=session_id)
         SessionManager.add_status_log(
@@ -1705,11 +1794,20 @@ async def _bg_rebuild_task(
             return
 
         done_build = SessionManager.get_build_state(session_id=session_id)
-        if done_build is not None:
-            SessionManager.finalize_build_state(
-                complete_build(done_build, cache_used=bool(cache_used)),
-                session_id=session_id,
+        if done_build is None or done_build.build_token != worker_build_token:
+            logger.info(
+                "[MAIN] stale build completion ignored (session=%s)", session_id
             )
+            return
+        result = SessionManager.finalize_build_state(
+            complete_build(done_build, cache_used=bool(cache_used)),
+            session_id=session_id,
+        )
+        if result.build_token != worker_build_token:
+            logger.info(
+                "[MAIN] stale build completion ignored (session=%s)", session_id
+            )
+            return
         _BUILD_RERUN_LAST.pop(session_id, None)
         SessionManager.set("pdf_processed", True, session_id=session_id)
         SessionManager.set("pdf_processing_error", None, session_id=session_id)
@@ -1747,10 +1845,15 @@ async def _bg_rebuild_task(
             return
         error_msg = _build_failure_message(e)
         failed = SessionManager.get_build_state(session_id=session_id)
-        if failed is not None:
-            SessionManager.finalize_build_state(
-                fail_build(failed, error_msg), session_id=session_id
-            )
+        if failed is None or failed.build_token != worker_build_token:
+            logger.info("[MAIN] stale build error ignored (session=%s)", session_id)
+            return
+        result = SessionManager.finalize_build_state(
+            fail_build(failed, error_msg), session_id=session_id
+        )
+        if result.build_token != worker_build_token:
+            logger.info("[MAIN] stale build error ignored (session=%s)", session_id)
+            return
         _BUILD_RERUN_LAST.pop(session_id, None)
         SessionManager.set("rebuild_error", error_msg, session_id=session_id)
         SessionManager.set("pdf_processing_error", error_msg, session_id=session_id)

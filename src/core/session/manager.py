@@ -194,16 +194,21 @@ class SessionManager:
             return cls._session_generations.get(sid, 0)
 
     @classmethod
+    def _bump_session_generation_locked(cls, sid: str) -> int:
+        """Advance the generation (caller must hold ``_map_lock``)."""
+        generation = cls._session_generations.get(sid, 0) + 1
+        cls._session_generations[sid] = generation
+        if len(cls._session_generations) > MAX_ACTIVE_SESSIONS * 4:
+            for stale_sid in list(cls._session_generations):
+                if stale_sid != sid and stale_sid not in cls._fallback_sessions:
+                    del cls._session_generations[stale_sid]
+        return generation
+
+    @classmethod
     def _bump_session_generation(cls, sid: str) -> int:
         """Advance the session generation, invalidating in-flight workers."""
         with cls._map_lock:
-            generation = cls._session_generations.get(sid, 0) + 1
-            cls._session_generations[sid] = generation
-            if len(cls._session_generations) > MAX_ACTIVE_SESSIONS * 4:
-                for stale_sid in list(cls._session_generations):
-                    if stale_sid != sid and stale_sid not in cls._fallback_sessions:
-                        del cls._session_generations[stale_sid]
-            return generation
+            return cls._bump_session_generation_locked(sid)
 
     @classmethod
     def _is_streamlit_running(cls) -> bool:
@@ -680,8 +685,31 @@ class SessionManager:
         # to prevent TOCTOU races with concurrent delete_session/reset_all_state.
         with cls._session_lock_ctx(sid):
             state = cls._get_state(sid)
+            written: set[str] = set()
             for k, v in updates.items():
+                if k == "build_state" and isinstance(v, BuildState):
+                    # The generic write path must not resurrect or overwrite a
+                    # terminal build, nor terminalize a live build with a
+                    # foreign-token snapshot. Legitimate creation/clearing goes
+                    # through init_build_state/reset paths (direct dict writes
+                    # under the same lock) or a None clear here.
+                    current = state.get("build_state")
+                    if isinstance(current, BuildState) and (
+                        is_terminal(current.phase)
+                        or (
+                            is_terminal(v.phase)
+                            and v.build_token != current.build_token
+                        )
+                    ):
+                        logger.debug(
+                            "[SESSION] stale build_state write ignored: %s", sid
+                        )
+                        continue
+                    # Copy on write: later caller-side mutation of the handed
+                    # object must not rewrite stored state outside the lock.
+                    v = copy.copy(v)
                 state[k] = v
+                written.add(k)
                 # 부활한 키의 tombstone 제거 (삭제-후-재생성 경합 해소)
                 state.setdefault("_deleted_keys", set()).discard(k)
                 if logger.isEnabledFor(
@@ -693,7 +721,8 @@ class SessionManager:
                         )
                     else:
                         logger.debug(f"[DEBUG] SessionManager.set: {sid} {k}={v}")
-            cls._mark_dirty_locked(state, set(updates.keys()))
+            if written:
+                cls._mark_dirty_locked(state, written)
 
     @classmethod
     def delete(cls, key: str, session_id: str | None = None):
@@ -733,7 +762,13 @@ class SessionManager:
         dict/list 서브클래스(``FriendlyError`` 등)는 ``type is`` 가드로
         참조를 유지한다 — 재구성 시 ``__eq__``/``.message`` 등 동작이
         깨지기 때문이다.
+
+        ``BuildState``는 예외다: 필드가 전부 불변 스칼라라 얕은 복사로 완전
+        격리되며(get_build_state와 동일), live 객체를 돌려주면 락 밖 변이가
+        SSoT를 찢고 finalize의 터미널/토큰 가드까지 무력화한다.
         """
+        if isinstance(value, BuildState):
+            return copy.copy(value)
         if value is None or isinstance(value, (str, int, float, bool)):
             return value
         if type(value) is list:
@@ -840,8 +875,11 @@ class SessionManager:
     @classmethod
     def reset_all_state(cls, session_id: str | None = None):
         sid = session_id or cls.get_session_id()
-        cls._bump_session_generation(sid)
-        cls.delete_session(sid)
+        # delete_session bumps the generation when it removes a live session;
+        # bump explicitly only when there was nothing to delete so a reset
+        # always advances the generation exactly once.
+        if not cls.delete_session(sid):
+            cls._bump_session_generation(sid)
         cls.init_session(sid)
 
     @classmethod
@@ -898,6 +936,7 @@ class SessionManager:
             rag_engine=None,
             active_faiss_retriever=None,
             active_bm25_retriever=None,
+            active_retriever_embedder_key=None,
             file_hash=None,
             last_uploaded_file_name=None,
             pdf_file_path=None,
@@ -1064,7 +1103,10 @@ class SessionManager:
                 # resurrect it — same contract as the stale guards below,
                 # applied to the empty slot instead of a replaced build.
                 return copy.copy(build)
-            if isinstance(current, BuildState) and current is not build:
+            # No identity exemption: a caller holding the live stored object
+            # (planted directly, or leaked by an older get path) must not skip
+            # the sticky-terminal/token guards by passing that same object.
+            if isinstance(current, BuildState):
                 if is_terminal(current.phase):
                     return copy.copy(current)
                 if (
@@ -1176,6 +1218,9 @@ class SessionManager:
                     mirror_keys_out.add(k)
 
         del cls._fallback_sessions[session_id]
+        # 삭제는 수명주기 종료다: 세션 id가 재생성돼도 이전 세대 워커가
+        # 통과하지 못하도록 세대를 전진시킨다 (_map_lock 보유 중).
+        cls._bump_session_generation_locked(session_id)
 
         # 호출자는 세션 락과 _map_lock을 함께 보유한다 (delete_session/퇴출
         # 경로 모두). 락 보유 중 항목을 제거해도 _session_lock_ctx의 검증
