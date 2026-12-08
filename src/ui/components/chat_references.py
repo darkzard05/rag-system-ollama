@@ -13,7 +13,6 @@
 import contextlib
 import html
 import logging
-import math
 import re
 import time
 from collections import OrderedDict
@@ -23,7 +22,7 @@ import streamlit as st
 
 from common.utils import doc_stable_id, fast_hash
 from core.session import SessionManager
-from ui.components.common import get_doc_metadata, navigate_to_page
+from ui.components.common import coerce_page, get_doc_metadata, navigate_to_page
 from ui.strings import t
 
 logger = logging.getLogger(__name__)
@@ -137,20 +136,8 @@ def _handle_page_jump(page: int | str) -> None:
         # 좌측 PDF 뷰어와 페이지 컨트롤이 즉시 갱신되므로 4초간 화면을 가리는 불필요한 토스트 제거
 
 
-def _coerce_page(value: object) -> int | None:
-    """메타데이터/인용의 페이지 값을 1 이상 정수로 정규화한다."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value if value >= 1 else None
-    if isinstance(value, (float, str)):
-        try:
-            number = float(value.strip()) if isinstance(value, str) else value
-        except ValueError:
-            return None
-        if math.isfinite(number) and number.is_integer() and number >= 1:
-            return int(number)
-    return None
+# Shared single source (ui.components.common); alias keeps call sites local.
+_coerce_page = coerce_page
 
 
 def render_reference_list(

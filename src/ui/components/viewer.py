@@ -16,6 +16,7 @@ from common.pdf_utils import get_pdf_page_count, open_pdf_document
 from common.utils import fast_hash, safe_cache_data
 from core.session import SessionManager
 from ui.components.common import (
+    coerce_page,
     get_doc_metadata,
     navigate_to_page,
     resolve_pdf_annotations,
@@ -408,16 +409,25 @@ def _resolve_pdf_state() -> dict | None:
     # Handle external page navigation (e.g., from chat references)
     target = SessionManager.get(PDF_TARGET_PAGE_KEY, session_id=sid)
     if target is not None:
+        page: int | None = None
+        source = "manual"
+        ts = 0.0
+        malformed = False
+        raw_page: object = target.get("page") if isinstance(target, dict) else target
         if isinstance(target, dict):
-            page = target.get("page")
             source = target.get("source", "manual")
-            ts = float(target.get("ts", 0) or 0)
-        else:  # 레거시 int 형식 호환
-            page = int(target)
-            source = "manual"
-            ts = 0.0
-        if page is None:
-            # 형식 오류 토큰(page 누락): 폴링마다 재평가되지 않도록 폐기한다.
+            try:
+                ts = float(target.get("ts", 0) or 0)
+            except (TypeError, ValueError):
+                malformed = True
+        # Plain ints keep the legacy clamp-to-range meaning (0 -> page 1);
+        # every other shape goes through the shared coercion.
+        if isinstance(raw_page, int) and not isinstance(raw_page, bool):
+            page = max(1, raw_page)
+        else:
+            page = coerce_page(raw_page)
+        if malformed or page is None:
+            # 형식 오류 토큰: 폴링마다 재평가되지 않도록 폐기하고 폴스루한다.
             SessionManager.delete(PDF_TARGET_PAGE_KEY, session_id=sid)
             st.session_state.pop(PDF_TARGET_PAGE_KEY, None)
         elif (
@@ -430,7 +440,7 @@ def _resolve_pdf_state() -> dict | None:
             SessionManager.delete(PDF_TARGET_PAGE_KEY, session_id=sid)
             st.session_state.pop(PDF_TARGET_PAGE_KEY, None)
         else:
-            current_page = min(max(1, int(page)), total_pages)
+            current_page = min(page, total_pages)
             SessionManager.set("current_page", current_page, session_id=sid)
             # pdf_target_page는 일회성 소비: 점프 적용 후 키를 삭제하여
             # 사용자가 수동 네비게이션으로 벗어나도 매 rerun마다 참조 페이지로

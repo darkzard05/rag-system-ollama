@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import html
+import math
 import time
 from typing import Any
 
@@ -129,6 +130,28 @@ def show_pdf_error(kind: str = "open") -> None:
 # ---------------------------------------------------------------------------
 # Navigation (D4): single page-jump helper shared by viewer callbacks
 # ---------------------------------------------------------------------------
+
+
+def coerce_page(value: object) -> int | None:
+    """메타데이터/인용/점프 토큰의 페이지 값을 1 이상 정수로 정규화한다.
+
+    Single source for page coercion across reference rendering and viewer
+    token consumption: bools, non-integers, and unparseable strings are
+    ``None`` so callers fall back explicitly instead of truncating or
+    crashing on ``int()``.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value >= 1 else None
+    if isinstance(value, (float, str)):
+        try:
+            number = float(value.strip()) if isinstance(value, str) else value
+        except ValueError:
+            return None
+        if math.isfinite(number) and number.is_integer() and number >= 1:
+            return int(number)
+    return None
 
 
 def navigate_to_page(page: int) -> None:
