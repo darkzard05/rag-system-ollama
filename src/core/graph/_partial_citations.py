@@ -78,6 +78,13 @@ class PartialCitationScanner:
             if key_at is not None:
                 self._cursor = citations_key_token_end(accumulated, key_at)
                 self._state = _SEEK_COLON
+                # Whole-buffer parsing chooses the last duplicate key, so a
+                # new lock restarts harvest indices at zero; consumers
+                # upsert by index and truncate to arr_len, which replaces
+                # the earlier array's items instead of appending after them.
+                self._emitted = 0
+                self._array_start = None
+                self._array_element_count = 0
         while self._cursor < n:
             ch = accumulated[self._cursor]
             if self._state == _SEEK_KEY:
@@ -127,13 +134,13 @@ class PartialCitationScanner:
                 elif ch == "]":
                     self._cursor += 1
                     if self._array_depth <= 1:
-                        # An empty array may be a duplicate-key placeholder
-                        # ("citations": [], "citations": [{...}]); whole-buffer
-                        # parsing chooses the last key, so keep seeking
-                        # instead of finishing with nothing harvested.
-                        self._state = (
-                            _SEEK_KEY if self._array_element_count == 0 else _DONE
-                        )
+                        # Whole-buffer parsing chooses the last duplicate
+                        # key, so a closed array never finishes the scan:
+                        # keep seeking so a later duplicate key re-locks and
+                        # restarts harvest indices (feed entry resets them).
+                        # With no duplicate, the locator simply never fires
+                        # again and the scanner idles in SEEK_KEY.
+                        self._state = _SEEK_KEY
                     else:
                         self._array_depth -= 1
                 elif ch == "{":

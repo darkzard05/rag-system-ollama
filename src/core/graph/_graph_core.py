@@ -37,7 +37,12 @@ from common.config import (
     QUERY_CACHE_SIMILARITY,
     QUERY_CACHE_TTL,
 )
-from common.utils import doc_stable_id
+from common.utils import (
+    _CITATION_ANCHOR_ALIASES,
+    _CITATION_ID_ALIASES,
+    doc_stable_id,
+    normalize_doc_id_token,
+)
 from core.graph._citation_keys import (
     _is_object_key as _is_root_object_key,
 )
@@ -719,12 +724,14 @@ def _find_element_key(obj: str, key: str) -> int:
 
     Keys of nested objects (depth > 1) and text inside strings are skipped,
     so a nested ``meta: {"doc_id": ...}`` never supplies the element's id or
-    anchor. Returns ``-1`` when the key is absent at the top level.
+    anchor. Duplicate keys take the last value, matching ``json.loads`` and
+    the streaming scanner. Returns ``-1`` when the key is absent at top level.
     """
     token = f'"{key}"'
     depth = 0
     in_string = False
     escaped = False
+    found = -1
     i = 0
     while i < len(obj):
         ch = obj[i]
@@ -746,14 +753,83 @@ def _find_element_key(obj: str, key: str) -> int:
             while j < len(obj) and obj[j] in " \t\r\n":
                 j += 1
             if j < len(obj) and obj[j] == ":":
-                return j + 1
-            # Not a key: a string value that happens to equal the key name.
-            # Enter the string and keep scanning for the real key.
-            in_string = True
+                # Record and keep scanning: a later duplicate key wins.
+                found = j + 1
+                i = j
+            else:
+                # Not a key: a string value that happens to equal the key
+                # name. Enter the string and keep scanning for the real key.
+                in_string = True
         elif ch == '"':
             in_string = True
         i += 1
-    return -1
+    return found
+
+
+def _find_element_mapping_key(obj: str) -> tuple[str, int] | None:
+    """Top-level ``{"doc:<id>": ...}`` mapping key of one element, if any.
+
+    Mirrors the mapping-form branch of ``coerce_citation_mapping`` on raw
+    text: a string key at the object's own level whose decoded form carries
+    a ``doc:`` token. Returns ``(token, index just after ``:``)``.
+    """
+    depth = 0
+    in_string = False
+    escaped = False
+    i = 0
+    while i < len(obj):
+        ch = obj[i]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            i += 1
+            continue
+        if ch == "{":
+            depth += 1
+            i += 1
+            continue
+        if ch == "}":
+            depth -= 1
+            i += 1
+            continue
+        if ch == '"':
+            if depth == 1:
+                # A key token ends at its unescaped closing quote (which the
+                # value reader _extract_json_string intentionally does not
+                # treat as a terminator when ':' follows).
+                end = i + 1
+                escaped_key = False
+                while end < len(obj):
+                    kc = obj[end]
+                    if escaped_key:
+                        escaped_key = False
+                    elif kc == "\\":
+                        escaped_key = True
+                    elif kc == '"':
+                        break
+                    end += 1
+                if end < len(obj):
+                    try:
+                        decoded = json.loads(obj[i : end + 1])
+                    except (json.JSONDecodeError, ValueError):
+                        decoded = None
+                    if isinstance(decoded, str):
+                        token = normalize_doc_id_token(decoded)
+                        if isinstance(token, str) and token != decoded.strip():
+                            j = end + 1
+                            while j < len(obj) and obj[j] in " \t\r\n":
+                                j += 1
+                            if j < len(obj) and obj[j] == ":":
+                                return token, j + 1
+                    i = end + 1
+                    continue
+            in_string = True
+        i += 1
+    return None
 
 
 def _recover_citations(blob: str) -> list[dict[str, Any]]:
@@ -817,22 +893,47 @@ def _recover_citations(blob: str) -> list[dict[str, Any]]:
                 break
             obj = blob[cursor : obj_end + 1]
             cursor = obj_end + 1
-            key_end = _find_element_key(obj, "doc_id")
-            if key_end < 0:
+            # Resolve the element id through the same shapes the valid path
+            # coerces (doc_id, its aliases, then the {"doc:<id>": ...}
+            # mapping form) per element — a doc_id element elsewhere in the
+            # array must not suppress a mapping/alias sibling.
+            key_end = -1
+            for id_key in _CITATION_ID_ALIASES:
+                key_end = _find_element_key(obj, id_key)
+                if key_end >= 0:
+                    break
+            mapping = None if key_end >= 0 else _find_element_mapping_key(obj)
+            if key_end < 0 and mapping is None:
                 continue
             # stable_id 는 fast_hash 결과뿐 아니라 메타데이터의 임의 문자열
             # (UUID의 하이픈, "chunk_12" 등)일 수 있다. 16진수/숫자만 허용하면
             # 절단된 JSON 에서 인용 id가 잘려 멤버십 검증에서 드롭된다.
             # _extract_json_string decodes \" and \uXXXX escapes, so an
             # escaped id ("aa\u0061") recovers as the real id, not a token.
-            doc_id, _ = _extract_json_string(obj, key_end)
-            if doc_id is None:
-                token_m = re.search(r"[^\s,}\]]+", obj[key_end:])
-                if not token_m:
-                    continue
-                doc_id = token_m.group(0).strip('"')
+            doc_id: str | None
+            if mapping is not None:
+                doc_id, key_end = mapping
+            else:
+                doc_id, _ = _extract_json_string(obj, key_end)
+                if doc_id is None:
+                    token_m = re.search(r"[^\s,}\]]+", obj[key_end:])
+                    if not token_m:
+                        continue
+                    doc_id = token_m.group(0).strip('"')
+                    # The token may carry a [doc:<id>] wrapper like the
+                    # valid path's coercion strips.
+                    normalized = normalize_doc_id_token(doc_id)
+                    if isinstance(normalized, str):
+                        doc_id = normalized
             anchor = ""
-            for anchor_key in ("anchor", "text_span"):
+            if mapping is not None:
+                # Mapping form carries the anchor as the key's value.
+                mapping_anchor, _ = _extract_json_string(obj, key_end)
+                anchor = mapping_anchor or ""
+            anchor_keys: tuple[str, ...] = (
+                () if mapping is not None else _CITATION_ANCHOR_ALIASES
+            )
+            for anchor_key in anchor_keys:
                 anchor_end = _find_element_key(obj, anchor_key)
                 if anchor_end < 0:
                     continue

@@ -233,16 +233,58 @@ def _decide_one_based(numeric_ids: list[int], doc_count: int) -> bool:
     A lone positive id is ambiguous (legacy 0-based callers emit [1] for the
     second doc), so keep the old full-range rule and only extend it to
     multi-id partial 1..N runs, which small models emit when they cite a
-    subset of the retrieved documents.
+    subset of the retrieved documents. Ids outside the plausible range
+    (``0..doc_count``) are dropped by the caller anyway, so they must not
+    poison the decision for the ids that remain.
     """
+    plausible = [i for i in numeric_ids if 0 <= i <= doc_count]
     return (
-        bool(numeric_ids)
-        and min(numeric_ids) >= 1
+        bool(plausible)
+        and min(plausible) >= 1
         and (
-            max(numeric_ids) == doc_count
-            or (len(numeric_ids) >= 2 and max(numeric_ids) < doc_count)
+            max(plausible) == doc_count
+            or (len(plausible) >= 2 and max(plausible) < doc_count)
         )
     )
+
+
+def _safe_digit_id(raw: str) -> int | None:
+    """Parse an ASCII digit-string id without the int-conversion digit cap.
+
+    Python rejects ``int()`` on strings longer than 4300 digits, so a
+    hallucinated 5000-digit id crashed the whole generate pass. Leading
+    zeros carry no value; beyond 18 significant digits the id cannot index
+    any real document list, so it parses as unmappable (``None``).
+    """
+    digits = raw.lstrip("0") or "0"
+    if len(digits) > 18:
+        return None
+    return int(digits)
+
+
+def _numeric_citation_id(cit: Any, valid_ids: set[str]) -> int | None:
+    """Numeric id of a citation after the same coercion the final path applies.
+
+    Alias keys (``id``/``doc`` ...) and mapping form (``{"doc:<id>": ...}``)
+    must count here exactly as they do in ``_normalize_citations``; reading
+    only the raw ``doc_id`` key made the streaming 1-based decision disagree
+    with the final mapping for those shapes.
+    """
+    coerced = coerce_citation_mapping(cit)
+    raw = (
+        coerced.get("doc_id")
+        if isinstance(coerced, dict)
+        else getattr(coerced, "doc_id", None)
+    )
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return raw
+    if isinstance(raw, str) and raw.isascii() and raw.isdigit():
+        if raw in valid_ids:
+            return None
+        return _safe_digit_id(raw)
+    return None
 
 
 def _normalize_citations(
@@ -268,20 +310,9 @@ def _normalize_citations(
     # token. Shift only when every numeric id is in 1..N — a 0-based set keeps
     # its existing mapping.
     numeric_ids = [
-        int(raw)
+        numeric_id
         for cit in citations
-        for raw in (
-            getattr(cit, "doc_id", None)
-            if not isinstance(cit, dict)
-            else cit.get("doc_id"),
-        )
-        if (isinstance(raw, int) and not isinstance(raw, bool))
-        or (
-            isinstance(raw, str)
-            and raw.isascii()
-            and raw.isdigit()
-            and raw not in valid_ids
-        )
+        if (numeric_id := _numeric_citation_id(cit, valid_ids)) is not None
     ]
     # Streaming passes a forced decision computed from the ids seen so far
     # in the pass; the final normalization decides from the complete list.
@@ -307,9 +338,11 @@ def _normalize_citations(
                 mapped = doc_ids[index]
         elif isinstance(raw_id, str):
             if raw_id.isascii() and raw_id.isdigit() and raw_id not in valid_ids:
-                index = int(raw_id) - 1 if one_based else int(raw_id)
-                if 0 <= index < doc_count:
-                    mapped = doc_ids[index]
+                parsed = _safe_digit_id(raw_id)
+                if parsed is not None:
+                    index = parsed - 1 if one_based else parsed
+                    if 0 <= index < doc_count:
+                        mapped = doc_ids[index]
             # 숫자 문자열이면서 hash 집합에도 있으면 hash 우선 (충돌 방지).
             if raw_id in valid_ids:
                 mapped = raw_id
@@ -342,20 +375,10 @@ def _normalize_citations(
 def _stream_citation_numeric_id(obj: Any, valid_ids: set[str]) -> int | None:
     """스트리밍 항목의 숫자 doc_id를 꺼낸다 (``_normalize_citations`` 판정과 동일).
 
-    매핑형(``{"doc:<id>": ...}``) 항목은 doc_id 키가 없어 숫자 판정에
-    기여하지 않는다 — 최종 정규화의 numeric_ids 수집과 같은 기준이다.
+    공용 추출기를 그대로 위임한다 — 별칭/매핑형 coercion과 안전한 숫자
+    변환까지 최종 정규화와 같은 기준을 써야 스트리밍 판정이 어긋나지 않는다.
     """
-    raw = obj.get("doc_id") if isinstance(obj, dict) else getattr(obj, "doc_id", None)
-    if isinstance(raw, int) and not isinstance(raw, bool):
-        return raw
-    if (
-        isinstance(raw, str)
-        and raw.isascii()
-        and raw.isdigit()
-        and raw not in valid_ids
-    ):
-        return int(raw)
-    return None
+    return _numeric_citation_id(obj, valid_ids)
 
 
 def _filter_stream_cite_items(
