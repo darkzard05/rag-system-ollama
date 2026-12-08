@@ -160,10 +160,9 @@ def _schedule_query_cache_set(
         return False
     if not query or not file_hash:
         return False
-    try:
-        conf = float(confidence)
-    except (TypeError, ValueError):
-        return False
+    # NaN confidence must not slip past the threshold comparison (all NaN
+    # comparisons are False) and poison the cache with an invalid value.
+    conf = _safe_score(confidence)
     if conf < float(QUERY_CACHE_MIN_CONF):
         return False
     key = _query_cache_key(file_hash, query, model)
@@ -943,7 +942,9 @@ def _schema_fallback_answer(payload: Any) -> AnswerStructure:
             with contextlib.suppress(ValidationError, TypeError):
                 citations.append(Citation.model_validate(item))
     raw_conf = data.get("confidence")
-    confidence = float(raw_conf) if isinstance(raw_conf, (int, float)) else 0.0
+    # _safe_score maps NaN/non-numeric to 0.0 (json.loads accepts the NaN
+    # literal); min/max clamping alone propagates NaN past the schema.
+    confidence = _safe_score(raw_conf) if isinstance(raw_conf, (int, float)) else 0.0
     return AnswerStructure(
         final_answer=final_answer,
         citations=citations,

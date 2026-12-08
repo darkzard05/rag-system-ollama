@@ -100,10 +100,7 @@ def _is_valid_query_cache_value(cached: Any, min_conf: float) -> bool:
         return False
     if not isinstance(cached.get("response"), str) or not cached["response"].strip():
         return False
-    try:
-        conf = float(cached.get("confidence", 0.0))
-    except (TypeError, ValueError):
-        return False
+    conf = _safe_score(cached.get("confidence", 0.0))
     if conf < min_conf:
         return False
     return cached.get("version") == _QUERY_CACHE_VALUE_VERSION
