@@ -13,6 +13,7 @@ import asyncio
 import contextlib
 import hashlib
 import logging
+import math
 import sqlite3
 import threading
 import time
@@ -114,6 +115,60 @@ def memo_norm_hash(text: str) -> str:
     return hashlib.md5(
         normalized.encode(errors="ignore"), usedforsecurity=False
     ).hexdigest()[:16]
+
+
+def _valid_annotation_boxes(
+    payload: object, page_num: int
+) -> list[dict[str, Any]] | None:
+    """Memo payload guard shared by every memo read/write path.
+
+    A stored payload crosses a JSON boundary, so a legacy or corrupt row can
+    carry another page's boxes, negative geometry, or non-finite values
+    (``inf``/``nan`` serialize to ``null``). Only boxes for the requested
+    page with finite, on-page geometry survive; anything else is dropped
+    here so no caller can serve it verbatim.
+    """
+    if not isinstance(payload, list):
+        return None
+    valid: list[dict[str, Any]] = []
+    for item in payload:
+        if not isinstance(item, dict):
+            continue
+        raw_page = item.get("page")
+        if raw_page is None or isinstance(raw_page, bool):
+            continue
+        try:
+            box_page = int(raw_page)
+        except (TypeError, ValueError) as e:
+            logger.debug(f"메모 어노테이션 페이지 파싱 실패: {e}")
+            continue
+        if box_page != page_num:
+            continue
+        geometry: dict[str, float] = {}
+        ok = True
+        for key in ("x", "y", "width", "height"):
+            value = item.get(key)
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                ok = False
+                break
+            if not math.isfinite(float(value)):
+                ok = False
+                break
+            geometry[key] = float(value)
+        if not ok:
+            continue
+        if (
+            geometry["x"] < 0
+            or geometry["y"] < 0
+            or geometry["width"] <= 0
+            or geometry["height"] <= 0
+        ):
+            continue
+        box = dict(item)
+        box["page"] = box_page
+        box.update(geometry)
+        valid.append(box)
+    return valid
 
 
 class CoordCacheManager:
@@ -780,7 +835,12 @@ class CoordCacheManager:
             return None
         if not isinstance(payload, list):
             return None
-        return payload
+        valid = _valid_annotation_boxes(payload, page_num)
+        # A wholly corrupt row is a miss, not a confirmed-empty hit: the
+        # caller falls back to a fresh search instead of trusting it.
+        if valid is None or (payload and not valid):
+            return None
+        return valid
 
     def save_annotation_memo_sync(
         self,
@@ -792,13 +852,16 @@ class CoordCacheManager:
         """확정 라인박스 어노테이션을 메모에 저장합니다 (동기, never raise)."""
         if not file_hash or not normtext_hash:
             return False
+        valid = _valid_annotation_boxes(annotations, page_num)
+        if valid is None or (annotations and not valid):
+            return False
         try:
             self._create_schema_sync()
         except (OSError, sqlite3.Error) as e:
             logger.debug(f"메모 스키마 생성 실패: {e}")
             return False
         try:
-            blob = orjson.dumps(annotations)
+            blob = orjson.dumps(valid)
         except (TypeError, ValueError) as e:
             logger.debug(f"메모 직렬화 실패 ({file_hash}, p{page_num}): {e}")
             return False
@@ -844,7 +907,10 @@ class CoordCacheManager:
                     if row:
                         payload = orjson.loads(row[0])
                         if isinstance(payload, list):
-                            return payload
+                            valid = _valid_annotation_boxes(payload, page_num)
+                            if valid is None or (payload and not valid):
+                                return None
+                            return valid
             return None
         except (aiosqlite.Error, OSError, ValueError, TypeError) as e:
             logger.debug(f"메모 조회 실패 ({file_hash}, p{page_num}): {e}")
@@ -879,8 +945,11 @@ class CoordCacheManager:
         normtext_hash: str,
         annotations: list[dict[str, Any]],
     ) -> None:
+        valid = _valid_annotation_boxes(annotations, page_num)
+        if valid is None or (annotations and not valid):
+            return
         try:
-            blob = orjson.dumps(annotations)
+            blob = orjson.dumps(valid)
         except (TypeError, ValueError) as e:
             logger.debug(f"메모 직렬화 실패 ({file_hash}, p{page_num}): {e}")
             return

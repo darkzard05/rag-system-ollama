@@ -262,7 +262,7 @@ def _build_line_boxes(
                 float(raw[3]),
                 str(raw[4]),
             )
-            if all(math.isfinite(value) for value in box[:4]):
+            if all(math.isfinite(value) and value >= 0 for value in box[:4]):
                 normalized.append(box)
     coords = normalized
 
@@ -283,6 +283,22 @@ def _build_line_boxes(
 
     pdf_tokens = [_RE_WORD_CLEAN.sub("", str(c[4]).lower()) for c in coords]
 
+    # A one/two-token span grounds only when it occurs exactly once on the
+    # page. Repeated occurrences (a running header plus the body, a lone
+    # stopword) cannot pick a locus; painting the first is wrong-position
+    # highlighting, so an ambiguous short span paints nothing.
+    short_span_start: int | None = None
+    if len(content_tokens) <= 2:
+        span_len = len(content_tokens)
+        occurrences = [
+            j
+            for j in range(len(pdf_tokens) - span_len + 1)
+            if pdf_tokens[j : j + span_len] == content_tokens
+        ]
+        if len(occurrences) != 1:
+            return []
+        short_span_start = occurrences[0]
+
     # 2. PDF 단어 리스트에서 현재 청크가 시작되는 최적의 지점 검색 (Sliding Window)
     # 세 가지 정렬을 모두 본다. 전체 윈도우가 페이지 안에 들어가는 시작점,
     # 페이지 꼬리에서 잘리는 시작점(청크가 다음 페이지로 이어짐), 그리고
@@ -294,6 +310,7 @@ def _build_line_boxes(
     window_size = min(20, n_content)  # 시작 부분 20단어로 지점 탐색
     best_start = -1
     max_match = 0
+    best_run = -1
     best_partial: tuple[int, float, int, int] | None = None
     for j in range(n_pdf):
         compared = min(window_size, n_pdf - j, n_content)
@@ -302,10 +319,18 @@ def _build_line_boxes(
         current_match = sum(
             pdf_tokens[j + k] == content_tokens[k] for k in range(compared)
         )
-        if compared == window_size:
-            if current_match > max_match:
+        if compared == window_size and current_match >= max_match:
+            # Window ties break by the verbatim prefix run past the window:
+            # an early locus matching only the first 20 tokens must not
+            # shadow a later locus where the whole span matches verbatim.
+            run_limit = min(n_content, n_pdf - j)
+            run = 0
+            while run < run_limit and pdf_tokens[j + run] == content_tokens[run]:
+                run += 1
+            if current_match > max_match or run > best_run:
                 max_match = current_match
                 best_start = j
+                best_run = run
         elif compared >= 2:
             proportion = current_match / compared
             threshold = compared if compared <= 5 else math.ceil(0.8 * compared)
@@ -339,10 +364,10 @@ def _build_line_boxes(
                 )
 
     # 3. 매칭된 지점부터 청크 길이만큼의 좌표만 추출
-    # 단어 하나의 우연한 일치는 스팬 시작점이 아니다. 절반 미만 일치는
-    # 매칭 실패로 취급해 다중 페이지 경로에서 엉뚱한 페이지를 칠하지 않는다.
-    # 짧은 윈도우(5단어 이하)는 절반으로는 무관한 이웃 단어를 함께 칠하므로 전부 요구한다.
-    match_floor = window_size if window_size <= 5 else max(1, (window_size + 1) // 2)
+    # 단어 하나의 우연한 일치는 스팬 시작점이 아니다. 본문 윈도우는 꼬리/머리
+    # 부분 후보와 같은 80% 기준을 요구한다 — 절반 일치하는 줄은 인용 텍스트를
+    # 담고 있지 않으므로 칠하지 않는다. 짧은 윈도우(5단어 이하)는 전부 요구한다.
+    match_floor = window_size if window_size <= 5 else math.ceil(0.8 * window_size)
     # Compare candidates by match strength, not by family priority: a weak
     # tail repeat must not shadow a long exact head continuation.
     candidates: list[tuple[int, float, int, int]] = []
@@ -359,7 +384,11 @@ def _build_line_boxes(
         candidates.append(best_partial)
     if best_head is not None:
         candidates.append(best_head)
-    if candidates:
+    if short_span_start is not None:
+        filtered_coords = coords[
+            short_span_start : short_span_start + len(content_tokens)
+        ]
+    elif candidates:
         _matches, _proportion, slice_start, slice_end = max(
             candidates, key=lambda c: (c[0], c[1])
         )
@@ -368,20 +397,29 @@ def _build_line_boxes(
         return []
     else:
         # 매칭 실패 시에만 기존의 루즈한 필터링으로 폴백 (최소 가시성).
-        # 단, 청크와 페이지가 연속 단어 쌍을 하나도 공유하지 않으면 공통
-        # 단어의 우연한 일치를 칠하지 않는다.
-        content_bigrams = set(zip(content_tokens, content_tokens[1:], strict=False))
-        pdf_bigrams = set(zip(pdf_tokens, pdf_tokens[1:], strict=False))
-        if not content_bigrams & pdf_bigrams:
-            return []
-        # [최적화] 상단에서 계산한 pdf_tokens 재사용(정규식 재실행 0회) +
-        # set O(1) 조회로 O(N*K) 선형 탐색을 O(N)으로 축소.
-        target_token_set = set(content_tokens[:50])
-        filtered_coords = [
-            c
-            for c, tok in zip(coords, pdf_tokens, strict=True)
-            if tok in target_token_set
-        ]
+        # 폴백은 본문에 연속으로 등장하는 구간만 칠한다. 공유 빅램이 있으면
+        # 페이지 전역의 고립 단어를 함께 칠해 엉뚱한 줄을 근거로 보이므로,
+        # 빅램 위치 인덱스로 연속 구간을 따라 확장한 토큰만 남긴다.
+        bigram_starts: dict[tuple[str, str], list[int]] = {}
+        for k in range(len(content_tokens) - 1):
+            bigram_starts.setdefault(
+                (content_tokens[k], content_tokens[k + 1]), []
+            ).append(k)
+        painted: set[int] = set()
+        for j in range(len(pdf_tokens) - 1):
+            starts = bigram_starts.get((pdf_tokens[j], pdf_tokens[j + 1]))
+            if not starts:
+                continue
+            for k in starts:
+                run = 0
+                while (
+                    j + run < len(pdf_tokens)
+                    and k + run < len(content_tokens)
+                    and pdf_tokens[j + run] == content_tokens[k + run]
+                ):
+                    run += 1
+                painted.update(range(j, j + run))
+        filtered_coords = [c for idx, c in enumerate(coords) if idx in painted]
 
     if not filtered_coords:
         return []
@@ -402,14 +440,23 @@ def _build_line_boxes(
         x_max = max(c[2] for c in line_coords)
         y_max = max(c[3] for c in line_coords)
 
-        if x_max > x_min and y_max > y_min:
+        width = x_max - x_min
+        height = y_max - y_min
+        # Finite inputs can still derive non-finite geometry (overflow);
+        # non-finite boxes must never be served to the viewer.
+        if (
+            x_max > x_min
+            and y_max > y_min
+            and math.isfinite(width)
+            and math.isfinite(height)
+        ):
             annotations.append(
                 {
                     "page": page_val,
                     "x": x_min,
                     "y": y_min,
-                    "width": x_max - x_min,
-                    "height": y_max - y_min,
+                    "width": width,
+                    "height": height,
                     "color": "red",
                 }
             )
@@ -681,16 +728,20 @@ def extract_annotations_from_docs(
 
     for _i in ranked_indices:
         doc = documents[_i]
-        meta = (
+        raw_meta = (
             getattr(doc, "metadata", {})
             if hasattr(doc, "metadata")
             else doc.get("metadata", {})
         )
-        content = (
+        meta = raw_meta if isinstance(raw_meta, dict) else {}
+        raw_content = (
             getattr(doc, "page_content", "")
             if hasattr(doc, "page_content")
             else doc.get("page_content", "")
-        ).lower()
+        )
+        # Malformed document text (None/int from a corrupt cache row) must
+        # degrade to no-highlight, never crash the whole extraction.
+        content = raw_content.lower() if isinstance(raw_content, str) else ""
         # The reference row shows citation.text_span as its excerpt. Highlight
         # that same span when the prewarm snapshot carries it; falling back to
         # the whole chunk paints unrelated leading sentences.
@@ -861,6 +912,17 @@ def extract_annotations_from_docs(
                                 )
                                 if full_quads:
                                     quads = full_quads
+                            # A grounded one/two-token fragment found on
+                            # several lines (a lone stopword) cannot pick a
+                            # locus; painting every line is wrong-position
+                            # highlighting. Unique short phrases still paint.
+                            if (
+                                quads
+                                and item.get("grounded")
+                                and len(search_query.split()) <= 2
+                                and len({round(q.y0 / 5) for q in quads}) > 1
+                            ):
+                                continue
                             if quads:
                                 doc_quads.extend(quads)
 
@@ -881,16 +943,24 @@ def extract_annotations_from_docs(
                                 x_max = max(r.x1 for r in group)
                                 y_max = max(r.y1 for r in group)
 
-                                doc_annots.append(
-                                    {
-                                        "page": page_val,
-                                        "x": x_min,
-                                        "y": y_min,
-                                        "width": x_max - x_min,
-                                        "height": y_max - y_min,
-                                        "color": "red",
-                                    }
-                                )
+                                quad_width = x_max - x_min
+                                quad_height = y_max - y_min
+                                if (
+                                    x_max > x_min
+                                    and y_max > y_min
+                                    and math.isfinite(quad_width)
+                                    and math.isfinite(quad_height)
+                                ):
+                                    doc_annots.append(
+                                        {
+                                            "page": page_val,
+                                            "x": x_min,
+                                            "y": y_min,
+                                            "width": quad_width,
+                                            "height": quad_height,
+                                            "color": "red",
+                                        }
+                                    )
                         annotations.extend(doc_annots)
                         if memo_key is not None:
                             _memo_store(memo_key, doc_annots)
