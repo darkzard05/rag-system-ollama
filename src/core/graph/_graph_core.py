@@ -677,17 +677,41 @@ def _find_unclosed_array_bound(blob: str, array_open: int) -> int:
     return len(blob)
 
 
-def _is_object_key(blob: str, key_start: int) -> bool:
-    """``key_start`` 의 따옴표가 객체 항목 키인지 확인한다.
+def _is_object_key(blob: str, key_start: int, array_open: int) -> bool:
+    """``key_start`` 가 citations 배열 원소의 최상위 객체 키인지 확인한다.
 
-    final_answer 에 echo된 ``"doc_id"`` 는 앞에 ``{`` 또는 ``,`` 가 오지
-    않는다. 그 키를 인용 객체의 시작으로 오인하면 echo 값과 실제 인용의
-    anchor 가 교차 매칭된다.
+    앞 문자만으로는 중첩 ``meta`` 객체의 키와 구분되지 않으므로 배열 깊이
+    기준 깊이를 센다: 원소 객체 안(brace depth 1, bracket depth 1)에서만
+    키로 인정한다.
     """
-    cursor = key_start - 1
-    while cursor >= 0 and blob[cursor].isspace():
-        cursor -= 1
-    return cursor >= 0 and blob[cursor] in "{,"
+    if array_open < 0:
+        return False
+    bracket_depth = 1
+    brace_depth = 0
+    in_string = False
+    escaped = False
+    i = array_open + 1
+    while i < key_start:
+        ch = blob[i]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+        elif ch == '"':
+            in_string = True
+        elif ch == "[":
+            bracket_depth += 1
+        elif ch == "]":
+            bracket_depth -= 1
+        elif ch == "{":
+            brace_depth += 1
+        elif ch == "}":
+            brace_depth -= 1
+        i += 1
+    return bracket_depth == 1 and brace_depth == 1
 
 
 def _find_element_key(obj: str, key: str) -> int:
@@ -723,7 +747,9 @@ def _find_element_key(obj: str, key: str) -> int:
                 j += 1
             if j < len(obj) and obj[j] == ":":
                 return j + 1
-            return -1
+            # Not a key: a string value that happens to equal the key name.
+            # Enter the string and keep scanning for the real key.
+            in_string = True
         elif ch == '"':
             in_string = True
         i += 1
@@ -828,7 +854,7 @@ def _recover_citations(blob: str) -> list[dict[str, Any]]:
     for key_m in re.finditer(r'"\s*doc\s*:\s*([^"\\]+?)\s*"\s*:\s*', blob):
         if not (search_from <= key_m.start() < scan_end):
             continue
-        if not _is_object_key(blob, key_m.start()):
+        if not _is_object_key(blob, key_m.start(), array_open):
             continue
         token = key_m.group(1).strip().rstrip("”’")
         if not token:
