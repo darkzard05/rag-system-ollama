@@ -186,6 +186,23 @@ async def upload_document(
     file_hash: str | None = None
     persisted_path: Path | None = None
     persisted_existed = False
+
+    def _discard_failed_upload() -> None:
+        """Undo exactly what this request created after a build failure."""
+        if persisted_path is not None and not persisted_existed:
+            try:
+                persisted_path.unlink(missing_ok=True)
+            except OSError:
+                logger.warning(
+                    "실패한 업로드 파일 정리 실패: %s", persisted_path, exc_info=True
+                )
+        if file_hash is not None:
+            _unbind_file_owner(file_hash, user_id)
+        if claimed_by_me:
+            _unbind_session_owner(session_id, user_id)
+            if not session_existed_before:
+                srv.SessionManager.delete_session(session_id)
+
     try:
         # PDF를 file_hash 기반 스토리지에 영구 보존 (PDF 서빙 + 좌표 하이드레이션용)
         file_hash = compute_file_hash("", data=content)
@@ -240,36 +257,34 @@ async def upload_document(
         logger.error(
             f"업로드 인덱스 생성 실패 (Session: {session_id}): {e}", exc_info=True
         )
+        _discard_failed_upload()
         raise HTTPException(
             status_code=500, detail="문서 업로드 처리 중 오류가 발생했습니다."
         ) from e
     except PDFProcessingError as e:
         # Definitive parse/extraction failure of the uploaded bytes is a
-        # client error, not a server fault. Undo exactly what this request
-        # created (persisted file, ownership claims, fresh session state)
-        # so a rejected upload leaves nothing behind to serve or squat on.
+        # client error, not a server fault.
         logger.error(
             f"업로드 PDF 처리 실패 (Session: {session_id}): {e}", exc_info=True
         )
-        if persisted_path is not None and not persisted_existed:
-            try:
-                persisted_path.unlink(missing_ok=True)
-            except OSError:
-                logger.warning(
-                    "거부된 업로드 파일 정리 실패: %s", persisted_path, exc_info=True
-                )
-        if file_hash is not None:
-            _unbind_file_owner(file_hash, user_id)
-        if claimed_by_me:
-            _unbind_session_owner(session_id, user_id)
-            if not session_existed_before:
-                srv.SessionManager.delete_session(session_id)
+        _discard_failed_upload()
         raise HTTPException(
             status_code=400,
             detail="손상되었거나 읽을 수 없는 PDF 파일입니다.",
         ) from e
     except (OSError, ValueError) as e:
         logger.error(f"업로드 오류 (Session: {session_id}): {e}", exc_info=True)
+        _discard_failed_upload()
+        raise HTTPException(
+            status_code=500, detail="문서 업로드 처리 중 오류가 발생했습니다."
+        ) from e
+    except asyncio.CancelledError:
+        _discard_failed_upload()
+        raise
+    except Exception as e:
+        # Never leak a bare plaintext 500 from the build stage.
+        logger.error(f"업로드 오류 (Session: {session_id}): {e}", exc_info=True)
+        _discard_failed_upload()
         raise HTTPException(
             status_code=500, detail="문서 업로드 처리 중 오류가 발생했습니다."
         ) from e
