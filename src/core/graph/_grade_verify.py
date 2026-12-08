@@ -39,6 +39,7 @@ from common.utils import fast_hash
 from core.graph._generate import format_context, resolve_cached_context
 from core.graph._graph_core import (
     _add_stage_ms,
+    _coerce_chunk_content,
     _doc_stable_id,
     _enter_stage,
     _get_session_id,
@@ -160,9 +161,9 @@ def _recover_truncated_grade(blob: str) -> dict[str, Any] | None:
     }
 
 
-def _parse_grade_response(content: str) -> dict[str, Any]:
+def _parse_grade_response(content: Any) -> dict[str, Any]:
     """Parse grade JSON, repairing raw quotes and truncated responses."""
-    json_str = _strip_json_fence(content)
+    json_str = _strip_json_fence(_coerce_chunk_content(content))
     match = re.search(r"\{.*\}", json_str, re.DOTALL)
     if match:
         json_str = match.group()

@@ -884,6 +884,26 @@ def loads_with_repair(blob: str) -> Any:
         return json.loads(repaired)
 
 
+def _coerce_chunk_content(raw: Any) -> str:
+    """LLM content를 항상 문자열로 정규화합니다 (R4-08).
+
+    일부 LLM 벤더(Anthropic 스타일 등)는 content를 복합 콘텐츠 리스트로 반환한다.
+    리스트는 텍스트 블록만 병합하고, 그 외 타입은 str()로 폴백한다.
+    스트리밍 청크(_generate)와 등급 응답(_grade_verify)이 공유한다.
+    """
+    if isinstance(raw, str):
+        return raw
+    if isinstance(raw, list):
+        parts: list[str] = []
+        for item in raw:
+            if isinstance(item, dict):
+                parts.append(str(item.get("text") or ""))
+            elif isinstance(item, str):
+                parts.append(item)
+        return "".join(parts)
+    return str(raw)
+
+
 def _strip_json_fence(raw: str) -> str:
     """LLM 응답에서 ```json / ``` 코드 펜스를 제거합니다. (R: Group 8)
 
