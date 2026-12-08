@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from core.graph._citation_keys import CITATIONS_KEY, CitationsArrayKeyLocator
+from core.graph._citation_keys import CitationsArrayKeyLocator, citations_key_token_end
 
 _SUICIDE_BYTES = 64 * 1024
 
@@ -76,7 +76,7 @@ class PartialCitationScanner:
         if self._state == _SEEK_KEY:
             key_at = self._find_citations_key(accumulated)
             if key_at is not None:
-                self._cursor = key_at + len(CITATIONS_KEY)
+                self._cursor = citations_key_token_end(accumulated, key_at)
                 self._state = _SEEK_COLON
         while self._cursor < n:
             ch = accumulated[self._cursor]

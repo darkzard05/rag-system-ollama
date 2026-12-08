@@ -38,10 +38,10 @@ from common.config import (
     QUERY_CACHE_TTL,
 )
 from common.utils import doc_stable_id
-from core.graph._citation_keys import CITATIONS_KEY, find_citations_array_key
 from core.graph._citation_keys import (
     _is_object_key as _is_root_object_key,
 )
+from core.graph._citation_keys import citations_key_token_end, find_citations_array_key
 from core.graph._speculative_gen import (
     _current_spec,
     _enforce_spec_registry_bound,
@@ -744,7 +744,7 @@ def _recover_citations(blob: str) -> list[dict[str, Any]]:
         # No locator-validated citations key: scanning from 0 would
         # promote doc_id objects in unrelated arrays or echoed tokens.
         return citations
-    search_from = key_at + len(CITATIONS_KEY)
+    search_from = citations_key_token_end(blob, key_at)
     # Only harvest objects inside the real citations array; a `"doc_id"` in a
     # trailing field or trailing garbage after the array must not be recovered.
     array_open = blob.find("[", search_from)

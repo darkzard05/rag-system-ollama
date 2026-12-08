@@ -38,7 +38,11 @@ This mirrors the closing-quote heuristic in ``_repair_json``.
 
 from __future__ import annotations
 
+import json
+import re
+
 CITATIONS_KEY = '"citations"'
+_QUOTED_TOKEN_RE = re.compile(r'"(?:\\[\s\S]|[^"\\])*"')
 _WHITESPACE = " \t\r\n"
 
 
@@ -177,6 +181,36 @@ def _continuation_verdict(blob: str, array_open: int, *, final: bool) -> str:
     return "valid" if blob[cursor] in '"}' else "invalid"
 
 
+def _decoded_key_candidates(blob: str, search_from: int) -> list[tuple[int, int]]:
+    """``(start, end)`` of quoted tokens that decode to ``citations``.
+
+    A key written with ``\\uXXXX`` escapes (``"cit\\u0061tions"``) is the
+    same JSON key, but the literal search cannot see it. Only tokens that
+    contain an escape are decoded; plain tokens are the literal search's
+    job. Undecodable tokens are skipped.
+    """
+    candidates: list[tuple[int, int]] = []
+    for m in _QUOTED_TOKEN_RE.finditer(blob, search_from):
+        if "\\u" not in m.group(0):
+            continue
+        decoded: object = None
+        try:
+            decoded = json.loads(m.group(0))
+        except (json.JSONDecodeError, ValueError):
+            decoded = None
+        if decoded == "citations":
+            candidates.append((m.start(), m.end()))
+    return candidates
+
+
+def citations_key_token_end(blob: str, key_start: int) -> int:
+    """End index of the key token at ``key_start`` (literal or ``\\u``-escaped)."""
+    if blob.startswith(CITATIONS_KEY, key_start):
+        return key_start + len(CITATIONS_KEY)
+    m = _QUOTED_TOKEN_RE.match(blob, key_start)
+    return m.end() if m else key_start + 1
+
+
 def _scan_for_key(
     blob: str, search_from: int, *, final: bool
 ) -> tuple[int | None, int, bool]:
@@ -190,11 +224,25 @@ def _scan_for_key(
     continuation verdict is ``valid`` or ``invalid``.
     """
     latest: int | None = None
+    decoded = _decoded_key_candidates(blob, search_from)
+    decoded_pos = 0
     while True:
-        idx = blob.find(CITATIONS_KEY, search_from)
-        if idx < 0:
+        while decoded_pos < len(decoded) and decoded[decoded_pos][0] < search_from:
+            decoded_pos += 1
+        lit = blob.find(CITATIONS_KEY, search_from)
+        dec_start, dec_end = (
+            decoded[decoded_pos] if decoded_pos < len(decoded) else (-1, -1)
+        )
+        if lit < 0 and dec_start < 0:
             break
-        cursor = idx + len(CITATIONS_KEY)
+        if dec_start >= 0 and (lit < 0 or dec_start < lit):
+            idx, token_end = dec_start, dec_end
+            decoded_pos += 1
+        else:
+            idx, token_end = lit, lit + len(CITATIONS_KEY)
+            if dec_start == lit:
+                decoded_pos += 1
+        cursor = token_end
         while cursor < len(blob) and blob[cursor] in _WHITESPACE:
             cursor += 1
         if cursor >= len(blob):
