@@ -492,7 +492,9 @@ class AuthenticationManager:
                 "is_active": True,
             }
 
-            self._save_state()
+            if not self._save_state():
+                del self._users[user_id]
+                return False
             return True
 
     def authenticate(
@@ -556,7 +558,11 @@ class AuthenticationManager:
             )
             self._sessions[session.session_id] = session
 
-            self._save_state()
+            if not self._save_state():
+                self._tokens.pop(access_token.token_id, None)
+                self._tokens_by_string.pop(access_token_str, None)
+                self._sessions.pop(session.session_id, None)
+                return None
             return access_token_str, session.session_id
 
     def is_admin(self, user_id: str) -> bool:
@@ -675,7 +681,9 @@ class AuthenticationManager:
             )
             self._api_keys[api_key_str] = api_key_token
 
-            self._save_state()
+            if not self._save_state():
+                del self._api_keys[api_key_str]
+                return ""
             return api_key_str
 
     def register_fixed_api_key(
@@ -694,7 +702,9 @@ class AuthenticationManager:
                 expires_at=expires_at,
             )
             self._api_keys[api_key_str] = api_key_token
-            self._save_state()
+            if not self._save_state():
+                del self._api_keys[api_key_str]
+                return False
             return True
 
     def verify_api_key(self, api_key: str) -> str | None:  # user_id
@@ -755,6 +765,7 @@ class AuthenticationManager:
     ) -> bool:
         """관리자 계정 생성/비밀번호 갱신 (부트스트랩 전용, 멱등)."""
         with self._lock:
+            previous = self._users.get(user_id)
             password_hash, salt = PasswordHasher.hash_password(password)
             self._users[user_id] = {
                 "username": username,
@@ -765,7 +776,12 @@ class AuthenticationManager:
                 "last_login": None,
                 "is_active": True,
             }
-            self._save_state()
+            if not self._save_state():
+                if previous is None:
+                    del self._users[user_id]
+                else:
+                    self._users[user_id] = previous
+                return False
             return True
 
     def get_statistics(self) -> dict[str, Any]:
