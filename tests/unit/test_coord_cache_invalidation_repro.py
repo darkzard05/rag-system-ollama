@@ -43,6 +43,29 @@ def test_clear_cache_all_drops_annotation_memo(isolated_coord_db):
     assert coord_cache.get_annotation_memo_sync("hA", 1, "nA") is None
 
 
+def test_stale_generation_sync_save_does_not_resurrect_cleared_rows(isolated_coord_db):
+    """A sync save carrying a pre-clear generation snapshot is skipped."""
+    words = [{"x0": 0.0, "y0": 0.0, "x1": 1.0, "y1": 1.0, "word": "stale-word"}]
+    generation = coord_cache._write_generation_snapshot("h-gen")
+    assert (
+        coord_cache.save_coords_sync("h-gen", 1, words, generation=generation) is True
+    )
+
+    asyncio.run(coord_cache.clear_cache("h-gen"))
+    assert coord_cache.get_coords_sync("h-gen", 1) is None
+
+    # Late save from the extraction that started before the clear.
+    assert (
+        coord_cache.save_coords_sync("h-gen", 1, words, generation=generation) is False
+    )
+    assert coord_cache.get_coords_sync("h-gen", 1) is None
+
+    # A fresh snapshot (legitimate new extraction) writes normally.
+    fresh = coord_cache._write_generation_snapshot("h-gen")
+    assert coord_cache.save_coords_sync("h-gen", 1, words, generation=fresh) is True
+    assert coord_cache.get_coords_sync("h-gen", 1) is not None
+
+
 def test_close_drains_write_behind_queue(isolated_coord_db, monkeypatch):
     """Slow the worker so the queue backlogs deterministically, then close."""
     import cache.coord_cache as mod

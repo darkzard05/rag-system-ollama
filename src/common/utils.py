@@ -665,21 +665,28 @@ def _rehydrate_page_coords(
     except ImportError as e:
         logger.debug(f"[HIGHLIGHT] 신선 좌표 추출 불가: {e}")
         return page_coords
+    cache: Any = None
+    generation: tuple[int, int] | None = None
+    try:
+        from cache.coord_cache import coord_cache as cache
+
+        # Snapshot before extraction: a clear_cache landing during the
+        # extraction must not be undone by these late saves.
+        generation = cache._write_generation_snapshot(str(file_hash))
+    except ImportError as e:
+        logger.debug(f"[HIGHLIGHT] 좌표 캐시 저장 불가: {e}")
     extracted = _extract_pages_words_sync(
         str(file_path), [(p, None) for p in miss_pages]
     )
-    cache: Any = None
-    try:
-        from cache.coord_cache import coord_cache as cache
-    except ImportError as e:
-        logger.debug(f"[HIGHLIGHT] 좌표 캐시 저장 불가: {e}")
     for page_num, coords in zip(miss_pages, extracted, strict=True):
         if not coords:
             continue
         page_coords[page_num] = coords
         if cache is not None:
             try:
-                cache.save_coords_sync(str(file_hash), page_num, coords)
+                cache.save_coords_sync(
+                    str(file_hash), page_num, coords, generation=generation
+                )
             except (OSError, ValueError, TypeError, RuntimeError) as e:
                 logger.debug(f"[HIGHLIGHT] 좌표 캐시 저장 실패: {e}")
     return page_coords
@@ -693,7 +700,8 @@ def _memo_store(key: tuple[str, int, str], doc_annots: list[dict]) -> None:
         logger.debug(f"[HIGHLIGHT] 메모 저장 불가: {e}")
         return
     try:
-        coord_cache.save_annotation_memo_sync(*key, doc_annots)
+        generation = coord_cache._write_generation_snapshot(key[0])
+        coord_cache.save_annotation_memo_sync(*key, doc_annots, generation=generation)
     except (OSError, ValueError, TypeError, RuntimeError) as e:
         logger.debug(f"[HIGHLIGHT] 메모 저장 실패: {e}")
 

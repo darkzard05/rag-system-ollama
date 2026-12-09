@@ -862,9 +862,26 @@ class CoordCacheManager:
         file_hash: str,
         page_num: int,
         coords: list[Any],
+        generation: tuple[int, int] | None = None,
     ) -> bool:
-        """좌표 데이터를 캐시에 동기로 저장합니다 (이벤트 루프 불요, 즉시 반영)."""
+        """좌표 데이터를 캐시에 동기로 저장합니다 (이벤트 루프 불요, 즉시 반영).
+
+        ``generation`` is a snapshot from ``_write_generation_snapshot``
+        taken before the caller's extraction loop: a clear that lands
+        mid-extraction must not be undone by the loop's late saves
+        resurrecting the deleted rows (the async queue path guards the
+        same way at insert time).
+        """
         if not file_hash or not coords:
+            return False
+        if generation is not None and generation != self._write_generation_snapshot(
+            file_hash
+        ):
+            logger.debug(
+                "좌표 쓰기 세대 불일치로 건너뜀 (clear 이후 항목): %s p%s",
+                file_hash,
+                page_num,
+            )
             return False
         normalized = [to_coord5(w) for w in coords]
         try:
@@ -942,9 +959,24 @@ class CoordCacheManager:
         page_num: int,
         normtext_hash: str,
         annotations: list[dict[str, Any]],
+        generation: tuple[int, int] | None = None,
     ) -> bool:
-        """확정 라인박스 어노테이션을 메모에 저장합니다 (동기, never raise)."""
+        """확정 라인박스 어노테이션을 메모에 저장합니다 (동기, never raise).
+
+        ``generation`` mirrors ``save_coords_sync``: a stale snapshot
+        (clear landed after it was taken) skips the write instead of
+        resurrecting the deleted memo rows.
+        """
         if not file_hash or not normtext_hash:
+            return False
+        if generation is not None and generation != self._write_generation_snapshot(
+            file_hash
+        ):
+            logger.debug(
+                "메모 쓰기 세대 불일치로 건너뜀 (clear 이후 항목): %s p%s",
+                file_hash,
+                page_num,
+            )
             return False
         valid = _valid_annotation_boxes(annotations, page_num)
         if valid is None or (annotations and not valid):
