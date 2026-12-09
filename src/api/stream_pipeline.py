@@ -247,6 +247,24 @@ class StreamingResponseHandler:
         self._prev_content_ts: float | None = None
         self._max_content_gap: float = 0.0
 
+    def _note_content_ts(self, now: float) -> None:
+        """Record a content chunk's timestamp and the max gap between them."""
+        self._last_content_ts = now
+        if self._prev_content_ts is not None:
+            self._max_content_gap = max(
+                self._max_content_gap,
+                now - self._prev_content_ts,
+            )
+        self._prev_content_ts = now
+
+    def _note_adaptive_latency(self, now: float, controller: Any) -> None:
+        """Record inter-chunk latency and adapt the buffer size."""
+        if controller and self.last_chunk_time:
+            latency_ms = (now - self.last_chunk_time) * 1000
+            controller.record_latency(latency_ms)
+            self.buffer.buffer_size = controller.get_buffer_size()
+        self.last_chunk_time = now
+
     async def stream_graph_events(
         self,
         event_stream: AsyncIterator[tuple[str, Any]],
@@ -325,24 +343,12 @@ class StreamingResponseHandler:
                             if self.first_token_time is None:
                                 self.first_token_time = current_time
                             self._last_chunk_raw_json = bool(raw_json)
-                            self._last_content_ts = current_time
-                            if self._prev_content_ts is not None:
-                                self._max_content_gap = max(
-                                    self._max_content_gap,
-                                    current_time - self._prev_content_ts,
-                                )
-                            self._prev_content_ts = current_time
+                            self._note_content_ts(current_time)
 
                             # 레이턴시 측정 및 버퍼 크기 적응형 조정
-                            if adaptive_controller and self.last_chunk_time:
-                                latency_ms = (
-                                    current_time - self.last_chunk_time
-                                ) * 1000
-                                adaptive_controller.record_latency(latency_ms)
-                                self.buffer.buffer_size = (
-                                    adaptive_controller.get_buffer_size()
-                                )
-                            self.last_chunk_time = current_time
+                            self._note_adaptive_latency(
+                                current_time, adaptive_controller
+                            )
 
                             # PriorityStreamBuffer에 누적 후 배치 단위 방출
                             buffered_content = self.buffer.add_content(content)
@@ -429,16 +435,9 @@ class StreamingResponseHandler:
                             else:
                                 content = str(content)
 
-                            if adaptive_controller and self.last_chunk_time:
-                                latency_ms = (
-                                    current_time - self.last_chunk_time
-                                ) * 1000
-                                adaptive_controller.record_latency(latency_ms)
-                                self.buffer.buffer_size = (
-                                    adaptive_controller.get_buffer_size()
-                                )
-
-                            self.last_chunk_time = current_time
+                            self._note_adaptive_latency(
+                                current_time, adaptive_controller
+                            )
 
                             if thought:
                                 yield StreamChunk(
@@ -455,13 +454,7 @@ class StreamingResponseHandler:
                                 if self.first_token_time is None:
                                     self.first_token_time = current_time
                                 self._last_chunk_raw_json = False
-                                self._last_content_ts = current_time
-                                if self._prev_content_ts is not None:
-                                    self._max_content_gap = max(
-                                        self._max_content_gap,
-                                        current_time - self._prev_content_ts,
-                                    )
-                                self._prev_content_ts = current_time
+                                self._note_content_ts(current_time)
 
                                 # Phase 2.2: content는 즉시 플러시되는 content 버퍼에 추가
                                 buffered_content = self.buffer.add_content(content)
