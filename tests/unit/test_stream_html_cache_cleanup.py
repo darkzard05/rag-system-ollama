@@ -33,6 +33,34 @@ def test_new_chat_clears_stream_html_caches() -> None:
             st.session_state.pop(key, None)
 
 
+def test_new_chat_discards_prewarm_plans_for_the_session() -> None:
+    import src.main as main_module
+    from ui.components import reference_plan as rp
+
+    sid = "stream-html-newchat-prewarm"
+    _seed_session(sid)
+    key = (sid, "m1")
+    with rp._registry_lock:
+        rp._ACTIVE_PLANS[key] = object()  # type: ignore[assignment]
+        rp._PREWARM_TURN_HASH[key] = "hash"
+        rp._PREWARM_TURN_SEQ[key] = 7
+        rp._PREWARM_TURN_FUTURE[key] = 123
+        rp._PREWARM_SESSION_SEQ[sid] = 7
+    try:
+        main_module.on_new_chat()
+        with rp._registry_lock:
+            assert key not in rp._ACTIVE_PLANS
+            assert key not in rp._PREWARM_TURN_HASH
+            assert key not in rp._PREWARM_TURN_SEQ
+            # Tombstone + bumped sequence: a late completion still reads
+            # as superseded instead of hydrating the fresh timeline.
+            assert rp._PREWARM_TURN_FUTURE[key] == -1
+            assert rp._PREWARM_SESSION_SEQ[sid] != 7
+    finally:
+        with rp._registry_lock:
+            rp._PREWARM_TURN_FUTURE.pop(key, None)
+
+
 def test_timeline_prunes_stale_stream_html_caches(monkeypatch) -> None:
     sid = "stream-html-prune"
     _seed_session(sid)

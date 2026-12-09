@@ -861,6 +861,9 @@ def _process_uploaded_file(uploaded_file) -> None:
         # 업로드 직후 불필요한 전체 rerun 없이도 빈 화면 깜빡임이 사라진다.
         # (reset_for_new_file이 current_page/pdf_annotations/pdf_target_page 초기화 포함)
         SessionManager.reset_for_new_file(session_id=sid)
+        from ui.components.reference_plan import discard_prewarm_session
+
+        discard_prewarm_session(sid)
 
         if cached_path is not None:
             tmp_path = cached_path
@@ -931,6 +934,11 @@ def on_new_chat() -> None:
 
     current_sid = SessionManager.get_session_id()
     SessionManager.reset_conversation(current_sid)
+    # Plans/prewarm futures belong to the cleared conversation too; discard
+    # them here so late completions cannot hydrate the fresh timeline.
+    from ui.components.reference_plan import discard_prewarm_session
+
+    discard_prewarm_session(current_sid)
     # Per-message streaming HTML caches belong to the cleared conversation.
     for key in [k for k in st.session_state if str(k).startswith("_stream_html_")]:
         del st.session_state[key]

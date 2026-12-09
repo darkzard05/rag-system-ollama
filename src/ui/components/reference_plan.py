@@ -808,3 +808,28 @@ def discard_reference_plan(sid: str, msg_id: str) -> None:
         # recognize itself as superseded when it completes late. A later
         # note for the same turn overwrites the tombstone with its id.
         _PREWARM_TURN_FUTURE[(sid, msg_id)] = -1
+
+
+def discard_prewarm_session(sid: str) -> None:
+    """세션의 모든 prewarm 플랜을 폐기한다 (New Chat 등 대화 리셋용).
+
+    Pending futures must still recognize themselves as superseded when
+    they complete late, so the session sequence is bumped rather than
+    popped (a missing entry reads as "no newer turn" in the hydration
+    guard) and turn futures keep their tombstone instead of vanishing.
+    """
+    global _PREWARM_SUBMIT_SEQ
+    with _registry_lock:
+        msg_ids = {
+            msg_id
+            for registry in (_ACTIVE_PLANS, _PREWARM_TURN_HASH, _PREWARM_TURN_FUTURE)
+            for reg_sid, msg_id in registry
+            if reg_sid == sid
+        }
+        for msg_id in msg_ids:
+            _ACTIVE_PLANS.pop((sid, msg_id), None)
+            _PREWARM_TURN_HASH.pop((sid, msg_id), None)
+            _PREWARM_TURN_SEQ.pop((sid, msg_id), None)
+            _PREWARM_TURN_FUTURE[(sid, msg_id)] = -1
+        _PREWARM_SUBMIT_SEQ += 1
+        _PREWARM_SESSION_SEQ[sid] = _PREWARM_SUBMIT_SEQ
