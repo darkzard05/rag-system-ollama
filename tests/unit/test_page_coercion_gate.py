@@ -135,6 +135,34 @@ def test_ui_int_branch_is_bounded_like_float_and_str_branches() -> None:
     assert coerce_page("9999999999999999999") is None  # 19 digits
     assert coerce_page(float("inf")) is None
     assert math.isfinite(1e18)
+    # Every branch agrees at the bound itself, in every accepted form.
+    assert strict_page_int(str(10**18)) == 10**18
+    assert strict_page_int(f"+{10**18}") == 10**18
+    assert strict_page_int(float(10**18)) == 10**18
+    # allow_nonpositive changes the sign policy only, never the magnitude bound.
+    assert strict_page_int(10**30, allow_nonpositive=True) is None
+    assert strict_page_int(-(10**30), allow_nonpositive=True) is None
+    assert strict_page_int(str(10**30), allow_nonpositive=True) is None
+    assert strict_page_int("-5") is None
+    assert strict_page_int("-5", allow_nonpositive=True) == -5
+
+
+def test_ranked_doc_indices_uses_the_shared_strict_parser() -> None:
+    """Loose ``int()`` here accepted True/2.9/"2_0" as pages; strict does not."""
+    from types import SimpleNamespace
+
+    from common.utils import _ranked_doc_indices
+
+    docs = [
+        SimpleNamespace(metadata={"page": 1}),
+        SimpleNamespace(metadata={"page": 2}),
+    ]
+    # A boolean citation page is malformed, so no page ranks and the
+    # fallback keeps every document instead of narrowing to page 1.
+    assert _ranked_doc_indices(docs, [{"page": True}]) == [0, 1]
+    assert _ranked_doc_indices(docs, [{"page": "2_0"}]) == [0, 1]
+    # A well-formed page citation still narrows to that page.
+    assert _ranked_doc_indices(docs, [{"page": 2}]) == [1]
 
 
 def test_memo_policy_keeps_zero_and_negative_pages_parseable() -> None:

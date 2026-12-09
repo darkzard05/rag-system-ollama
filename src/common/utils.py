@@ -223,7 +223,7 @@ def safe_cache_resource(func=None, **kwargs):
 
 # 단어 토큰 정규화용 사전 컴파일 정규식 (hot path에서 매 호출 재컴파일 방지).
 _RE_WORD_CLEAN = re.compile(r"[^\w\d]+")
-_PAGE_INT_RE = re.compile(r"\+?\d+(?:\.0+)?")
+_PAGE_INT_RE = re.compile(r"[+-]?\d+(?:\.0+)?")
 
 
 def strict_page_int(value: Any, *, allow_nonpositive: bool = False) -> int | None:
@@ -251,7 +251,7 @@ def strict_page_int(value: Any, *, allow_nonpositive: bool = False) -> int | Non
         return None
     if isinstance(value, int):
         if allow_nonpositive:
-            return value
+            return value if abs(value) <= 10**18 else None
         return value if 1 <= value <= 10**18 else None
     if isinstance(value, float):
         if not (math.isfinite(value) and value.is_integer()):
@@ -263,10 +263,14 @@ def strict_page_int(value: Any, *, allow_nonpositive: bool = False) -> int | Non
         text = value.strip()
         if _PAGE_INT_RE.fullmatch(text) is None:
             return None
-        digits = text.lstrip("+").split(".", 1)[0].lstrip("0") or "0"
-        if len(digits) > 18:
+        digits = text.lstrip("+-").split(".", 1)[0].lstrip("0") or "0"
+        if len(digits) > 19:
             return None
         number = int(digits)
+        if number > 10**18:
+            return None
+        if text.startswith("-"):
+            number = -number
         if allow_nonpositive:
             return number
         return number if number >= 1 else None
@@ -672,10 +676,7 @@ def _ranked_doc_indices(
             key = str(sid)
             if key not in doc_rank:
                 doc_rank[key] = order
-        try:
-            cited_page = int(cit["page"]) if cit.get("page") is not None else None
-        except (TypeError, ValueError):
-            cited_page = None
+        cited_page = strict_page_int(cit.get("page"))
         if cited_page is not None and cited_page not in page_rank:
             page_rank[cited_page] = order
     if not doc_rank and not page_rank:
@@ -690,10 +691,8 @@ def _ranked_doc_indices(
             meta = doc.get("metadata", {}) or {}
         else:
             meta = getattr(doc, "metadata", None) or {}
-        try:
-            doc_page = int(meta.get("page", 1))
-        except (TypeError, ValueError):
-            doc_page = 1
+        parsed_page = strict_page_int(meta.get("page", 1))
+        doc_page = parsed_page if parsed_page is not None else 1
         # Page rank is only a fallback for citations that carry no doc_id
         # at all. Enriched citations always carry both, and OR-ing the page
         # rank would pull every sibling chunk on the cited page into the
