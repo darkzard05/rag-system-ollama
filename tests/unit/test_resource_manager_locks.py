@@ -9,7 +9,29 @@ from core.resource_manager import (
     BaseResourcePool,
     CrossLoopAsyncLock,
     ResourceCoordinator,
+    ResourceManager,
 )
+
+
+def test_manager_alias_shares_the_coordinator_singleton() -> None:
+    """ResourceManager() and ResourceCoordinator() are one instance with
+    one set of pools, in either instantiation order."""
+    original = ResourceCoordinator._instance
+    try:
+        for first, second in (
+            (ResourceManager, ResourceCoordinator),
+            (ResourceCoordinator, ResourceManager),
+        ):
+            ResourceCoordinator._instance = None
+            if "_instance" in ResourceManager.__dict__:
+                delattr(ResourceManager, "_instance")
+            a = first()
+            b = second()
+            assert a is b
+            assert a.models is b.models
+            assert a.retrievers is b.retrievers
+    finally:
+        ResourceCoordinator._instance = original
 
 
 @pytest.fixture

@@ -623,11 +623,15 @@ class ResourceCoordinator:
     _lock = threading.Lock()
 
     def __new__(cls):
-        with cls._lock:
-            if cls._instance is None:
-                cls._instance = super().__new__(cls)
-                cls._instance._init_coordinator()
-            return cls._instance
+        # The singleton slot lives on ResourceCoordinator itself: assigning
+        # through ``cls`` let the ResourceManager alias shadow its own
+        # ``_instance`` and grow a second set of pools.
+        with ResourceCoordinator._lock:
+            if ResourceCoordinator._instance is None:
+                instance = super().__new__(cls)
+                instance._init_coordinator()
+                ResourceCoordinator._instance = instance
+            return ResourceCoordinator._instance
 
     def _init_coordinator(self):
         self.models = ModelPool(
