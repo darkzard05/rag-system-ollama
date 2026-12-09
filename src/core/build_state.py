@@ -105,17 +105,14 @@ _PHASE_RANK = {phase: rank for rank, phase in enumerate(BuildPhase)}
 def apply_event(state: BuildState, event: BuildEvent) -> BuildState:
     """이벤트를 상태에 반영한다 (제자리 변이 후 동일 객체 반환).
 
-    단조성: 실행 중 위상의 pct가 현재보다 낮으면 무시한다 (역행 방지).
+    단조성: 실행 중 위상의 pct가 현재보다 낮거나 위상 순위가 역행하면
+    무시한다 (pct가 올라도 낮은 위상으로의 복귀는 늦은 워커의 잔향이다).
     터미널 이벤트는 finished_at을 확정한다.
     """
     if is_terminal(state.phase):
         return state
     if not is_terminal(event.phase) and (
-        event.pct < state.pct
-        or (
-            event.pct == state.pct
-            and _PHASE_RANK[event.phase] < _PHASE_RANK[state.phase]
-        )
+        event.pct < state.pct or _PHASE_RANK[event.phase] < _PHASE_RANK[state.phase]
     ):
         return state
     state.phase = event.phase

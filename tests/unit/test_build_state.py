@@ -34,6 +34,16 @@ def test_apply_event_monotonic_guards_regression() -> None:
     # 역행 pct는 무시된다
     apply_event(build, BuildEvent(BuildPhase.EXTRACTING, 10, "k", time.time()))
     assert build.pct == 25
+    # 낮은 위상으로의 복귀는 pct가 올라도 무시된다 (늦은 워커 잔향)
+    apply_event(build, BuildEvent(BuildPhase.EXTRACTING, 50, "k", time.time()))
+    assert (build.phase, build.pct) == (BuildPhase.EXTRACTING, 50)
+    apply_event(build, BuildEvent(BuildPhase.PREPARING, 60, "k", time.time()))
+    assert (build.phase, build.pct) == (BuildPhase.EXTRACTING, 50)
+    # 높은 위상이어도 pct 역행은 무시되고, 전진 이벤트는 적용된다
+    apply_event(build, BuildEvent(BuildPhase.CHUNKING, 40, "k", time.time()))
+    assert (build.phase, build.pct) == (BuildPhase.EXTRACTING, 50)
+    apply_event(build, BuildEvent(BuildPhase.CHUNKING, 55, "k", time.time()))
+    assert (build.phase, build.pct) == (BuildPhase.CHUNKING, 55)
 
 
 def test_terminal_transitions_set_finished() -> None:
