@@ -166,6 +166,17 @@ TRIGGER_FILES = (
     "readme.md",
     "requirements.txt",
     "requirements-win.txt",
+    # Alternate tool-config discovery files: pytest/ruff/mypy prefer these
+    # over pyproject.toml when present, and ruff respects .gitignore, so an
+    # uncommitted one changes gate verdicts exactly like pyproject does.
+    "pytest.ini",
+    "tox.ini",
+    "setup.cfg",
+    "mypy.ini",
+    ".mypy.ini",
+    "ruff.toml",
+    ".ruff.toml",
+    ".gitignore",
 )
 
 # Gating integration files. Each entry is deterministic and Ollama-free; the
@@ -476,6 +487,15 @@ def _touches_ci_scope(files: list[str]) -> bool:
     return False
 
 
+def _is_cache_noise(path: str) -> bool:
+    """Bytecode/cache artifacts under gate trees never steer a gate."""
+    parts = path.replace("\\", "/").split("/")
+    noise_dirs = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
+    if any(part in noise_dirs or part.endswith(".egg-info") for part in parts):
+        return True
+    return path.endswith((".pyc", ".pyo"))
+
+
 def _local_changes() -> list[str]:
     git_queries = (
         ("diff", "--name-only"),
@@ -487,6 +507,30 @@ def _local_changes() -> list[str]:
         output = _git(*args)
         if output:
             files.update(line for line in output.splitlines() if line.strip())
+    # Ignored .py files in gate-run trees still steer local gates (pytest
+    # collects them, mypy/coverage analyze src/) while CI never sees
+    # them. Scoped to the directories ci_parity actually runs; other
+    # ignored artifacts (eval outputs, caches) are not gate inputs.
+    ignored_output = _git(
+        "ls-files",
+        "--others",
+        "--ignored",
+        "--exclude-standard",
+        "--",
+        "src",
+        "tests/unit",
+        "tests/integration",
+        "tests/security",
+        "tests/stability",
+        "tests/e2e",
+        "tests/conftest.py",
+    )
+    if ignored_output:
+        files.update(
+            line
+            for line in ignored_output.splitlines()
+            if line.strip() and line.endswith(".py") and not _is_cache_noise(line)
+        )
     return sorted(files)
 
 

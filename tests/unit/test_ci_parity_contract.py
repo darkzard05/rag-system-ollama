@@ -271,6 +271,85 @@ def test_pre_push_blocks_dirty_readme(tmp_path: Path) -> None:
     assert "Commit or stash these gate-scope paths" in output
 
 
+@pytest.mark.parametrize(
+    "config_name", ["pytest.ini", "mypy.ini", ".ruff.toml", ".gitignore"]
+)
+def test_pre_push_blocks_dirty_tool_config_files(
+    tmp_path: Path, config_name: str
+) -> None:
+    """Tool config discovery prefers pytest.ini/mypy.ini/.ruff.toml over
+    pyproject.toml and ruff respects .gitignore: an uncommitted one must
+    block the push just like a dirty pyproject.toml."""
+    repo = tmp_path / "repo"
+    repo.mkdir(parents=True)
+    config_file = repo / config_name
+    config_file.write_text("initial\n", encoding="utf-8")
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+
+    copied_script = repo / "scripts" / "maintenance" / "ci_parity.py"
+    copied_script.parent.mkdir(parents=True)
+    copied_script.write_text(CI_PY.read_text(encoding="utf-8"), encoding="utf-8")
+
+    git("init", "-q")
+    git("config", "user.email", "test@example.com")
+    git("config", "user.name", "Test")
+    git("add", ".")
+    git("commit", "-q", "-m", "initial")
+    config_file.write_text("changed\n", encoding="utf-8")
+
+    result = subprocess.run(
+        [sys.executable, str(copied_script), "--stage", "pre-push"],
+        cwd=repo,
+        capture_output=True,
+        check=False,
+    )
+    output = (result.stdout + result.stderr).decode("utf-8", errors="replace")
+
+    assert result.returncode == 1
+    assert config_name in output
+
+
+def test_pre_push_blocks_ignored_gate_tree_files(tmp_path: Path) -> None:
+    """A gitignored file under tests/unit/ is collected by local pytest but
+    absent in CI; the dirty guard must still block on it."""
+    repo = tmp_path / "repo"
+    tests_dir = repo / "tests" / "unit"
+    tests_dir.mkdir(parents=True)
+    (repo / ".gitignore").write_text(
+        "tests/unit/ignored_probe_test.py\n", encoding="utf-8"
+    )
+    (tests_dir / "test_ok.py").write_text("def test_ok(): pass\n", encoding="utf-8")
+    (tests_dir / "ignored_probe_test.py").write_text(
+        "def test_probe(): pass\n", encoding="utf-8"
+    )
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+
+    copied_script = repo / "scripts" / "maintenance" / "ci_parity.py"
+    copied_script.parent.mkdir(parents=True)
+    copied_script.write_text(CI_PY.read_text(encoding="utf-8"), encoding="utf-8")
+
+    git("init", "-q")
+    git("config", "user.email", "test@example.com")
+    git("config", "user.name", "Test")
+    git("add", ".")
+    git("commit", "-q", "-m", "initial")
+
+    result = subprocess.run(
+        [sys.executable, str(copied_script), "--stage", "pre-push"],
+        cwd=repo,
+        capture_output=True,
+        check=False,
+    )
+    output = (result.stdout + result.stderr).decode("utf-8", errors="replace")
+
+    assert result.returncode == 1
+    assert "ignored_probe_test.py" in output
+
+
 def test_pre_push_never_skips_gates_on_docs_only_range(tmp_path: Path) -> None:
     """A docs-only push range must still attempt the gates.
 
