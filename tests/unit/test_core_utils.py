@@ -1,6 +1,11 @@
+import pytest
 from langchain_core.documents import Document
 
-from common.utils import normalize_latex_delimiters
+from common.utils import (
+    finite_coord_value,
+    normalize_latex_delimiters,
+    replace_file_with_retry,
+)
 from core.graph.graph_builder import _merge_adjacent_chunks
 
 # --- Test _merge_adjacent_chunks ---
@@ -109,3 +114,35 @@ def test_normalize_latex_preserves_inline_code():
 def test_normalize_latex_converts_outside_code():
     result = normalize_latex_delimiters("before \\[y=ax\\] after")
     assert "$$y=ax$$" in result
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (3, 3.0),
+        (2.5, 2.5),
+        (-1.5, -1.5),
+        (10**18, float(10**18)),
+        (True, None),
+        ("3", None),
+        (None, None),
+        (10**19, None),
+        (float("inf"), None),
+        (float("nan"), None),
+        ([1.0], None),
+    ],
+)
+def test_finite_coord_value(value, expected):
+    assert finite_coord_value(value) == expected
+
+
+def test_replace_file_with_retry_replaces_and_cleans_temp(tmp_path):
+    target = tmp_path / "doc.pdf"
+    target.write_bytes(b"old")
+    tmp = tmp_path / "doc.pdf.tmp"
+    tmp.write_bytes(b"new")
+
+    replace_file_with_retry(tmp, target)
+
+    assert target.read_bytes() == b"new"
+    assert not tmp.exists()
