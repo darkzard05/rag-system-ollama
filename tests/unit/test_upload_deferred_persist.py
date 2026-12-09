@@ -308,3 +308,25 @@ def test_cleanup_orphan_uploads_respects_ttl_and_references():
         assert not stale.exists()
         assert fresh.exists(), "TTL 이내 파일은 건드리지 않아야 함"
         assert referenced.exists(), "살아 있는 세션의 파일은 건드리지 않아야 함"
+
+
+def test_cleanup_orphan_uploads_skips_entries_whose_stat_fails():
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        fresh = Path(tmp_dir) / "upload_freshstat.pdf"
+        fresh.write_bytes(b"%PDF-1.4 orphan")
+
+        real_stat = Path.stat
+
+        def flaky_stat(self: Path, *args: object, **kwargs: object) -> object:
+            if self.name == fresh.name:
+                raise OSError("simulated stat failure")
+            return real_stat(self, *args, **kwargs)
+
+        with (
+            patch("src.main.FilePathConstants.TEMP_DIR", tmp_dir),
+            patch.object(Path, "stat", flaky_stat),
+        ):
+            removed = main_module._cleanup_orphan_uploads()
+
+        assert removed == 0
+        assert fresh.exists(), "stat 실패 항목은 나이와 무관하게 건드리지 않아야 함"
