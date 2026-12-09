@@ -392,15 +392,19 @@ def _build_steps() -> list[Step]:
 def _git(*args: str) -> str | None:
     try:
         result = subprocess.run(
-            ["git", *args],
+            # quotePath=false: non-ASCII paths come back raw instead of
+            # C-style quoted ("src/caf\303\251.py"), which the prefix
+            # matching in _touches_ci_scope would miss. Decode as UTF-8
+            # explicitly: locale decoding (e.g. cp949 on Korean Windows)
+            # would mangle the raw bytes git emits.
+            ["git", "-c", "core.quotePath=false", *args],
             cwd=str(ROOT_DIR),
             capture_output=True,
-            text=True,
             check=True,
         )
     except (OSError, subprocess.CalledProcessError):
         return None
-    return result.stdout
+    return result.stdout.decode("utf-8", errors="replace")
 
 
 def _changed_files() -> list[str] | None:

@@ -182,6 +182,41 @@ def test_pre_push_blocks_dirty_gate_files(tmp_path: Path) -> None:
     assert "src/tracked.py" in output
 
 
+def test_pre_push_blocks_dirty_non_ascii_gate_files(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    src = repo / "src"
+    src.mkdir(parents=True)
+    tracked = src / "café.py"
+    tracked.write_text("VALUE = 1\n", encoding="utf-8")
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+
+    # Commit the copied script too: left untracked it would itself trip the
+    # dirty guard (scripts/ is gate scope) and mask the café.py path check.
+    copied_script = repo / "scripts" / "maintenance" / "ci_parity.py"
+    copied_script.parent.mkdir(parents=True)
+    copied_script.write_text(CI_PY.read_text(encoding="utf-8"), encoding="utf-8")
+
+    git("init", "-q")
+    git("config", "user.email", "test@example.com")
+    git("config", "user.name", "Test")
+    git("add", ".")
+    git("commit", "-q", "-m", "initial")
+    tracked.write_text("VALUE = 2\n", encoding="utf-8")
+
+    result = subprocess.run(
+        [sys.executable, str(copied_script), "--stage", "pre-push"],
+        cwd=repo,
+        capture_output=True,
+        check=False,
+    )
+    output = (result.stdout + result.stderr).decode("utf-8", errors="replace")
+
+    assert result.returncode == 1
+    assert "Commit or stash these gate-scope paths" in output
+
+
 def test_ci_path_filters_include_gating_files() -> None:
     workflow = _load_yaml(ROOT / ".github" / "workflows" / "ci.yml")
     # PyYAML resolves the bare `on:` key to boolean True.
