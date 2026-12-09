@@ -569,11 +569,12 @@ def _extract_json_string(
     return None, start
 
 
-def _find_json_object_end(blob: str, start: int) -> int:
-    """Match the closing brace of one JSON object, ignoring braces in strings.
+def _find_json_container_end(blob: str, start: int, open_ch: str, close_ch: str) -> int:
+    """Match one JSON container's close, ignoring brackets inside strings.
 
-    ``start`` points inside an object (at a field name), so the opening brace
-    is already behind the cursor and the object starts at depth 1.
+    ``start`` points inside the container (its opening bracket already
+    consumed), so the container starts at depth 1. Returns -1 when the
+    container is never closed.
     """
     depth = 1
     in_string = False
@@ -590,13 +591,22 @@ def _find_json_object_end(blob: str, start: int) -> int:
             continue
         if ch == '"':
             in_string = True
-        elif ch == "{":
+        elif ch == open_ch:
             depth += 1
-        elif ch == "}":
+        elif ch == close_ch:
             depth -= 1
             if depth == 0:
                 return i
     return -1
+
+
+def _find_json_object_end(blob: str, start: int) -> int:
+    """Match the closing brace of one JSON object, ignoring braces in strings.
+
+    ``start`` points inside an object (at a field name), so the opening brace
+    is already behind the cursor and the object starts at depth 1.
+    """
+    return _find_json_container_end(blob, start, "{", "}")
 
 
 def _find_json_array_end(blob: str, start: int) -> int:
@@ -605,28 +615,7 @@ def _find_json_array_end(blob: str, start: int) -> int:
     ``start`` is inside an array (its opening ``[`` already consumed), so the
     array begins at depth 1. Returns -1 when the array is never closed.
     """
-    depth = 1
-    in_string = False
-    escaped = False
-    for i in range(start, len(blob)):
-        ch = blob[i]
-        if in_string:
-            if escaped:
-                escaped = False
-            elif ch == "\\":
-                escaped = True
-            elif ch == '"':
-                in_string = False
-            continue
-        if ch == '"':
-            in_string = True
-        elif ch == "[":
-            depth += 1
-        elif ch == "]":
-            depth -= 1
-            if depth == 0:
-                return i
-    return -1
+    return _find_json_container_end(blob, start, "[", "]")
 
 
 def _find_unclosed_array_bound(blob: str, array_open: int) -> int:
