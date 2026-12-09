@@ -72,7 +72,10 @@ async def test_stream_unexpected_exception_yields_sse_error_not_500(
             text = body.decode("utf-8")
 
     assert "event: error" in text
-    assert "boom-unexpected" in text
+    assert "boom-unexpected" not in text, (
+        "원본 예외 문자열은 클라이언트에 노출하지 않는다"
+    )
+    assert "질의 처리 중 오류가 발생했습니다." in text
     assert "event: end" in text
 
 

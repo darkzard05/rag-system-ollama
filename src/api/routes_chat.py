@@ -220,7 +220,7 @@ async def stream_query_rag(
             # fail-closed for construction: VectorStoreError 등이 astream 호출
             # 단계에서 나도 스트림을 끊지 않고 SSE [error]+[end]로 격리한다.
             logger.error(f"Streaming setup error (Session: {sid}): {e}", exc_info=True)
-            yield sse_handler.format_sse_error(str(e))
+            yield sse_handler.format_sse_error("질의 처리 중 오류가 발생했습니다.")
             yield sse_handler.format_sse_event("end", {"status": "done"}, event_counter)
             return
         waiter: asyncio.Task[Any] | None = None
@@ -319,7 +319,7 @@ async def stream_query_rag(
         # mid-stream. Broad by design; exc_info=True keeps it diagnosable.
         except Exception as e:
             logger.error(f"Streaming error (Session: {sid}): {e}", exc_info=True)
-            yield sse_handler.format_sse_error(str(e))
+            yield sse_handler.format_sse_error("질의 처리 중 오류가 발생했습니다.")
             # 클라이언트가 [error] 후 [end]를 받아야 연결을 해제(블로킹 해제)한다.
             yield sse_handler.format_sse_event("end", {"status": "done"}, event_counter)
         finally:

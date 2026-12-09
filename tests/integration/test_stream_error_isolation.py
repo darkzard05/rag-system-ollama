@@ -84,4 +84,7 @@ async def test_vector_store_error_yields_sse_error_event(
 
     assert resp.status_code == 200
     assert "event: error" in resp.text
-    assert "파일 해시 없음" in resp.text
+    assert "파일 해시 없음" not in resp.text, (
+        "원본 예외 문자열은 클라이언트에 노출하지 않는다"
+    )
+    assert "질의 처리 중 오류가 발생했습니다." in resp.text

@@ -64,7 +64,10 @@ async def test_stream_error_does_not_affect_subsequent_request(
             assert resp.status_code == 200
             first_text = (await resp.aread()).decode("utf-8")
     assert "event: error" in first_text
-    assert "isolation-boom" in first_text
+    assert "isolation-boom" not in first_text, (
+        "원본 예외 문자열은 클라이언트에 노출하지 않는다"
+    )
+    assert "질의 처리 중 오류가 발생했습니다." in first_text
 
     async def _ok(self, query, model_name=None):
         async def _gen():
