@@ -42,6 +42,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass
+from importlib import metadata
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
@@ -90,6 +91,19 @@ VERSION_TOOLS: dict[str, tuple[str, str]] = {
     "pip-audit": ("pip-audit", "pip_audit"),
     "pytest": ("pytest", "pytest"),
 }
+
+# Distributions with no --version entry point whose installed version
+# changes gate verdicts: pytest-cov/coverage decide the coverage gate and
+# the types-* stubs decide which mypy errors exist at all. Checked against
+# the ci-tools.txt pins in the sys.executable environment -- the same env
+# the module-form mypy/pytest gates run in and the install hint targets.
+DIST_VERSION_TOOLS: tuple[str, ...] = (
+    "pytest-cov",
+    "coverage",
+    "types-PyYAML",
+    "types-psutil",
+    "types-requests",
+)
 
 OS_ENV_ALLOWLIST = (
     "PATH",  # executable lookup on both platforms
@@ -278,6 +292,18 @@ def _preflight_tool_versions() -> bool:
         actual = _installed_tool_version(argv)
         if actual != expected:
             problems.append(f"{name}: installed {actual}, expected {expected}")
+
+    for dist in DIST_VERSION_TOOLS:
+        expected = pins.get(dist.lower())
+        if expected is None:
+            problems.append(f"{dist}: no pin in {CI_TOOLS_FILE.name}")
+            continue
+        try:
+            actual = metadata.version(dist)
+        except metadata.PackageNotFoundError:
+            actual = "<missing>"
+        if actual != expected:
+            problems.append(f"{dist}: installed {actual}, expected {expected}")
 
     if not problems:
         return True

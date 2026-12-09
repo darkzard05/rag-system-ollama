@@ -296,6 +296,19 @@ def test_ci_path_filters_include_gating_files() -> None:
         assert not missing, f"{event} paths missing: {missing}"
 
 
+def test_dist_preflight_covers_env_sensitive_dists() -> None:
+    pins = ci_parity._pinned_tool_versions()
+    missing = [
+        dist for dist in ci_parity.DIST_VERSION_TOOLS if dist.lower() not in pins
+    ]
+    assert not missing, f"DIST_VERSION_TOOLS without ci-tools pin: {missing}"
+    # The stub set is the point: each must be checked so a missing local
+    # stub fails preflight loudly instead of passing mypy on Any.
+    assert {"types-pyyaml", "types-psutil", "types-requests"} <= {
+        dist.lower() for dist in ci_parity.DIST_VERSION_TOOLS
+    }
+
+
 def test_mypy_step_targets_ci_platform_via_module_form() -> None:
     steps = ci_parity._build_steps()
     mypy_steps = [s for s in steps if s.name == "mypy"]
