@@ -335,11 +335,17 @@ TEXT_SPLITTER_CONFIG: dict = _rag_config.get(
 )
 SEMANTIC_CHUNKER_CONFIG: dict = _rag_config.get("semantic_chunker", {"enabled": False})
 
-# 쿼리 캐시 설정 (선택적 opt-in)
+# 쿼리 캐시 설정 (선택적 opt-in — 기본값 off)
+# Semantic hits (similarity >= threshold) replay a previous answer even when
+# the question differs slightly; the speed win only materializes on
+# near-duplicate repeat questions, while a wrong replay is a confident wrong
+# answer. Default off keeps first-request behavior deterministic; enable the
+# "Answer cache" toggle in settings (or query_cache.enabled in config.yml)
+# when the repeat-question workload justifies it.
 _query_cache_config = _rag_config.get("query_cache", {})
 # The settings modal owns this flag at runtime; config.yml no longer carries it.
 QUERY_CACHE_ENABLED: RuntimeSetting = RuntimeSetting(
-    "query_cache_enabled", bool(_query_cache_config.get("enabled", True))
+    "query_cache_enabled", bool(_query_cache_config.get("enabled", False))
 )
 QUERY_CACHE_TTL: int = int(_query_cache_config.get("ttl_seconds", 3600))
 QUERY_CACHE_MIN_CONF: float = float(_query_cache_config.get("min_confidence", 0.85))

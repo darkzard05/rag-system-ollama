@@ -16,9 +16,13 @@ from common.runtime_settings import RuntimeSetting
 
 
 def test_defaults_match_removed_config_keys() -> None:
-    """Removing the YAML keys must not change startup behavior."""
+    """Removed YAML keys keep their pinned startup defaults.
+
+    The query answer cache is the exception: it defaults off (opt-in) so a
+    semantic near-hit can never replay a previous answer by default.
+    """
     assert bool(ENABLE_VECTOR_CACHE) is True
-    assert bool(QUERY_CACHE_ENABLED) is True
+    assert bool(QUERY_CACHE_ENABLED) is False
     assert bool(GRADING_ENABLED) is True
     assert RERANKER_ENGINE == "auto"
     assert "global_cache" not in config_mod._load_config()
