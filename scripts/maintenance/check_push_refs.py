@@ -1,6 +1,6 @@
 """Refuse pushes whose refspecs do not all target the checked-out HEAD.
 
-Reads git pre-push stdin lines (``<local ref> <remote ref> <local sha>
+Reads git pre-push stdin lines (``<local ref> <local sha> <remote ref>
 <remote sha>`` per ref) and exits 1 when any pushed local commit differs
 from HEAD: the pre-push gates execute on the checked-out tree, so a
 refspec naming another commit would push a tree that was never gated.
@@ -47,7 +47,7 @@ def main() -> int:
         if len(parts) != 4:
             violations.append(f"malformed pre-push line: {line!r}")
             continue
-        local_ref, remote_ref, local_sha, remote_sha = parts
+        local_ref, local_sha, remote_ref, remote_sha = parts
         if set(local_sha) == {"0"}:
             continue  # deletion: nothing lands on the remote to gate
         if local_sha == remote_sha:

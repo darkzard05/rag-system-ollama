@@ -76,7 +76,7 @@ def _check_refs(root: Path, stdin_text: str) -> subprocess.CompletedProcess[str]
 def test_head_refspec_passes(tmp_path: Path) -> None:
     root, main_tip, _ = _build_repo(tmp_path)
 
-    result = _check_refs(root, f"refs/heads/main refs/heads/main {main_tip} {ZERO}\n")
+    result = _check_refs(root, f"refs/heads/main {main_tip} refs/heads/main {ZERO}\n")
 
     assert result.returncode == 0, result.stderr
 
@@ -85,7 +85,7 @@ def test_other_refspec_fails(tmp_path: Path) -> None:
     root, _, other_tip = _build_repo(tmp_path)
 
     result = _check_refs(
-        root, f"refs/heads/other refs/heads/other {other_tip} {ZERO}\n"
+        root, f"refs/heads/other {other_tip} refs/heads/other {ZERO}\n"
     )
 
     assert result.returncode == 1
@@ -95,8 +95,8 @@ def test_other_refspec_fails(tmp_path: Path) -> None:
 def test_mixed_refspecs_fail(tmp_path: Path) -> None:
     root, main_tip, other_tip = _build_repo(tmp_path)
     lines = (
-        f"refs/heads/main refs/heads/main {main_tip} {ZERO}\n"
-        f"refs/heads/other refs/heads/other {other_tip} {ZERO}\n"
+        f"refs/heads/main {main_tip} refs/heads/main {ZERO}\n"
+        f"refs/heads/other {other_tip} refs/heads/other {ZERO}\n"
     )
 
     result = _check_refs(root, lines)
@@ -108,7 +108,7 @@ def test_deletion_and_empty_input_pass(tmp_path: Path) -> None:
     root, _, other_tip = _build_repo(tmp_path)
 
     deletion = _check_refs(
-        root, f"refs/heads/other refs/heads/other {ZERO} {other_tip}\n"
+        root, f"refs/heads/other {ZERO} refs/heads/other {other_tip}\n"
     )
     empty = _check_refs(root, "")
 
