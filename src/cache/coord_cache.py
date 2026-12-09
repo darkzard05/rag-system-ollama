@@ -205,11 +205,15 @@ class CoordCacheManager:
     _worker_task: asyncio.Task | None
     _eviction_task: asyncio.Task | None
     _schema_ready: bool
+    _schema_ready_db: str | None
     _eviction_started: bool
     _owner_loop: asyncio.AbstractEventLoop | None
     _owner_thread: threading.Thread | None
     _write_generations: dict[str, int]
     _global_write_generation: int
+    _sync_local: threading.local
+    _sync_conns: set[sqlite3.Connection]
+    _sync_conns_lock: threading.Lock
 
     def __new__(cls) -> "CoordCacheManager":
         if cls._instance is None:
@@ -224,11 +228,15 @@ class CoordCacheManager:
             cls._instance._worker_task = None
             cls._instance._eviction_task = None
             cls._instance._schema_ready = False
+            cls._instance._schema_ready_db = None
             cls._instance._eviction_started = False
             cls._instance._owner_loop = None
             cls._instance._owner_thread = None
             cls._instance._write_generations = {}
             cls._instance._global_write_generation = 0
+            cls._instance._sync_local = threading.local()
+            cls._instance._sync_conns = set()
+            cls._instance._sync_conns_lock = threading.Lock()
         return cls._instance
 
     def _create_schema_sync(self) -> None:
@@ -238,6 +246,10 @@ class CoordCacheManager:
             logger.info(f"좌표 캐시 디렉토리 생성: {COORD_CACHE_DIR}")
 
         with sqlite3.connect(COORD_CACHE_DB) as conn:
+            # WAL is a persistent property of the DB file; once set here the
+            # sync write paths inherit it (their synchronous=NORMAL below
+            # still applies per connection, matching the async path).
+            _ = conn.execute("PRAGMA journal_mode=WAL")
             _ = conn.execute("""
                 CREATE TABLE IF NOT EXISTS coords (
                     file_hash TEXT,
@@ -254,6 +266,83 @@ class CoordCacheManager:
             _ = conn.execute(_ANNOTATION_MEMO_DDL)
             _ = conn.execute(_ANNOTATION_MEMO_INDEX_DDL)
             conn.commit()
+
+    def _schema_is_ready(self) -> bool:
+        """True when the schema was already created for the current DB path.
+
+        The DB path is module-level config that tests swap per case, so the
+        ready flag is keyed to the path it was proven against.
+        """
+        return self._schema_ready and self._schema_ready_db == str(COORD_CACHE_DB)
+
+    def _mark_schema_ready(self) -> None:
+        self._schema_ready = True
+        self._schema_ready_db = str(COORD_CACHE_DB)
+
+    def _ensure_schema_sync(self) -> None:
+        """Create the schema once per DB path (sync write paths).
+
+        Re-running the DDL on every page save cost a connect plus four
+        statements and a commit per call; creation is idempotent, so
+        concurrent first callers racing here stay harmless.
+        """
+        if self._schema_is_ready():
+            return
+        self._create_schema_sync()
+        self._mark_schema_ready()
+
+    def _create_schema_quietly(self, context: str) -> None:
+        """``no such table`` recovery shared by the sync read paths."""
+        try:
+            self._ensure_schema_sync()
+        except (OSError, sqlite3.Error) as schema_e:
+            logger.debug("%s 스키마 생성 실패: %s", context, schema_e)
+
+    def _sync_write_conn(self) -> sqlite3.Connection:
+        """Thread-local persistent connection for the sync write paths.
+
+        Opening and closing a WAL connection per save pays a checkpoint on
+        every last-connection close (~12ms measured vs ~0.15ms persistent),
+        dwarfing the insert itself. The connection is keyed to the DB path
+        so a swapped ``COORD_CACHE_DB`` (tests) reopens instead of writing
+        to the old file. Reads stay connect-per-call: they hold no snapshot
+        across calls and a fresh connection can never go stale.
+        """
+        path = str(COORD_CACHE_DB)
+        conn = getattr(self._sync_local, "conn", None)
+        if conn is not None and getattr(self._sync_local, "path", None) == path:
+            return conn
+        fresh = sqlite3.connect(path, check_same_thread=False)
+        try:
+            fresh.execute("PRAGMA journal_mode=WAL")
+            fresh.execute("PRAGMA synchronous=NORMAL")
+            fresh.execute("PRAGMA busy_timeout=5000")
+        except BaseException:
+            fresh.close()
+            raise
+        with self._sync_conns_lock:
+            self._sync_conns.add(fresh)
+        self._sync_local.conn = fresh
+        self._sync_local.path = path
+        return fresh
+
+    def _rollback_sync_write(self) -> None:
+        """Undo a failed sync insert so the persistent connection stays clean."""
+        conn = getattr(self._sync_local, "conn", None)
+        if conn is not None:
+            with contextlib.suppress(sqlite3.Error):
+                conn.rollback()
+
+    def _close_sync_connections(self) -> None:
+        """Close every thread-local sync write connection (shutdown path)."""
+        with self._sync_conns_lock:
+            conns = list(self._sync_conns)
+            self._sync_conns.clear()
+        for conn in conns:
+            with contextlib.suppress(sqlite3.Error):
+                conn.close()
+        self._sync_local.conn = None
+        self._sync_local.path = None
 
     # -- owner 이벤트 루프 --------------------------------------------------
 
@@ -339,7 +428,7 @@ class CoordCacheManager:
         if self._schema_ready:
             return
         await asyncio.to_thread(self._create_schema_sync)
-        self._schema_ready = True
+        self._mark_schema_ready()
         if not self._eviction_started:
             self._eviction_started = True
             self._eviction_task = asyncio.create_task(self.start_eviction_loop())
@@ -758,10 +847,7 @@ class CoordCacheManager:
                 row = cursor.fetchone()
         except sqlite3.OperationalError as e:
             if "no such table" in str(e):
-                try:
-                    self._create_schema_sync()
-                except (OSError, sqlite3.Error) as schema_e:
-                    logger.debug(f"좌표 캐시 스키마 생성 실패: {schema_e}")
+                self._create_schema_quietly("좌표 캐시")
             else:
                 logger.debug(f"좌표 캐시 조회 실패 ({file_hash}, p{page_num}): {e}")
             return None
@@ -790,7 +876,7 @@ class CoordCacheManager:
             return False
         normalized = [to_coord5(w) for w in coords]
         try:
-            self._create_schema_sync()
+            self._ensure_schema_sync()
         except (OSError, sqlite3.Error) as e:
             logger.debug(f"좌표 캐시 스키마 생성 실패: {e}")
             return False
@@ -802,13 +888,14 @@ class CoordCacheManager:
         try:
             if not COORD_CACHE_DIR.exists():
                 COORD_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-            with sqlite3.connect(COORD_CACHE_DB) as conn:
-                _ = conn.execute(
-                    "INSERT OR REPLACE INTO coords (file_hash, page_num, coords, created_at) VALUES (?, ?, ?, ?)",
-                    (file_hash, page_num, blob, time.time()),
-                )
-                conn.commit()
+            conn = self._sync_write_conn()
+            _ = conn.execute(
+                "INSERT OR REPLACE INTO coords (file_hash, page_num, coords, created_at) VALUES (?, ?, ?, ?)",
+                (file_hash, page_num, blob, time.time()),
+            )
+            conn.commit()
         except (sqlite3.Error, OSError) as e:
+            self._rollback_sync_write()
             logger.debug(f"좌표 캐시 저장 실패 ({file_hash}, p{page_num}): {e}")
             return False
         return True
@@ -834,10 +921,7 @@ class CoordCacheManager:
                 row = cursor.fetchone()
         except sqlite3.OperationalError as e:
             if "no such table" in str(e):
-                try:
-                    self._create_schema_sync()
-                except (OSError, sqlite3.Error) as schema_e:
-                    logger.debug(f"메모 스키마 생성 실패: {schema_e}")
+                self._create_schema_quietly("메모")
             else:
                 logger.debug(f"메모 조회 실패 ({file_hash}, p{page_num}): {e}")
             return None
@@ -874,7 +958,7 @@ class CoordCacheManager:
         if valid is None or (annotations and not valid):
             return False
         try:
-            self._create_schema_sync()
+            self._ensure_schema_sync()
         except (OSError, sqlite3.Error) as e:
             logger.debug(f"메모 스키마 생성 실패: {e}")
             return False
@@ -884,15 +968,16 @@ class CoordCacheManager:
             logger.debug(f"메모 직렬화 실패 ({file_hash}, p{page_num}): {e}")
             return False
         try:
-            with sqlite3.connect(COORD_CACHE_DB) as conn:
-                _ = conn.execute(
-                    "INSERT OR REPLACE INTO annotation_memo "
-                    "(file_hash, page_num, normtext_hash, annotations, created_at) "
-                    "VALUES (?, ?, ?, ?, ?)",
-                    (file_hash, page_num, normtext_hash, blob, time.time()),
-                )
-                conn.commit()
+            conn = self._sync_write_conn()
+            _ = conn.execute(
+                "INSERT OR REPLACE INTO annotation_memo "
+                "(file_hash, page_num, normtext_hash, annotations, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (file_hash, page_num, normtext_hash, blob, time.time()),
+            )
+            conn.commit()
         except (sqlite3.Error, OSError) as e:
+            self._rollback_sync_write()
             logger.debug(f"메모 저장 실패 ({file_hash}, p{page_num}): {e}")
             return False
         return True
@@ -1023,6 +1108,7 @@ class CoordCacheManager:
         초기화합니다. (이전 루프에 묶인 _conn_lock/_queue는 다음 루프에서
         "different event loop" 오류를 유발합니다)
         """
+        self._close_sync_connections()
         if self._owner_loop is None:
             return
         await self._submit(self._close_impl())
@@ -1036,6 +1122,7 @@ class CoordCacheManager:
         # 반환해 eviction 루프가 영구 비활성됩니다 (worker는 _ensure_worker_started가
         # _worker_task is None으로 재시작하지만 eviction은 재시작되지 않았음).
         self._schema_ready = False
+        self._schema_ready_db = None
         self._eviction_started = False
 
     async def _close_impl(self) -> None:
