@@ -61,6 +61,24 @@ def test_new_chat_discards_prewarm_plans_for_the_session() -> None:
             rp._PREWARM_TURN_FUTURE.pop(key, None)
 
 
+def test_session_sequence_registry_is_bounded() -> None:
+    from ui.components import reference_plan as rp
+
+    sid = "stream-html-newchat-seqbound"
+    try:
+        with rp._registry_lock:
+            for i in range(rp._MAX_SESSION_SEQS + 88):
+                rp._PREWARM_SESSION_SEQ[f"{sid}-{i}"] = i
+            rp._evict_if_needed_locked()
+            assert len(rp._PREWARM_SESSION_SEQ) <= rp._MAX_SESSION_SEQS
+            assert f"{sid}-0" not in rp._PREWARM_SESSION_SEQ
+            assert f"{sid}-{rp._MAX_SESSION_SEQS + 87}" in rp._PREWARM_SESSION_SEQ
+    finally:
+        with rp._registry_lock:
+            for key in [k for k in rp._PREWARM_SESSION_SEQ if k.startswith(sid)]:
+                del rp._PREWARM_SESSION_SEQ[key]
+
+
 def test_timeline_prunes_stale_stream_html_caches(monkeypatch) -> None:
     sid = "stream-html-prune"
     _seed_session(sid)

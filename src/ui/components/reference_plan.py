@@ -52,6 +52,9 @@ PREWARM_WAIT_S = 10.0
 #: 레지스트리 상한 (턴 종료 후 정리되지만 방어용으로 유지).
 _MAX_ACTIVE_PLANS = 64
 _MAX_PREWARM_FUTURES = 16
+#: Session-sequence bound: one int per session that ever submitted would
+#: otherwise grow without limit on a long-lived server.
+_MAX_SESSION_SEQS = 512
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,12 +269,14 @@ def _evict_if_needed_locked() -> None:
         _PREWARM_TURN_HASH.pop(next(iter(_PREWARM_TURN_HASH)))
     while len(_PREWARM_TURN_FUTURE) > _MAX_ACTIVE_PLANS:
         _PREWARM_TURN_FUTURE.pop(next(iter(_PREWARM_TURN_FUTURE)))
-    # Submission-sequence registries are deliberately not evicted here:
-    # evicting a session's latest sequence would silently disable the
-    # cross-turn guard for its still-pending callbacks (missing reads as
-    # pass). Turn sequences are dropped when their subscription completes
-    # (see _forget_subscription); session sequences are one int per
-    # session id that ever submitted.
+    # Turn sequences are dropped when their subscription completes (see
+    # _forget_subscription). Session sequences are bounded too: evicting
+    # an old session's latest sequence weakens only the cross-turn guard
+    # for that session's still-pending callbacks (missing reads as pass),
+    # while the turn-future tombstone and generation checks still apply;
+    # at 512 remembered sessions the unbounded-growth risk outweighs it.
+    while len(_PREWARM_SESSION_SEQ) > _MAX_SESSION_SEQS:
+        _PREWARM_SESSION_SEQ.pop(next(iter(_PREWARM_SESSION_SEQ)))
 
 
 def _discard_subscriptions_locked(docs_signature: str) -> None:
