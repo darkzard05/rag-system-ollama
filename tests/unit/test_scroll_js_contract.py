@@ -12,7 +12,7 @@
 from unittest.mock import patch
 
 import ui.ui as ui_module
-from ui.components.autoscroll_stick import BOTTOM_STICK_PX
+from ui.components.chat_autoscroll import BOTTOM_STICK_PX
 
 
 def _js_source() -> str:

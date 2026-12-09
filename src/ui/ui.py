@@ -118,7 +118,7 @@ def inject_custom_css() -> None:
     inject_header_height_script()
 
     from core.session import SessionManager
-    from ui.components.autoscroll_stick import BOTTOM_STICK_PX
+    from ui.components.chat_autoscroll import BOTTOM_STICK_PX
     from ui.strings import set_lang, t
 
     css_json = json.dumps(css_content)
