@@ -512,10 +512,10 @@ def test_every_group_resolves_to_steps(step_group: str) -> None:
     assert [s for s in steps if s.group == step_group]
 
 
-def test_lint_job_checks_out_pr_head_for_docs_drift() -> None:
-    """pull_request otherwise checks out a synthetic merge commit whose
-    history (and merge date) differs from the PR head the readme Last
-    Updated was rendered against, diverging docs-drift."""
+def test_lint_job_uses_default_checkout() -> None:
+    """No docs-drift section derives from git history anymore, so the lint
+    job needs no special checkout ref or fetch depth: the default
+    (merge-result on pull_request) tree is what gets analyzed."""
     workflow = _load_yaml(ROOT / ".github" / "workflows" / "ci.yml")
     steps = workflow["jobs"]["lint-and-static-analysis"]["steps"]
     checkout = [
@@ -523,8 +523,8 @@ def test_lint_job_checks_out_pr_head_for_docs_drift() -> None:
     ]
     assert len(checkout) == 1
     with_block = checkout[0].get("with") or {}
-    assert with_block.get("fetch-depth") == 0
-    assert "pull_request.head.sha" in str(with_block.get("ref", ""))
+    assert "ref" not in with_block
+    assert "fetch-depth" not in with_block
 
 
 def test_ci_python_version_matches_workflow() -> None:

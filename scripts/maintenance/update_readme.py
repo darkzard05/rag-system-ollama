@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import os
 import re
-import subprocess
 import sys
 import tempfile
 from collections.abc import Callable
@@ -17,16 +16,6 @@ import yaml
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 README_PATH = ROOT_DIR / "readme.md"
-
-# Git pathspecs for the Last Updated date. readme.md is deliberately absent:
-# including it would make the date chase its own writes and never converge.
-# assets is absent too, so refreshing a screenshot does not invalidate the date.
-GIT_DATE_PATHS = (
-    "requirements/base.txt",
-    "config.yml",
-    "src/ui",
-    "src/main.py",
-)
 
 LEGACY_EMBEDDING_MODEL = "nomic-embed-text"
 
@@ -41,7 +30,6 @@ class Context:
     requirements: dict[str, str]
     config: dict[str, Any]
     coverage: int
-    git_date: str
 
 
 class Section(NamedTuple):
@@ -193,57 +181,12 @@ def _load_config(path: Path) -> dict[str, Any]:
     return data
 
 
-def _git_date(repo: Path) -> str:
-    # A shallow checkout makes `git log` path filtering stop at the shallow
-    # boundary commit, yielding a wrong (too new) date instead of failing:
-    # a readme rendered there passes locally and fails a full checkout.
-    # Fail loudly instead of rendering a history-dependent date.
-    try:
-        shallow_probe = subprocess.run(
-            ["git", "rev-parse", "--is-shallow-repository"],
-            cwd=str(repo),
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        shallow_probe = None
-    if (
-        shallow_probe is not None
-        and shallow_probe.returncode == 0
-        and shallow_probe.stdout.strip() == "true"
-    ):
-        raise SyncError(
-            f"refusing to derive Last Updated in shallow checkout {repo}: "
-            "shallow history picks the wrong commit; "
-            "run 'git fetch --unshallow' and retry"
-        )
-    try:
-        # --no-merges: a synthetic PR merge commit must never be the picked
-        # commit (its committer date exists in no PR-head history).
-        result = subprocess.run(
-            ["git", "log", "-1", "--no-merges", "--format=%cs", "--", *GIT_DATE_PATHS],
-            cwd=str(repo),
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return "unknown"
-    if result.returncode != 0:
-        return "unknown"
-    return result.stdout.strip() or "unknown"
-
-
 def _build_context(repo: Path) -> Context:
     return Context(
         repo=repo,
         requirements=_parse_requirements(repo / "requirements" / "base.txt"),
         config=_load_config(repo / "config.yml"),
         coverage=_parse_coverage(repo / "scripts" / "maintenance" / "ci_parity.py"),
-        git_date=_git_date(repo),
     )
 
 
@@ -374,10 +317,6 @@ def _badges(ctx: Context) -> str:
     )
 
 
-def _last_updated(ctx: Context) -> str:
-    return f"**Last Updated:** {ctx.git_date}"
-
-
 SECTIONS: tuple[Section, ...] = (
     Section(
         "Tech Stack",
@@ -407,7 +346,6 @@ SECTIONS: tuple[Section, ...] = (
         _badges,
         ("config.yml", "src/common/config.py"),
     ),
-    Section("Last Updated", "LAST_UPDATED", _last_updated, GIT_DATE_PATHS),
 )
 
 

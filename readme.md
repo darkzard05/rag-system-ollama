@@ -166,6 +166,3 @@ Each run writes `reports/eval_quality_<tag>_<ts>.json` and `.md` with per-questi
 
 ## 📄 License
 MIT License - Developed by **darkzard05**.
-<!-- LAST_UPDATED_START -->
-**Last Updated:** 2026-12-09
-<!-- LAST_UPDATED_END -->

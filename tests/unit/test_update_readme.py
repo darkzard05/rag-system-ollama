@@ -44,10 +44,6 @@ managed
 <!-- BADGES_START -->
 managed
 <!-- BADGES_END -->
-
-<!-- LAST_UPDATED_START -->
-managed
-<!-- LAST_UPDATED_END -->
 """
 
 REQUIREMENTS = """streamlit==1.66.1
@@ -206,16 +202,18 @@ def test_generated_values_come_from_sources(repo: Path) -> None:
     assert "ollama pull nomic-embed-text-v2-moe" in text
 
 
-def test_shallow_checkout_fails_loudly_instead_of_rendering_wrong_date(
-    repo: Path, tmp_path: Path
-) -> None:
+def test_verdict_is_checkout_shape_independent(repo: Path, tmp_path: Path) -> None:
+    """No section derives from git history anymore, so full, shallow, and
+    grafted checkouts of the same tree must all pass --check."""
+
     def git(root: Path, *args: str) -> None:
         subprocess.run(
             ["git", *args], cwd=root, check=True, capture_output=True, text=True
         )
 
-    # git does not track empty dirs; src/ui must carry a file into the clone.
+    # git does not track empty dirs; src/ui must carry a file into clones.
     (repo / "src" / "ui" / "probe.txt").write_text("x\n", encoding="utf-8")
+    assert _run(repo, "--write").returncode == 0
     git(repo, "init", "-q")
     git(repo, "config", "user.email", "test@example.com")
     git(repo, "config", "user.name", "Test")
@@ -228,8 +226,16 @@ def test_shallow_checkout_fails_loudly_instead_of_rendering_wrong_date(
         capture_output=True,
         text=True,
     )
+    # Graft HEAD onto nothing: history-rewriting local state must not matter.
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=shallow,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    (shallow / ".git" / "info" / "grafts").write_text(head + "\n", encoding="utf-8")
 
     result = _run(shallow, "--check")
 
-    assert result.returncode == 2
-    assert "shallow" in result.stderr
+    assert result.returncode == 0, result.stdout + result.stderr
