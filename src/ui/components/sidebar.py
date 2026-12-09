@@ -392,7 +392,7 @@ def _render_settings_modal(
     is_swapping_model: bool,
     current_file_name,
     available_models,
-    ollama_reachable: bool,
+    ollama_reachable: bool | None,
 ) -> None:
     """Body of the compact centered settings dialog."""
     if is_generating:
@@ -400,6 +400,18 @@ def _render_settings_modal(
     # Refresh Models writes this key; read it here so a dialog-fragment rerun
     # sees the new list without waiting for the full app to rerun.
     models = st.session_state.get("available_models_list") or available_models
+    reachable = ollama_reachable
+    if not models:
+        # Resolve the model list only now that the dialog is actually open:
+        # fetching it on the first-paint path pulls the whole langchain_ollama
+        # import (measured ~2.6s on the script thread) before the sidebar
+        # exists. The resolver is non-blocking (cache/fallback, no sync HTTP).
+        from core._loaders import resolve_available_models_for_ui
+
+        models, reachable = resolve_available_models_for_ui()
+        st.session_state["available_models_list"] = models
+    elif reachable is None:
+        reachable = True
     _render_settings_internal(
         model_selector_callback,
         embedding_selector_callback,
@@ -409,7 +421,7 @@ def _render_settings_modal(
         is_swapping_model,
         current_file_name,
         models,
-        ollama_reachable,
+        bool(reachable),
         reset_callback=_request_reset_confirm,
     )
 
@@ -423,7 +435,7 @@ def render_pending_dialogs(
     is_swapping_model: bool = False,
     current_file_name=None,
     available_models=None,
-    ollama_reachable: bool = True,
+    ollama_reachable: bool | None = None,
 ) -> None:
     """Render at most one queued modal from the app scope.
 

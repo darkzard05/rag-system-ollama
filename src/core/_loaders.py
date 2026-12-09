@@ -699,6 +699,22 @@ def get_available_models(non_blocking_fallback: bool = False) -> list[str]:
     return models or [DEFAULT_OLLAMA_MODEL, MSG_ERROR_OLLAMA_NOT_RUNNING]
 
 
+def resolve_available_models_for_ui() -> tuple[list[str], bool]:
+    """UI 다이얼로그용 모델 목록 해석: (표시 목록, Ollama 도달 가능 여부).
+
+    non-blocking 캐시 경로만 사용하므로 캐시 미스 시에도 동기 HTTP 없이
+    기본 모델로 즉시 반환한다. 호출 시점의 import 비용(1회성)은 다이얼로그가
+    실제로 열리는 래런에서만 지불한다 — 첫 페인트 전에 호출하면 사이드바
+    렌더가 모델 스택 import(약 2.6s, langchain_ollama)만큼 늦어진다.
+    """
+    from common.config import DEFAULT_OLLAMA_MODEL
+
+    raw = get_available_models(non_blocking_fallback=True)
+    reachable = bool(raw) and MSG_ERROR_OLLAMA_NOT_RUNNING not in raw
+    models = [m for m in raw if m != MSG_ERROR_OLLAMA_NOT_RUNNING]
+    return models or [DEFAULT_OLLAMA_MODEL], reachable
+
+
 def load_llm(model_name: str) -> Any:
     # [최적화] CI/유닛 테스트 환경에서는 Ollama 서버 없이도 동작하도록 가짜 LLM 반환
     if is_test_env():

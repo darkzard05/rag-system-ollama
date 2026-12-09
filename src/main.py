@@ -333,8 +333,9 @@ def _warm_heavy_imports() -> None:
 
     ``streamlit_pdf_viewer`` 는 백그라운드 스레드에서 임포트하면
     ``declare_component`` 가 ScriptRunContext 부재로 등록을 건너뛰어 뷰어가
-    404 가 되므로, ``_warm_ui_component_imports`` 가 스크립트 스레드에서
-    담당한다.
+    404 가 되므로 여기서 예열하지 않는다. PDF가 실제로 렌더되는 첫 뷰어
+    래런에서 스크립트 스레드로 지연 임포트한다(viewer.render_pdf_viewer) —
+    PDF를 열지 않는 세션은 그 임포트(약 1.4s)를 지불하지 않는다.
     """
     from core.session import SessionManager
 
@@ -359,19 +360,6 @@ def _warm_heavy_imports() -> None:
             __import__(mod_name)
         except Exception as exc:
             logger.debug(f"[WARMUP] {mod_name} import skipped: {exc}")
-
-
-def _warm_ui_component_imports() -> None:
-    """ScriptRunContext 가 살아 있는 스크립트 스레드에서 PDF 뷰어 컴포넌트를 예열.
-
-    백그라운드 스레드 임포트는 컴포넌트 등록을 건너뛰어(404) 회귀를 만든다.
-    첫 화면 렌더 직후 스크립트 스레드에서 한 번 임포트해 두면, 이후 업로드
-    콜백/뷰어 렌더는 캐시된 모듈을 즉시 사용한다.
-    """
-    try:
-        __import__("streamlit_pdf_viewer")
-    except Exception as exc:
-        logger.debug(f"[WARMUP] streamlit_pdf_viewer import skipped: {exc}")
 
 
 # 프로세스 시작 직후(import 직후) 백그라운드 웜업 — UI 첫 렌더 블로킹 제거.
@@ -1010,7 +998,7 @@ def on_refresh_models() -> None:
 
 
 def _render_app_layout(
-    available_models: list[str] | None = None, ollama_reachable: bool = True
+    available_models: list[str] | None = None, ollama_reachable: bool | None = None
 ) -> None:
     from core.session import SessionManager
     from ui.components.sidebar import render_pending_dialogs, render_settings_content
@@ -1337,12 +1325,11 @@ def main() -> None:
     _ensure_ui_globals()  # baseline state 원자적 동기화
     logger.debug("[PERF] main(): css+globals took %.3fs", time.perf_counter() - _t_main)
 
-    # [최적화] 모델 목록 1회만 조회하여 available_models와 reachable 여부를 동시에 도출
-    current_models = _load_available_models(non_blocking_fallback=True)
-    st.session_state.available_models_list = current_models
-    # `current_models` 는 오류 센티넬이 걸러진 목록이므로 도달 가능 여부를
-    # 판정할 수 없다(항상 True가 됨). 판정은 원본 캐시를 보는 헬퍼에 맡긴다.
-    ollama_reachable = _is_ollama_reachable()
+    # 모델 목록 해석은 첫 페인트 경로에서 하지 않는다: 목록 조회가 끌어오는
+    # langchain_ollama import(약 2.6s, 스크립트 스레드 실측)가 사이드바
+    # 첫 등장을 늦춘다. 목록이 실제로 필요한 것은 설정 다이얼로그뿐이므로
+    # 해석은 다이얼로그가 열리는 래런에서 수행한다
+    # (sidebar._render_settings_modal; non-blocking 캐시 조회라 동기 HTTP 없음).
 
     if SessionManager.get("pdf_file_path") and not SessionManager.get("pdf_processed"):
         SessionManager.set("is_generating_answer", False)
@@ -1351,9 +1338,7 @@ def main() -> None:
     # 메인 블록에 st.error 를 삽입하면 두 컬럼 위에 끼어들어 뷰어를 밀어낸다.
 
     _t_layout = time.perf_counter()
-    _render_app_layout(
-        available_models=current_models, ollama_reachable=ollama_reachable
-    )
+    _render_app_layout(available_models=None, ollama_reachable=None)
     logger.debug(
         "[PERF] main(): _render_app_layout took %.3fs",
         time.perf_counter() - _t_layout,
@@ -1381,8 +1366,6 @@ def main() -> None:
     # 스레드와 GIL을 경합해 첫 페인트가 지연된다.
     _start_model_list_warmup()
     _start_tokenizer_warmup()
-    # 컴포넌트 등록은 ScriptRunContext 가 있는 스크립트 스레드에서만 유효하다.
-    _warm_ui_component_imports()
 
 
 # 빌드 진행 Rerun 제어: 메이저 위상(Phase) 전이 시에만 전역 Rerun을 허용한다.
