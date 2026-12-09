@@ -217,6 +217,42 @@ def test_pre_push_blocks_dirty_non_ascii_gate_files(tmp_path: Path) -> None:
     assert "Commit or stash these gate-scope paths" in output
 
 
+def test_pre_push_blocks_dirty_readme(tmp_path: Path) -> None:
+    """docs-drift reads the worktree readme, so an uncommitted readme must
+    block the push: otherwise local gates pass on worktree bytes while CI
+    checks the committed (stale) readme and fails."""
+    repo = tmp_path / "repo"
+    repo.mkdir(parents=True)
+    readme = repo / "readme.md"
+    readme.write_text("v0\n", encoding="utf-8")
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+
+    copied_script = repo / "scripts" / "maintenance" / "ci_parity.py"
+    copied_script.parent.mkdir(parents=True)
+    copied_script.write_text(CI_PY.read_text(encoding="utf-8"), encoding="utf-8")
+
+    git("init", "-q")
+    git("config", "user.email", "test@example.com")
+    git("config", "user.name", "Test")
+    git("add", ".")
+    git("commit", "-q", "-m", "initial")
+    readme.write_text("v1 uncommitted\n", encoding="utf-8")
+
+    result = subprocess.run(
+        [sys.executable, str(copied_script), "--stage", "pre-push"],
+        cwd=repo,
+        capture_output=True,
+        check=False,
+    )
+    output = (result.stdout + result.stderr).decode("utf-8", errors="replace")
+
+    assert result.returncode == 1
+    assert "readme.md" in output
+    assert "Commit or stash these gate-scope paths" in output
+
+
 def test_pre_push_never_skips_gates_on_docs_only_range(tmp_path: Path) -> None:
     """A docs-only push range must still attempt the gates.
 

@@ -138,8 +138,10 @@ def _gate_env() -> dict[str, str]:
     return env
 
 
-# Gate-scope paths: a SUPERSET of ci.yml's `on.*.paths`. Scope decides only
-# the dirty-worktree guard (uncommitted gate-scope files block the push);
+# Gate-scope paths: a SUPERSET of ci.yml's `on.*.paths`, plus every file
+# the gates read from the worktree (readme.md for docs-drift). Scope decides
+# only the dirty-worktree guard (uncommitted gate-scope files block the
+# push, since gates would otherwise pass on worktree bytes CI never sees);
 # the pre-push stage always runs the gates, so no range interpretation can
 # skip a push that CI would run.
 TRIGGER_PREFIXES = (
@@ -153,6 +155,7 @@ TRIGGER_FILES = (
     "pyproject.toml",
     "config.yml",
     ".pre-commit-config.yaml",
+    "readme.md",
     "requirements.txt",
     "requirements-win.txt",
 )
