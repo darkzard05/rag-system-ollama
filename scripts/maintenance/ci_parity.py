@@ -115,9 +115,10 @@ def _gate_env() -> dict[str, str]:
     return env
 
 
-# Paths that make CI (and therefore the pre-push hook) relevant. This is a
-# SUPERSET of ci.yml's `on.*.paths`: pre-push may run when CI would not, but it
-# must never skip when CI would run.
+# Gate-scope paths: a SUPERSET of ci.yml's `on.*.paths`. Scope decides only
+# the dirty-worktree guard (uncommitted gate-scope files block the push);
+# the pre-push stage always runs the gates, so no range interpretation can
+# skip a push that CI would run.
 TRIGGER_PREFIXES = (
     "src/",
     "tests/",
@@ -407,23 +408,6 @@ def _git(*args: str) -> str | None:
     return result.stdout.decode("utf-8", errors="replace")
 
 
-def _changed_files() -> list[str] | None:
-    """Files changed by the push, or None when the range cannot be determined."""
-    from_ref = os.environ.get("PRE_COMMIT_FROM_REF")
-    to_ref = os.environ.get("PRE_COMMIT_TO_REF")
-    if from_ref and to_ref and set(from_ref) != {"0"}:
-        diff_range = f"{from_ref}..{to_ref}"
-    else:
-        upstream = _git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
-        if not upstream or not upstream.strip():
-            return None
-        diff_range = f"{upstream.strip()}..HEAD"
-    out = _git("diff", "--name-only", diff_range)
-    if out is None:
-        return None
-    return [line for line in out.splitlines() if line.strip()]
-
-
 def _touches_ci_scope(files: list[str]) -> bool:
     for path in files:
         normalized = path.replace("\\", "/")
@@ -653,17 +637,12 @@ def main(argv: list[str] | None = None) -> int:
         parallel = args.only in {"static", "security"}
         return 0 if _run_group(selected, parallel=parallel, deadline=deadline) else 1
 
-    # Pre-push stage: skip when the pushed commits cannot affect CI.
-    if not args.force_all:
-        changed = _changed_files()
-        if changed is not None and not _touches_ci_scope(changed):
-            print(
-                "[ci-parity] No src/tests/scripts/requirements changes in this push; "
-                "skipping gating checks (same as ci.yml path filters).",
-                flush=True,
-            )
-            return 0
-
+    # Pre-push stage always runs the gates. The former changed-file skip
+    # trusted a single two-dot push range, but CI trigger semantics differ
+    # per event: pre-commit exposes only the first refspec of a multi-ref
+    # push, and pull_request triggers on the three-dot merge-base diff.
+    # Any of those could carry gate-scope changes past a green hook, so
+    # the skip is deleted rather than patched range by range.
     started = time.perf_counter()
 
     # pip-audit is network-bound and the slowest static/security step (~79s here).

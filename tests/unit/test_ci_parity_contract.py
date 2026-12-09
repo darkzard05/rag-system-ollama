@@ -217,6 +217,66 @@ def test_pre_push_blocks_dirty_non_ascii_gate_files(tmp_path: Path) -> None:
     assert "Commit or stash these gate-scope paths" in output
 
 
+def test_pre_push_never_skips_gates_on_docs_only_range(tmp_path: Path) -> None:
+    """A docs-only push range must still attempt the gates.
+
+    The old skip trusted the single two-dot range pre-commit hands over:
+    multi-ref pushes expose only the first ref's range, and pull_request
+    CI triggers on the three-dot merge-base diff, so a src change could
+    ride along ungated. Pre-push now always runs the gates; in this
+    synthetic repo the gate steps themselves fail (no src/, no
+    requirements.txt), which is exactly the observable difference from
+    the old exit-0 skip.
+    """
+    import os
+
+    repo = tmp_path / "repo"
+    (repo / "scripts" / "maintenance").mkdir(parents=True)
+    (repo / "requirements").mkdir(parents=True)
+    copied_script = repo / "scripts" / "maintenance" / "ci_parity.py"
+    copied_script.write_text(CI_PY.read_text(encoding="utf-8"), encoding="utf-8")
+    (repo / "requirements" / "ci-tools.txt").write_text(
+        (ROOT / "requirements" / "ci-tools.txt").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (repo / "README.md").write_text("v0\n", encoding="utf-8")
+
+    def git(*args: str) -> str:
+        result = subprocess.run(
+            ["git", *args], cwd=repo, check=True, capture_output=True, text=True
+        )
+        return result.stdout.strip()
+
+    git("init", "-q")
+    git("config", "user.email", "test@example.com")
+    git("config", "user.name", "Test")
+    git("add", ".")
+    git("commit", "-q", "-m", "initial")
+    base = git("rev-parse", "HEAD")
+    (repo / "README.md").write_text("v1 docs only\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-q", "-m", "docs only")
+    head = git("rev-parse", "HEAD")
+
+    env = dict(os.environ)
+    env["PRE_COMMIT_FROM_REF"] = base
+    env["PRE_COMMIT_TO_REF"] = head
+    env["IS_CI_TEST"] = "true"
+    env["DOTENV_DISABLE"] = "1"
+    result = subprocess.run(
+        [sys.executable, str(copied_script), "--stage", "pre-push"],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        check=False,
+        timeout=180,
+    )
+    output = (result.stdout + result.stderr).decode("utf-8", errors="replace")
+
+    assert "skipping gating checks" not in output
+    assert "[ci-parity] >>>" in output
+
+
 def test_ci_path_filters_include_gating_files() -> None:
     workflow = _load_yaml(ROOT / ".github" / "workflows" / "ci.yml")
     # PyYAML resolves the bare `on:` key to boolean True.
