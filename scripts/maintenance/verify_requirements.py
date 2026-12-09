@@ -138,6 +138,16 @@ def main():
                 f"[Security] {pkg} version should be {min_version} in windows.txt"
             )
 
+    # 3. ci-tools vs windows pinned versions must agree: CI's test job
+    # installs ci-tools first and requirements-win.txt second, so the
+    # windows pin silently wins any disagreement (and a downgrade there
+    # can fail the install). Per-file dry-runs cannot see cross-file pins.
+    ci_tools_reqs = parse_requirements(root / "requirements" / "ci-tools.txt")
+    for pkg in sorted(set(ci_tools_reqs) & set(win_reqs)):
+        ci_pin, win_pin = ci_tools_reqs[pkg], win_reqs[pkg]
+        if ci_pin.startswith("==") and win_pin.startswith("==") and ci_pin != win_pin:
+            errors.append(f"[Mismatch] {pkg}: ci-tools({ci_pin}) != windows({win_pin})")
+
     errors.extend(check_resolvable(root))
 
     if errors:

@@ -79,6 +79,22 @@ def test_unresolvable_root_requirements_txt_fails(tmp_path: Path) -> None:
     assert "requirements.txt" in result.stdout
 
 
+def test_ci_tools_windows_pin_mismatch_fails(tmp_path: Path) -> None:
+    root = _build_repo(tmp_path, "")
+    (root / "requirements" / "windows.txt").write_text(
+        "streamlit==1.66.1\npytest==8.0.0\n", encoding="utf-8"
+    )
+    (root / "requirements" / "ci-tools.txt").write_text(
+        "pytest==9.2.0\n", encoding="utf-8"
+    )
+
+    result = _run(root)
+
+    assert result.returncode == 1
+    assert "ci-tools" in result.stdout
+    assert "windows" in result.stdout
+
+
 def test_unresolvable_root_requirements_win_fails(tmp_path: Path) -> None:
     result = _run(_build_repo(tmp_path, "this-package-does-not-exist-zzzz==0.0.1\n"))
 

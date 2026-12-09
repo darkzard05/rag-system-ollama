@@ -97,8 +97,9 @@ VERSION_TOOLS: dict[str, tuple[str, str]] = {
 }
 
 # Distributions with no --version entry point whose installed version
-# changes gate verdicts: pytest-cov/coverage decide the coverage gate and
-# the types-* stubs decide which mypy errors exist at all. Checked against
+# changes gate verdicts: pytest-cov/coverage decide the coverage gate, the
+# types-* stubs decide which mypy errors exist at all, and the pytest
+# plugins/pre-commit framework decide test and hook semantics. Checked against
 # the ci-tools.txt pins in the sys.executable environment -- the same env
 # the module-form mypy/pytest gates run in and the install hint targets.
 DIST_VERSION_TOOLS: tuple[str, ...] = (
@@ -107,6 +108,13 @@ DIST_VERSION_TOOLS: tuple[str, ...] = (
     "types-PyYAML",
     "types-psutil",
     "types-requests",
+    # Behavior-changing pytest plugins and the hook framework itself:
+    # asyncio_mode=auto and the hard per-test timeout are pin semantics,
+    # and pre-commit version decides pre-push range handling.
+    "pytest-asyncio",
+    "pytest-timeout",
+    "pytest-mock",
+    "pre-commit",
 )
 
 OS_ENV_ALLOWLIST = (

@@ -361,6 +361,12 @@ def test_dist_preflight_covers_env_sensitive_dists() -> None:
     assert {"types-pyyaml", "types-psutil", "types-requests"} <= {
         dist.lower() for dist in ci_parity.DIST_VERSION_TOOLS
     }
+    assert {
+        "pytest-asyncio",
+        "pytest-timeout",
+        "pytest-mock",
+        "pre-commit",
+    } <= {dist.lower() for dist in ci_parity.DIST_VERSION_TOOLS}
 
 
 def test_mypy_step_targets_ci_platform_via_module_form() -> None:
