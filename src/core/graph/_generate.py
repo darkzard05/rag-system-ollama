@@ -23,6 +23,7 @@ from pydantic import ValidationError
 
 from api.schemas import AnswerStructure, Citation, GraphState
 from common.async_worker import AsyncWorker
+from common.citations_add import normalize_citations_add
 from common.config import (
     ANALYSIS_PROTOCOL,
     DEFAULT_OLLAMA_MODEL,
@@ -499,14 +500,21 @@ async def _dispatch_citation_add(
     items = _enrich_citations(objs, docs)
     if not items:
         return
-    await _dispatch_event(
-        "citations_add",
+    # Normalize at the source so no consumer (UI merge, SSE wire) can
+    # receive a batch that violates the producer invariant.
+    normalized = normalize_citations_add(
         {
             "items": items,
             "base_index": base_index,
             "arr_len": arr_len,
             "attempt": attempt,
-        },
+        }
+    )
+    if normalized is None:
+        return
+    await _dispatch_event(
+        "citations_add",
+        normalized,
         writer=writer,
         config=config,
     )

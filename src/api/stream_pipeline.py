@@ -28,6 +28,7 @@ from api.sse_helpers import (
     ServerSentEventsHandler,
     StreamingResponseBuilder,
 )
+from common.citations_add import normalize_citations_add
 from common.config import (
     UI_CONTENT_BUFFER_SIZE,
     UI_STREAMING_CONTENT_TIMEOUT_MS,
@@ -828,20 +829,12 @@ def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
         events.append(StreamEvent("sources", {"documents": metadata["documents"]}))
 
     # 5. citations_add — 증분 인용 (items/base_index/arr_len/attempt 보존)
-    # Non-dict payloads are producer defects; skip the event instead of
-    # crashing the whole stream on .get.
-    if isinstance(citations_add, dict) and citations_add:
-        events.append(
-            StreamEvent(
-                "citations_add",
-                {
-                    "items": citations_add.get("items", []),
-                    "base_index": citations_add.get("base_index", 0),
-                    "arr_len": citations_add.get("arr_len", 0),
-                    "attempt": citations_add.get("attempt", 0),
-                },
-            )
-        )
+    # The shared normalizer owns the malformed-batch decision (same rules
+    # as the UI merge): a defective producer payload drops the event
+    # instead of forwarding raw fields to SSE clients or crashing on .get.
+    normalized_add = normalize_citations_add(citations_add)
+    if normalized_add is not None:
+        events.append(StreamEvent("citations_add", normalized_add))
 
     # 6. citations — 구조화된 인용. 재생성 확정분은 빈 배열도 내려보내어
     #    소비자가 이전 패스의 인용을 지운다 (빈 배열 필터는 오래된 참조 잔류).
