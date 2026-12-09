@@ -226,7 +226,11 @@ class AsyncSemanticReranker:
         if texts:
             # [R3b-06] batch_size 단위로 분할해 embed_documents 호출 — 후보 풀 확대 시
             # 단일 대형 배열 요청(Ollama /api/embed 한도) 회귀를 방지한다.
-            embedded_raw: list[Any] = []
+            # Slot-aligned with ``texts``: a failed or short batch leaves its
+            # own slots as None (zero fallback below) instead of shifting
+            # later batches onto earlier documents and poisoning their cache.
+            embedded_raw: list[Any] = [None] * len(texts)
+            valid_count = 0
             from core.resource_manager import get_resource_manager
 
             coordinator = get_resource_manager()
@@ -246,22 +250,24 @@ class AsyncSemanticReranker:
                 if batch_vecs is None:
                     continue
                 try:
-                    embedded_raw.extend(list(batch_vecs))
+                    batch_list = list(batch_vecs)
                 except TypeError:
                     logger.warning(
                         "[RERANK] embed_documents 반환이 순회 불가 — 영벡터 폴백"
                     )
+                    continue
+                for offset, vec in enumerate(batch_list[: len(batch)]):
+                    embedded_raw[start + offset] = vec
+                    valid_count += 1
             normalized = [_normalize_embedding(v, dim) for v in embedded_raw]
             pad_dim = dim
             if pad_dim <= 0:
                 pad_dim = next((len(n) for n in normalized if n is not None), 0)
-            if len(normalized) < len(texts) or any(
-                n is None for n in normalized[: len(texts)]
-            ):
+            if valid_count < len(texts) or any(n is None for n in normalized):
                 # 부족/무효 벡터는 영벡터 폴백으로 채워 rerank 전체가 죽지 않게 한다.
                 logger.warning(
                     "[RERANK] embed_documents 반환 부족/무효 (%d/%d) — 영벡터 폴백",
-                    len(embedded_raw),
+                    valid_count,
                     len(texts),
                 )
             for pos, (idx, c_hash) in enumerate(

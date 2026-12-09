@@ -9,7 +9,12 @@ recomputed — rerank returns scores instead of raising.
 import pytest
 from langchain_core.documents import Document
 
-from core.async_reranker import AsyncSemanticReranker, _doc_emb_cache, _text_hash
+from core.async_reranker import (
+    AsyncSemanticReranker,
+    _doc_emb_cache,
+    _get_cached_emb,
+    _text_hash,
+)
 
 
 class _ShortEmbedder:
@@ -161,3 +166,43 @@ async def test_scalar_embedding_vector_metadata_recomputes() -> None:
 
     assert len(out) == 1
     assert scores[0] == pytest.approx(1.0)
+
+
+class _FirstBatchFailsEmbedder:
+    model = "fake-model-batch-fail"
+
+    def embed_query(self, q):
+        return [1.0, 0.0]
+
+    def embed_documents(self, texts):
+        if texts == ["alpha unique text"]:
+            raise RuntimeError("simulated batch failure")
+        return [[1.0, 0.0] for _ in texts]
+
+
+async def test_failed_batch_keeps_vectors_aligned_and_cache_clean() -> None:
+    """A failed first batch must not shift later vectors onto earlier docs.
+
+    With batch_size=1 the alpha batch raises and the beta batch succeeds.
+    Alpha falls back to the zero vector with nothing stamped or cached;
+    beta keeps its own vector, and alpha's text hash stays out of the
+    module cache instead of being poisoned with beta's vector.
+    """
+    _doc_emb_cache.clear()
+    docs = [
+        Document(page_content="alpha unique text", metadata={}),
+        Document(page_content="beta unique text", metadata={}),
+    ]
+    reranker = AsyncSemanticReranker(_FirstBatchFailsEmbedder(), batch_size=1)
+
+    vecs = await reranker._get_doc_embeddings(list(docs), dim=2)
+
+    assert vecs[0].tolist() == [0.0, 0.0]
+    assert vecs[1].tolist() == [1.0, 0.0]
+    assert "embedding_vector" not in docs[0].metadata
+    assert docs[1].metadata["embedding_vector"] == [1.0, 0.0]
+    assert _get_cached_emb("alpha unique text", model="fake-model-batch-fail") is None
+    assert _get_cached_emb("beta unique text", model="fake-model-batch-fail") == [
+        1.0,
+        0.0,
+    ]
