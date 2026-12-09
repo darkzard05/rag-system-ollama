@@ -320,6 +320,34 @@ def test_get_messages_nested_mutation_does_not_leak():
     assert "injected" not in stored[0]
 
 
+def test_get_messages_citation_dicts_do_not_leak():
+    """Plain dicts inside a message's list values (citations) are copied too."""
+    sid = "copy_citations_sid"
+    SessionManager.init_session(sid)
+    SessionManager.set(
+        "messages",
+        [{"role": "assistant", "citations": [{"doc_id": "d1", "page": 3}]}],
+        session_id=sid,
+    )
+
+    snapshot = SessionManager.get_messages(session_id=sid)
+    snapshot[0]["citations"][0]["page"] = 999
+
+    stored = SessionManager.get_messages(session_id=sid)
+    assert stored[0]["citations"][0]["page"] == 3
+
+
+def test_set_copies_plain_containers_on_write():
+    """Mutating the handed container after set() must not rewrite stored state."""
+    sid = "copy_on_write_sid"
+    SessionManager.init_session(sid)
+    handed = ["a"]
+    SessionManager.set("probe_list", handed, session_id=sid)
+    handed.append("mutated-after-set")
+
+    assert SessionManager.get("probe_list", session_id=sid) == ["a"]
+
+
 # --- Lifecycle & Utility Tests ---
 
 

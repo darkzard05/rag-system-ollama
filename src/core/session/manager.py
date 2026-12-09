@@ -743,6 +743,11 @@ class SessionManager:
                     current = state.get("build_state")
                     if isinstance(current, BuildState):
                         state["_cleared_build_token"] = current.build_token
+                if k != "build_state":
+                    # Copy on write (mirrors the read-side ``_copy_value``):
+                    # later caller-side mutation of the handed container
+                    # must not rewrite stored state outside the lock.
+                    v = cls._copy_value(v)
                 state[k] = v
                 written.add(k)
                 # 부활한 키의 tombstone 제거 (삭제-후-재생성 경합 해소)
@@ -820,8 +825,9 @@ class SessionManager:
         # ``get`` copies only the top-level list; the message dicts inside
         # stayed aliased, so caller-side edits (outside the session lock)
         # rewrote stored state. Copy each plain message dict plus its plain
-        # list/dict values one level deep — opaque values (Document 등)는
-        # 그대로 둔다. This stays O(messages) shallow work; the recursive
+        # list/dict values one level deep, including plain dict items inside
+        # list values (citations) — opaque values (Document 등)는 그대로
+        # 둔다. This stays O(messages) shallow work; the recursive
         # plain-container copy _copy_value deliberately removed for perf
         # (page_coords 등 거대 구조) is not reintroduced.
         copied: list[Any] = []
@@ -830,7 +836,7 @@ class SessionManager:
                 item = dict(message)
                 for key, value in item.items():
                     if type(value) is list:
-                        item[key] = value[:]
+                        item[key] = [dict(v) if type(v) is dict else v for v in value]
                     elif type(value) is dict:
                         item[key] = dict(value)
                 copied.append(item)
