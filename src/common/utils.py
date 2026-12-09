@@ -277,6 +277,23 @@ def strict_page_int(value: Any, *, allow_nonpositive: bool = False) -> int | Non
     return None
 
 
+def finite_coord_value(value: Any) -> float | None:
+    """Parse one annotation geometry value strictly, or ``None``.
+
+    Single source for the finite guard shared by the coord-cache memo
+    validation and the viewer annotation filter: bools and non-numbers are
+    rejected, ints beyond ``10**18`` are rejected before ``float()`` can
+    overflow, and non-finite floats (``inf`` serializes to ``null``) are
+    dropped. Sign/size policy stays with each caller.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if isinstance(value, int) and abs(value) > 10**18:
+        return None
+    parsed = float(value)
+    return parsed if math.isfinite(parsed) else None
+
+
 def _build_line_boxes(
     coords: list, page_val: int, content: str, *, require_span: bool = False
 ) -> list[dict]:

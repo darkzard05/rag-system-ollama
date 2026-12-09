@@ -14,7 +14,7 @@ import streamlit as st
 from common.config import MSG_PDF_VIEWER_NO_FILE
 from common.exceptions import PDFProcessingError
 from common.pdf_utils import get_pdf_page_count, open_pdf_document
-from common.utils import fast_hash, safe_cache_data
+from common.utils import fast_hash, finite_coord_value, safe_cache_data
 from core.session import SessionManager
 from ui.components.common import (
     coerce_page,
@@ -270,21 +270,14 @@ def _valid_annotations(annotations: object) -> list[dict]:
         for key in ("x", "y", "width", "height"):
             if key not in item:
                 continue
-            value = item[key]
-            if isinstance(value, bool) or not isinstance(value, (int, float)):
+            parsed = finite_coord_value(item[key])
+            if parsed is None:
                 ok = False
                 break
-            if isinstance(value, int) and abs(value) > 10**18:
-                # float(huge int) raises OverflowError; drop the entry.
+            if key in ("x", "y") and parsed < 0:
                 ok = False
                 break
-            if not math.isfinite(float(value)):
-                ok = False
-                break
-            if key in ("x", "y") and value < 0:
-                ok = False
-                break
-            if key in ("width", "height") and value <= 0:
+            if key in ("width", "height") and parsed <= 0:
                 ok = False
                 break
         if ok:

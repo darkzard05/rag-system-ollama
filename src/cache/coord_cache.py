@@ -13,7 +13,6 @@ import asyncio
 import contextlib
 import hashlib
 import logging
-import math
 import sqlite3
 import threading
 import time
@@ -25,7 +24,7 @@ import orjson
 
 from common.config import PROJECT_ROOT
 from common.exceptions import CoordCacheReadError
-from common.utils import strict_page_int
+from common.utils import finite_coord_value, strict_page_int
 
 MAX_CACHE_SIZE_MB = 500
 CACHE_TTL_DAYS = 7
@@ -160,18 +159,11 @@ def _valid_annotation_boxes(
         for key in ("x", "y", "width", "height"):
             if key not in item:
                 continue
-            value = item.get(key)
-            if isinstance(value, bool) or not isinstance(value, (int, float)):
+            parsed = finite_coord_value(item.get(key))
+            if parsed is None:
                 ok = False
                 break
-            if isinstance(value, int) and abs(value) > 10**18:
-                # float(huge int) raises OverflowError; drop the entry.
-                ok = False
-                break
-            if not math.isfinite(float(value)):
-                ok = False
-                break
-            geometry[key] = float(value)
+            geometry[key] = parsed
         if not ok:
             continue
         if (
