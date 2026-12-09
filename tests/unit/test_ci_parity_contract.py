@@ -341,6 +341,17 @@ def test_ci_python_version_matches_workflow() -> None:
     assert ".".join(str(n) for n in ci_parity.CI_PYTHON_VERSION) in versions
 
 
+def test_installed_tool_version_times_out_on_hung_tool() -> None:
+    started = time.monotonic()
+    version = ci_parity._installed_tool_version(
+        [sys.executable, "-c", "import time; time.sleep(30)"]
+    )
+    elapsed = time.monotonic() - started
+
+    assert version == "<unavailable>"
+    assert elapsed < 25, f"version probe was not bounded: {elapsed:.1f}s"
+
+
 def test_wall_clock_budget_kills_a_hung_step() -> None:
     step = ci_parity.Step(
         name="hung",

@@ -53,6 +53,10 @@ COVERAGE_FAIL_UNDER = 70
 
 # Whole-run hard cap. The measured pre-push run is ~3-4 minutes; the cap exists
 # to fail loudly instead of hanging forever, not to constrain normal runs.
+# Per-CI-job safety comes from the per-step timeouts in _build_steps: the
+# static/security groups run in parallel inside their 600s jobs (longest
+# step 300s), and the sequential tests group is capped here well under the
+# test job's 1800s.
 TOTAL_TIMEOUT_SECONDS = 900
 
 # Environment parity with ci.yml's `test` job. Values are copied verbatim so a
@@ -255,13 +259,17 @@ def _pinned_tool_versions() -> dict[str, str]:
 
 
 def _installed_tool_version(argv: list[str]) -> str:
-    result = subprocess.run(
-        [*argv, "--version"],
-        cwd=str(ROOT_DIR),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        result = subprocess.run(
+            [*argv, "--version"],
+            cwd=str(ROOT_DIR),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return "<unavailable>"
     if result.returncode != 0:
         return "<unavailable>"
     for stream in (result.stdout, result.stderr):
