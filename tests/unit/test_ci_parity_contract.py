@@ -363,6 +363,21 @@ def test_every_group_resolves_to_steps(step_group: str) -> None:
     assert [s for s in steps if s.group == step_group]
 
 
+def test_lint_job_checks_out_pr_head_for_docs_drift() -> None:
+    """pull_request otherwise checks out a synthetic merge commit whose
+    history (and merge date) differs from the PR head the readme Last
+    Updated was rendered against, diverging docs-drift."""
+    workflow = _load_yaml(ROOT / ".github" / "workflows" / "ci.yml")
+    steps = workflow["jobs"]["lint-and-static-analysis"]["steps"]
+    checkout = [
+        s for s in steps if str(s.get("uses", "")).startswith("actions/checkout")
+    ]
+    assert len(checkout) == 1
+    with_block = checkout[0].get("with") or {}
+    assert with_block.get("fetch-depth") == 0
+    assert "pull_request.head.sha" in str(with_block.get("ref", ""))
+
+
 def test_ci_python_version_matches_workflow() -> None:
     workflow = _load_yaml(ROOT / ".github" / "workflows" / "ci.yml")
     versions: set[str] = set()
