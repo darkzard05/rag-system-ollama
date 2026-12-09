@@ -46,7 +46,11 @@ from common.utils import (
 from core.graph._citation_keys import (
     _is_object_key as _is_root_object_key,
 )
-from core.graph._citation_keys import citations_key_token_end, find_citations_array_key
+from core.graph._citation_keys import (
+    _string_state_step,
+    citations_key_token_end,
+    find_citations_array_key,
+)
 from core.graph._speculative_gen import (
     _current_spec,
     _enforce_spec_registry_bound,
@@ -582,12 +586,7 @@ def _find_json_container_end(blob: str, start: int, open_ch: str, close_ch: str)
     for i in range(start, len(blob)):
         ch = blob[i]
         if in_string:
-            if escaped:
-                escaped = False
-            elif ch == "\\":
-                escaped = True
-            elif ch == '"':
-                in_string = False
+            in_string, escaped = _string_state_step(ch, in_string, escaped)
             continue
         if ch == '"':
             in_string = True
@@ -638,18 +637,13 @@ def _find_unclosed_array_bound(blob: str, array_open: int) -> int:
     while i < len(blob):
         ch = blob[i]
         if in_string:
-            if escaped:
-                escaped = False
-            elif ch == "\\":
-                escaped = True
-            elif ch == '"':
-                in_string = False
-                if bracket_depth == 1 and brace_depth == 0:
-                    j = i + 1
-                    while j < len(blob) and blob[j] in " \t\r\n":
-                        j += 1
-                    if j < len(blob) and blob[j] == ":":
-                        return token_start
+            in_string, escaped = _string_state_step(ch, in_string, escaped)
+            if not in_string and bracket_depth == 1 and brace_depth == 0:
+                j = i + 1
+                while j < len(blob) and blob[j] in " \t\r\n":
+                    j += 1
+                if j < len(blob) and blob[j] == ":":
+                    return token_start
             i += 1
             continue
         if ch == '"':
@@ -688,12 +682,7 @@ def _is_object_key(blob: str, key_start: int, array_open: int) -> bool:
     while i < key_start:
         ch = blob[i]
         if in_string:
-            if escaped:
-                escaped = False
-            elif ch == "\\":
-                escaped = True
-            elif ch == '"':
-                in_string = False
+            in_string, escaped = _string_state_step(ch, in_string, escaped)
         elif ch == '"':
             in_string = True
         elif ch == "[":
@@ -725,12 +714,7 @@ def _find_element_key(obj: str, key: str) -> int:
     while i < len(obj):
         ch = obj[i]
         if in_string:
-            if escaped:
-                escaped = False
-            elif ch == "\\":
-                escaped = True
-            elif ch == '"':
-                in_string = False
+            in_string, escaped = _string_state_step(ch, in_string, escaped)
             i += 1
             continue
         if ch == "{":
@@ -771,12 +755,7 @@ def _find_element_mapping_key(obj: str) -> tuple[str, int] | None:
     while i < len(obj):
         ch = obj[i]
         if in_string:
-            if escaped:
-                escaped = False
-            elif ch == "\\":
-                escaped = True
-            elif ch == '"':
-                in_string = False
+            in_string, escaped = _string_state_step(ch, in_string, escaped)
             i += 1
             continue
         if ch == "{":
@@ -862,12 +841,7 @@ def _recover_citations(blob: str) -> list[dict[str, Any]]:
     while cursor < scan_end:
         ch = blob[cursor]
         if in_string:
-            if escaped:
-                escaped = False
-            elif ch == "\\":
-                escaped = True
-            elif ch == '"':
-                in_string = False
+            in_string, escaped = _string_state_step(ch, in_string, escaped)
             cursor += 1
             continue
         if ch == '"':

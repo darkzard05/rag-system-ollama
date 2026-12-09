@@ -56,6 +56,24 @@ _BOUNDED_TOKEN_RE = re.compile(r'"(?:\\[\s\S]|[^"\\]){0,54}"')
 _WHITESPACE = " \t\r\n"
 
 
+def _string_state_step(ch: str, in_string: bool, escaped: bool) -> tuple[bool, bool]:
+    """Advance the JSON string-state machine by one in-string character.
+
+    Shared by every scanner that tracks ``in_string``/``escaped`` while
+    walking a buffer: an escaped char clears the flag, a backslash arms
+    it, and an unescaped quote closes the string. Callers handle the
+    entering quote themselves because several sites peek at the token
+    that just opened or closed.
+    """
+    if escaped:
+        return in_string, False
+    if ch == "\\":
+        return True, True
+    if ch == '"':
+        return False, False
+    return in_string, escaped
+
+
 def _prefix_state(blob: str, key_start: int) -> tuple[bool, int, int]:
     """Return (inside-string, enclosing ``{``, root ``{``) at ``key_start``.
 
@@ -131,12 +149,7 @@ def _array_end(blob: str, array_open: int) -> int:
     while i < len(blob):
         ch = blob[i]
         if in_string:
-            if escaped:
-                escaped = False
-            elif ch == "\\":
-                escaped = True
-            elif ch == '"':
-                in_string = False
+            in_string, escaped = _string_state_step(ch, in_string, escaped)
         elif ch == '"':
             in_string = True
         elif ch == "[":
