@@ -1,0 +1,24 @@
+#!/bin/sh
+# Tracked pre-push guard (activate with: git config core.hooksPath .githooks).
+#
+# pre-commit exposes only one refspec range to hooks, so a multi-ref push
+# could carry a second, ungated ref past a green hook. Save the refspec
+# stdin, refuse any refspec not targeting the checked-out HEAD, then replay
+# stdin into the framework pre-push hooks (ci-parity gates).
+PYTHON=$(command -v python || command -v python3)
+if [ -z "$PYTHON" ]; then
+    echo "[githooks] FAILED: python not found on PATH; cannot run pre-push gates." >&2
+    exit 1
+fi
+tmp=$(mktemp) || exit 1
+trap 'rm -f "$tmp"' EXIT
+cat > "$tmp"
+if ! "$PYTHON" scripts/maintenance/check_push_refs.py < "$tmp"; then
+    exit 1
+fi
+HERE="$(cd "$(dirname "$0")" && pwd)"
+"$PYTHON" -m pre_commit hook-impl \
+    --config=.pre-commit-config.yaml \
+    --hook-type=pre-push \
+    --hook-dir "$HERE" -- "$@" < "$tmp"
+exit $?

@@ -31,7 +31,7 @@
 
 ### 🛡️ **Reliability & Integrity**
 <!-- TEST_COUNTS_START -->
-- **513 unit test files** (plus 32 integration test files) covering Graph Flow, RAG Orchestration, Document Processing, Advanced Citations, concurrency, and streaming.
+- **514 unit test files** (plus 32 integration test files) covering Graph Flow, RAG Orchestration, Document Processing, Advanced Citations, concurrency, and streaming.
 - **CI-enforced integrity:** `ruff check`, `ruff format --check`, `mypy src`, `bandit`, `pip-audit`, unit coverage ≥70%, and 32 integration test files (auth/ownership/PDF/SSE).
 <!-- TEST_COUNTS_END -->
 - **Ghosting-Free UI:** Advanced `st.fragment` and `st.empty` placeholder management prevents visual glitches during real-time streaming.
@@ -119,7 +119,7 @@ python scripts/maintenance/verify_integrity.py
 
 CI enforces unit coverage ≥70% (`--cov-fail-under=70`) and additionally runs `bandit`, `pip-audit`, and the integration tests under `tests/integration/` (32 files).
 
-Install the local hooks once per clone so the pre-push gate (same commands as CI) runs on every push: `pre-commit install --hook-type pre-commit --hook-type pre-push`, after `pip install -r requirements/ci-tools.txt`.
+Install the local hooks once per clone so the pre-push gate (same commands as CI) runs on every push: after `pip install -r requirements/ci-tools.txt`, run `git config core.hooksPath .githooks` and `pre-commit install --hook-type pre-commit`. The tracked `.githooks/pre-push` refuses refspecs that do not target the checked-out HEAD, then delegates to the pre-push gates.
 
 ---
 
