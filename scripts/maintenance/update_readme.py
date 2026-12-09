@@ -194,9 +194,36 @@ def _load_config(path: Path) -> dict[str, Any]:
 
 
 def _git_date(repo: Path) -> str:
+    # A shallow checkout makes `git log` path filtering stop at the shallow
+    # boundary commit, yielding a wrong (too new) date instead of failing:
+    # a readme rendered there passes locally and fails a full checkout.
+    # Fail loudly instead of rendering a history-dependent date.
     try:
+        shallow_probe = subprocess.run(
+            ["git", "rev-parse", "--is-shallow-repository"],
+            cwd=str(repo),
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        shallow_probe = None
+    if (
+        shallow_probe is not None
+        and shallow_probe.returncode == 0
+        and shallow_probe.stdout.strip() == "true"
+    ):
+        raise SyncError(
+            f"refusing to derive Last Updated in shallow checkout {repo}: "
+            "shallow history picks the wrong commit; "
+            "run 'git fetch --unshallow' and retry"
+        )
+    try:
+        # --no-merges: a synthetic PR merge commit must never be the picked
+        # commit (its committer date exists in no PR-head history).
         result = subprocess.run(
-            ["git", "log", "-1", "--format=%cs", "--", *GIT_DATE_PATHS],
+            ["git", "log", "-1", "--no-merges", "--format=%cs", "--", *GIT_DATE_PATHS],
             cwd=str(repo),
             capture_output=True,
             text=True,

@@ -204,3 +204,32 @@ def test_generated_values_come_from_sources(repo: Path) -> None:
     )
     assert "over_budget_chars: 1400, regen_floor_chars: 700" in text
     assert "ollama pull nomic-embed-text-v2-moe" in text
+
+
+def test_shallow_checkout_fails_loudly_instead_of_rendering_wrong_date(
+    repo: Path, tmp_path: Path
+) -> None:
+    def git(root: Path, *args: str) -> None:
+        subprocess.run(
+            ["git", *args], cwd=root, check=True, capture_output=True, text=True
+        )
+
+    # git does not track empty dirs; src/ui must carry a file into the clone.
+    (repo / "src" / "ui" / "probe.txt").write_text("x\n", encoding="utf-8")
+    git(repo, "init", "-q")
+    git(repo, "config", "user.email", "test@example.com")
+    git(repo, "config", "user.name", "Test")
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "initial")
+    shallow = tmp_path / "shallow"
+    subprocess.run(
+        ["git", "clone", "--quiet", "--depth", "1", repo.as_uri(), str(shallow)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    result = _run(shallow, "--check")
+
+    assert result.returncode == 2
+    assert "shallow" in result.stderr
