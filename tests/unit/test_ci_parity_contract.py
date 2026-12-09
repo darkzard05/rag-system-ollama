@@ -350,6 +350,52 @@ def test_pre_push_blocks_ignored_gate_tree_files(tmp_path: Path) -> None:
     assert "ignored_probe_test.py" in output
 
 
+def test_pre_push_aborts_when_push_target_is_not_head(tmp_path: Path) -> None:
+    """Gates execute on the checked-out tree; pushing another ref from
+    this checkout must abort instead of validating the wrong tree."""
+    import os
+
+    repo = tmp_path / "repo"
+    repo.mkdir(parents=True)
+    (repo / "a.txt").write_text("a\n", encoding="utf-8")
+
+    def git(*args: str) -> str:
+        result = subprocess.run(
+            ["git", *args], cwd=repo, check=True, capture_output=True, text=True
+        )
+        return result.stdout.strip()
+
+    copied_script = repo / "scripts" / "maintenance" / "ci_parity.py"
+    copied_script.parent.mkdir(parents=True)
+    copied_script.write_text(CI_PY.read_text(encoding="utf-8"), encoding="utf-8")
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.email", "test@example.com")
+    git("config", "user.name", "Test")
+    git("add", ".")
+    git("commit", "-q", "-m", "initial")
+    git("checkout", "-q", "-b", "other")
+    (repo / "b.txt").write_text("b\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-q", "-m", "other change")
+    other_tip = git("rev-parse", "HEAD")
+    git("checkout", "-q", "main")
+
+    env = dict(os.environ)
+    env["PRE_COMMIT_TO_REF"] = other_tip
+    result = subprocess.run(
+        [sys.executable, str(copied_script), "--stage", "pre-push"],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        check=False,
+    )
+    output = (result.stdout + result.stderr).decode("utf-8", errors="replace")
+
+    assert result.returncode == 1
+    assert "checked-out tree" in output
+
+
 def test_pre_push_never_skips_gates_on_docs_only_range(tmp_path: Path) -> None:
     """A docs-only push range must still attempt the gates.
 

@@ -555,6 +555,40 @@ def _abort_on_local_changes() -> bool:
     return True
 
 
+def _abort_on_wrong_tree() -> bool:
+    """Abort when the push target tree is not the checked-out HEAD.
+
+    Gates run on the worktree (see _run_step cwd=ROOT_DIR), so pushing a
+    refspec whose tip is not HEAD would validate the wrong tree and push
+    the unvalidated one. pre-commit exposes one range via
+    PRE_COMMIT_TO_REF; when it names a commit other than HEAD, refuse.
+    Multi-ref pushes are handled by the tracked .githooks/pre-push stdin
+    guard; this covers framework-only installs for the selected ref.
+    """
+    to_ref = os.environ.get("PRE_COMMIT_TO_REF")
+    if not to_ref or set(to_ref) == {"0"}:
+        return False
+    peeled = _git("rev-parse", "--verify", f"{to_ref}^{{commit}}")
+    head = _git("rev-parse", "HEAD")
+    if peeled is None or head is None:
+        print(
+            "[ci-parity] FAILED: cannot resolve push target or HEAD; "
+            "refusing to gate an unknown tree.",
+            flush=True,
+        )
+        return True
+    if peeled.strip() != head.strip():
+        print(
+            "[ci-parity] FAILED: gates run on the checked-out tree, but "
+            f"this push targets {peeled.strip()[:12]} while HEAD is "
+            f"{head.strip()[:12]}. Check out the branch being pushed "
+            "(or push from its worktree), then retry.",
+            flush=True,
+        )
+        return True
+    return False
+
+
 def _kill_tree(proc: subprocess.Popen[bytes]) -> None:
     if os.name == "nt":
         subprocess.run(
@@ -724,7 +758,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.stage == "pre-push" and not args.force_all:
-        if _abort_on_local_changes():
+        if _abort_on_wrong_tree() or _abort_on_local_changes():
             return 1
 
     gating = args.stage == "pre-push" or args.only in {"static", "security", "tests"}
