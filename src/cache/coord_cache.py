@@ -14,7 +14,6 @@ import contextlib
 import hashlib
 import logging
 import math
-import re
 import sqlite3
 import threading
 import time
@@ -26,6 +25,7 @@ import orjson
 
 from common.config import PROJECT_ROOT
 from common.exceptions import CoordCacheReadError
+from common.utils import strict_page_int
 
 MAX_CACHE_SIZE_MB = 500
 CACHE_TTL_DAYS = 7
@@ -118,33 +118,17 @@ def memo_norm_hash(text: str) -> str:
     ).hexdigest()[:16]
 
 
-_MEMO_PAGE_RE = re.compile(r"\+?\d+(?:\.0+)?")
-
-
 def _memo_page_int(raw_page: Any) -> int | None:
-    """Strict memo page parse: integral forms only, never raises.
+    """Strict memo page parse via the shared ``strict_page_int`` parser.
 
-    ``int(inf)`` raises OverflowError and ``int(1.9)`` truncates, so both
-    must be rejected before conversion; huge digit strings are dropped by
-    significant-length cap instead of hitting the int-conversion limit.
+    Memo rows may carry legacy/0-based pages, so parsing is shared but the
+    sign policy is relaxed (``allow_nonpositive=True``): the caller
+    compares the result for equality with the expected page and drops
+    mismatches, so a nonpositive value never reaches rendering. Integral
+    forms only, never raises — ``int(inf)`` raises OverflowError and
+    ``int(1.9)`` truncates, so both are rejected by the shared parser.
     """
-    if isinstance(raw_page, bool):
-        return None
-    if isinstance(raw_page, int):
-        return raw_page
-    if isinstance(raw_page, float):
-        if math.isfinite(raw_page) and raw_page.is_integer() and abs(raw_page) <= 1e18:
-            return int(raw_page)
-        return None
-    if isinstance(raw_page, str):
-        text = raw_page.strip()
-        if _MEMO_PAGE_RE.fullmatch(text) is None:
-            return None
-        digits = text.lstrip("+").split(".", 1)[0].lstrip("0") or "0"
-        if len(digits) > 18:
-            return None
-        return int(digits)
-    return None
+    return strict_page_int(raw_page, allow_nonpositive=True)
 
 
 def _valid_annotation_boxes(

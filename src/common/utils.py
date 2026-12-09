@@ -226,21 +226,39 @@ _RE_WORD_CLEAN = re.compile(r"[^\w\d]+")
 _PAGE_INT_RE = re.compile(r"\+?\d+(?:\.0+)?")
 
 
-def _strict_page_int(value: Any) -> int | None:
+def strict_page_int(value: Any, *, allow_nonpositive: bool = False) -> int | None:
     """Strict page-number parse for metadata boundaries (never raises).
 
-    ``int(1.9)`` truncates and ``int(inf)`` raises OverflowError, so only
-    integral forms pass: ints, integral finite floats within a sane bound,
-    and plain integer strings (optional all-zero fraction).
+    Single source for every page parse in the repo (UI reference/viewer
+    coercion, highlight metadata, coord-cache memo boxes): ``int(1.9)``
+    truncates and ``int(inf)`` raises OverflowError, so only integral forms
+    pass: ints, integral finite floats within a sane bound, and plain
+    integer strings (optional all-zero fraction). Scientific, underscore,
+    and precision-loss string forms are rejected so rendering/jumping can
+    never land on a page nobody cited. The default policy requires
+    ``1 <= page <= 10**18`` on every branch — an unbounded raw-int branch
+    was how the UI copy drifted (``10**19`` passed as int but not as
+    float/str).
+
+    ``allow_nonpositive=True`` is the one sanctioned deviation, for the
+    coord-cache memo path only: legacy/0-based stored pages must parse so
+    the caller can compare them for equality with the expected page, and
+    anything that does not match is dropped there — the value never
+    reaches rendering. Parsing stays single-sourced; only the sign policy
+    is parameterized.
     """
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
+        if allow_nonpositive:
+            return value
         return value if 1 <= value <= 10**18 else None
     if isinstance(value, float):
-        if math.isfinite(value) and value.is_integer() and 1 <= value <= 1e18:
-            return int(value)
-        return None
+        if not (math.isfinite(value) and value.is_integer()):
+            return None
+        if allow_nonpositive:
+            return int(value) if abs(value) <= 1e18 else None
+        return int(value) if 1 <= value <= 1e18 else None
     if isinstance(value, str):
         text = value.strip()
         if _PAGE_INT_RE.fullmatch(text) is None:
@@ -249,6 +267,8 @@ def _strict_page_int(value: Any) -> int | None:
         if len(digits) > 18:
             return None
         number = int(digits)
+        if allow_nonpositive:
+            return number
         return number if number >= 1 else None
     return None
 
@@ -571,7 +591,7 @@ def _rehydrate_page_coords(
     pages = [
         page_num
         for raw_page in pages_raw
-        if (page_num := _strict_page_int(raw_page)) is not None
+        if (page_num := strict_page_int(raw_page)) is not None
     ]
     if len(pages) <= 1:
         return {}
@@ -816,7 +836,7 @@ def extract_annotations_from_docs(
             strict_pages = [
                 (page_num, coords)
                 for raw_page, coords in page_coords.items()
-                if coords and (page_num := _strict_page_int(raw_page)) is not None
+                if coords and (page_num := strict_page_int(raw_page)) is not None
             ]
             for page_val, coords in sorted(strict_pages, key=lambda kv: kv[0]):
                 annotations.extend(
@@ -827,7 +847,7 @@ def extract_annotations_from_docs(
             continue
 
         # 기존 단일 페이지 경로 (word_coords 또는 on-demand fitz)
-        page_val = _strict_page_int(meta.get("page", 1)) or 1
+        page_val = strict_page_int(meta.get("page", 1)) or 1
         all_coords = meta.get("word_coords", [])
         if all_coords:
             annotations.extend(_build_line_boxes(all_coords, page_val, search_content))

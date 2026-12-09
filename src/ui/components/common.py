@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import contextlib
 import html
-import math
 import re
 import time
 from typing import Any
@@ -23,7 +22,11 @@ from typing import Any
 import streamlit as st
 from streamlit.errors import StreamlitAPIException
 
-from common.utils import normalize_latex_delimiters, strip_context_tokens
+from common.utils import (
+    normalize_latex_delimiters,
+    strict_page_int,
+    strip_context_tokens,
+)
 from core.session import SessionManager
 from ui.strings import t
 from ui.widget_keys import PDF_NAV_INPUT_KEY
@@ -151,38 +154,19 @@ def as_list(value: object) -> list[Any]:
     return list(value) if isinstance(value, (list, tuple)) else []
 
 
-_PAGE_DIGITS_RE = re.compile(r"\+?\d+(?:\.0+)?")
-
-
 def coerce_page(value: object) -> int | None:
     """메타데이터/인용/점프 토큰의 페이지 값을 1 이상 정수로 정규화한다.
 
-    Single source for page coercion across reference rendering and viewer
-    token consumption: bools, non-integers, and unparseable strings are
-    ``None`` so callers fall back explicitly instead of truncating or
-    crashing on ``int()``. Strings must be plain integer form, optionally
-    with an all-zero fraction (``"2.0"``) — routing them through ``float()``
-    also accepted ``"1e3"``, ``"1_0"``, and precision-loss forms like
-    ``"1.0000000000000001"``, rendering and jumping to pages nobody cited.
+    Thin UI-facing alias for ``common.utils.strict_page_int`` — the single
+    page parser for the whole repo. Bools, non-integers, and unparseable
+    strings are ``None`` so callers fall back explicitly instead of
+    truncating or crashing on ``int()``. Do not re-implement the parse
+    here: the previous UI-local copy drifted from the highlight/memo
+    copies (unbounded raw-int branch, float-routed strings accepting
+    ``"1e3"``/``"1_0"``), and ``tests/unit/test_page_coercion_gate.py``
+    rejects a second parser outside ``common.utils``.
     """
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value if value >= 1 else None
-    if isinstance(value, float):
-        if math.isfinite(value) and value.is_integer() and 1 <= value <= 1e18:
-            return int(value)
-        return None
-    if isinstance(value, str):
-        text = value.strip()
-        if _PAGE_DIGITS_RE.fullmatch(text) is None:
-            return None
-        digits = text.lstrip("+").split(".", 1)[0].lstrip("0") or "0"
-        if len(digits) > 18:
-            return None
-        number = int(digits)
-        return number if number >= 1 else None
-    return None
+    return strict_page_int(value)
 
 
 def navigate_to_page(page: int) -> None:
