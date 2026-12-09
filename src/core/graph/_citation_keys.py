@@ -90,11 +90,6 @@ def _prefix_state(blob: str, key_start: int) -> tuple[bool, int, int]:
     return in_string, enclosing, root_start
 
 
-def _inside_string(blob: str, key_start: int) -> bool:
-    """Return True when ``key_start`` is inside a string value."""
-    return _prefix_state(blob, key_start)[0]
-
-
 def _is_object_key(blob: str, key_start: int) -> bool:
     """Return True when ``key_start`` is a root-object key, not an echo.
 
