@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections import OrderedDict
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -31,6 +32,10 @@ _DEFAULT_BASE_DELAY_SECONDS = 1.0
 _TEST_BASE_DELAY_SECONDS = 0.001
 # 동기 콜러블이든 비동기 콜러블이든 수용하기 위한 폭넓은 시그니처 별칭.
 _Retryable = Callable[..., Any]
+
+# Per-session breaker registry bound (LRU eviction beyond this many
+# concurrently remembered session ids).
+_SESSION_BREAKER_MAX = 512
 
 # retry_stream 이 재시도하는 전송/네트워크 오류 집합.
 _STREAM_RETRY_ON: tuple[type[Exception], ...] = (
@@ -312,6 +317,12 @@ class CircuitBreaker:
             except Exception:
                 self._on_failure()
                 raise
+            except BaseException:
+                # Interrupted (KeyboardInterrupt/SystemExit): neither a
+                # service failure nor a success — undo the total so the
+                # metrics invariant total == successful + failed holds.
+                self.metrics.total_requests -= 1
+                raise
 
     async def call_async(self, func: Callable, *args, **kwargs) -> Any:
         """
@@ -350,6 +361,11 @@ class CircuitBreaker:
             except Exception:
                 self._on_failure()
                 raise
+            except BaseException:
+                # Cancelled/interrupted: not a service failure — undo the
+                # total so total == successful + failed keeps holding.
+                self.metrics.total_requests -= 1
+                raise
 
     async def call_async_stream(self, func: Callable, *args, **kwargs) -> AsyncIterator:
         """
@@ -372,6 +388,13 @@ class CircuitBreaker:
             self._on_success()
         except Exception:
             self._on_failure()
+            raise
+        except BaseException:
+            # Consumer abandoned the stream (GeneratorExit on aclose) or
+            # the task was cancelled: the request never completed, so it
+            # is neither a success nor a service failure. Undo the total
+            # to keep total == successful + failed.
+            self.metrics.total_requests -= 1
             raise
 
     def _on_success(self) -> None:
@@ -494,7 +517,9 @@ class CircuitBreakerRegistry:
 
     def __init__(self):
         self.global_breakers: dict[str, CircuitBreaker] = {}
-        self.session_breakers: dict[str, dict[str, CircuitBreaker]] = {}
+        self.session_breakers: OrderedDict[str, dict[str, CircuitBreaker]] = (
+            OrderedDict()
+        )
         self.lock = RLock()
 
     def get_breaker(
@@ -510,6 +535,13 @@ class CircuitBreakerRegistry:
             if session_id:
                 if session_id not in self.session_breakers:
                     self.session_breakers[session_id] = {}
+                    # Bounded LRU: session ids accumulate forever on a
+                    # long-lived server (no lifecycle hook reaches this
+                    # registry), so evict least-recently-used sessions.
+                    while len(self.session_breakers) > _SESSION_BREAKER_MAX:
+                        self.session_breakers.popitem(last=False)
+                else:
+                    self.session_breakers.move_to_end(session_id)
 
                 if service_name not in self.session_breakers[session_id]:
                     self.session_breakers[session_id][service_name] = CircuitBreaker(

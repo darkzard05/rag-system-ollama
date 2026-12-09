@@ -203,3 +203,39 @@ async def test_call_async_stream_basic() -> None:
     collected = [i async for i in cb.call_async_stream(_gen)]
     assert collected == [0, 1, 2]
     assert cb.get_state() == CircuitBreakerState.CLOSED.value
+
+
+@pytest.mark.asyncio
+async def test_call_async_stream_abandoned_keeps_metrics_invariant() -> None:
+    """스트림을 중간에 버리면(aclose) total == successful + failed 가 유지된다.
+
+    중단된 요청은 서비스 실패가 아니므로 failed로도 세지 않고, 완료되지
+    않은 요청으로 total에서 빠진다. 상태 전이도 일어나지 않는다.
+    """
+    cb = CircuitBreaker(service_name="svc", failure_threshold=1)
+    stream = cb.call_async_stream(_gen)
+    assert await stream.__anext__() == 0
+    await stream.aclose()
+
+    m = cb.get_metrics()
+    assert m["total_requests"] == m["successful_requests"] + m["failed_requests"]
+    assert m["failed_requests"] == 0
+    assert cb.get_state() == CircuitBreakerState.CLOSED.value
+
+
+def test_session_breaker_registry_is_bounded_lru() -> None:
+    """세션별 브레이커 레지스트리는 상한을 넘겨 무한히 자라지 않는다."""
+    from common.resilience import _SESSION_BREAKER_MAX, CircuitBreakerRegistry
+
+    registry = CircuitBreakerRegistry()
+    for i in range(_SESSION_BREAKER_MAX + 88):
+        registry.get_breaker("svc", session_id=f"session-{i}")
+
+    assert len(registry.session_breakers) == _SESSION_BREAKER_MAX
+    assert "session-0" not in registry.session_breakers
+    newest = f"session-{_SESSION_BREAKER_MAX + 87}"
+    assert newest in registry.session_breakers
+    # Access refreshes recency: the touched session survives the next eviction.
+    registry.get_breaker("svc", session_id=newest)
+    registry.get_breaker("svc", session_id="session-new")
+    assert newest in registry.session_breakers
