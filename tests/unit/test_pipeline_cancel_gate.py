@@ -71,6 +71,9 @@ def _build_impl_checkpoints_cancel(source: str) -> bool:
             # d7e9fd6: a cancel during the disk cache load is honored before
             # the hit path registers anything.
             _check_between(body, "cache.load", "await self._register_and_finalize("),
+            # A cancel landing during the tokenizer warmup await (a cold load
+            # can take tens of seconds) must stop before chunking starts.
+            _check_between(body, "await _tokenizer_warmup", "await split_documents("),
             # 00af3b5: a cancel during chunking/indexing stops before the
             # fresh register.
             _check_between(

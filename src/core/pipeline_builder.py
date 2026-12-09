@@ -597,6 +597,10 @@ class PipelineBuilder:
             with contextlib.suppress(Exception):
                 await _tokenizer_warmup
 
+        # The tokenizer cold load can take tens of seconds; a cancel landing
+        # while awaiting it must stop before chunking, not after it.
+        _check()
+
         # 3. 청크 분할 (Async)
         SessionManager.add_status_log(
             "문맥 최적화 및 청크 분할 중...", session_id=self.session_id
