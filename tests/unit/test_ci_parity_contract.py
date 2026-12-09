@@ -102,9 +102,9 @@ def test_pre_push_has_only_the_parity_hooks() -> None:
             stages = hook.get("stages") or []
             if "pre-push" in stages:
                 ids.append(hook["id"])
-    assert sorted(ids) == ["ci-parity", "verify-requirements"], (
-        "pre-push must run exactly the ci-parity gate (+ fast requirements "
-        f"check); found: {ids}"
+    assert sorted(ids) == ["ci-parity"], (
+        "pre-push must run exactly the ci-parity gate (requirements checks "
+        f"are steps inside it, so they run on every push); found: {ids}"
     )
 
 
@@ -120,22 +120,15 @@ def test_pre_push_ci_parity_uses_the_pre_push_stage() -> None:
     assert "--stage pre-push" in entries[0]
 
 
-def test_verify_requirements_hook_covers_checker_and_root_files() -> None:
-    config = _load_yaml(ROOT / ".pre-commit-config.yaml")
-    patterns = [
-        hook["files"]
-        for repo in config["repos"]
-        for hook in repo["hooks"]
-        if hook["id"] == "verify-requirements"
-    ]
-    assert len(patterns) == 1
-    for path in (
-        "scripts/maintenance/verify_requirements.py",
-        "requirements-win.txt",
-        "requirements.txt",
-        "requirements/ci-tools.txt",
-    ):
-        assert re.search(patterns[0], path), f"pattern misses {path}"
+def test_verify_requirements_runs_as_always_on_security_step() -> None:
+    """Requirements resolvability must not depend on which files changed:
+    a source-only push still triggers CI installs, so the check is a
+    ci_parity security step (always run), not a conditional hook."""
+    steps = ci_parity._build_steps()
+    matches = [s for s in steps if s.name == "verify-requirements"]
+    assert len(matches) == 1
+    assert matches[0].group == "security"
+    assert "scripts/maintenance/verify_requirements.py" in matches[0].argv
 
 
 def test_mypy_uses_sqlite_cache() -> None:

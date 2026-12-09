@@ -39,48 +39,76 @@ def parse_requirements(file_path):
     return reqs
 
 
-def check_resolvable(root):
-    """pip dry-run every requirements file CI installs.
+def _pip_dry_run(files, label, cross_windows=False):
+    argv = [
+        sys.executable,
+        "-m",
+        "pip",
+        "install",
+        "--dry-run",
+        "--ignore-installed",
+        "--no-cache-dir",
+        "--disable-pip-version-check",
+    ]
+    if cross_windows:
+        argv += [
+            "--only-binary=:all:",
+            "--platform",
+            "win_amd64",
+            "--implementation",
+            "cp",
+            "--python-version",
+            "311",
+            "--abi",
+            "cp311",
+        ]
+    for req_file in files:
+        argv += ["-r", str(req_file)]
+    try:
+        result = subprocess.run(
+            argv, capture_output=True, text=True, timeout=240, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return [f"[Resolve] dry-run for {label} could not run: {exc}"]
+    if result.returncode != 0:
+        tail = "\n".join((result.stdout + result.stderr).splitlines()[-5:])
+        return [f"[Resolve] pip cannot resolve {label}:\n{tail}"]
+    return []
 
-    Mirrors ci.yml install inputs: ci-tools.txt (all jobs), requirements.txt
-    (test job), requirements-win.txt (test job, Windows only -- a
-    non-Windows host cannot prove Windows resolvability, so it is skipped
-    there rather than false-red).
+
+def check_resolvable(root):
+    """pip dry-run every requirements file CI installs, in one resolver pass.
+
+    Mirrors ci.yml install inputs: ci-tools.txt (all jobs) and
+    requirements.txt (test job) resolve natively; requirements-win.txt
+    (test job, Windows) joins the same combined pass on Windows and is
+    cross-resolved for win_amd64 elsewhere, so a non-Windows host never
+    silently skips it. --ignore-installed/--no-cache-dir force proof that
+    a clean CI runner can obtain every pin, not that the local env
+    happens to satisfy it; one combined pass also catches cross-file
+    version conflicts that per-file dry-runs cannot see.
     """
-    files = [root / "requirements" / "ci-tools.txt", root / "requirements.txt"]
+    native_files = [root / "requirements" / "ci-tools.txt", root / "requirements.txt"]
     win_file = root / "requirements-win.txt"
-    if os.name == "nt" and win_file.exists():
-        files.append(win_file)
 
     errors = []
-    for req_file in files:
-        rel = req_file.relative_to(root)
+    for req_file in native_files:
         if not req_file.exists():
-            errors.append(f"[Missing] required requirements file: {rel}")
-            continue
-        try:
-            result = subprocess.run(
-                [
-                    sys.executable,
-                    "-m",
-                    "pip",
-                    "install",
-                    "--dry-run",
-                    "--disable-pip-version-check",
-                    "-r",
-                    str(req_file),
-                ],
-                capture_output=True,
-                text=True,
-                timeout=180,
-                check=False,
+            errors.append(
+                f"[Missing] required requirements file: {req_file.relative_to(root)}"
             )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            errors.append(f"[Resolve] dry-run for {rel} could not run: {exc}")
-            continue
-        if result.returncode != 0:
-            tail = "\n".join((result.stdout + result.stderr).splitlines()[-5:])
-            errors.append(f"[Resolve] pip cannot resolve {rel}:\n{tail}")
+    present = [f for f in native_files if f.exists()]
+    if os.name == "nt" and win_file.exists():
+        present.append(win_file)
+    if present:
+        label = ", ".join(str(f.relative_to(root)) for f in present)
+        errors.extend(_pip_dry_run(present, label))
+    if os.name != "nt" and win_file.exists():
+        errors.extend(
+            _pip_dry_run(
+                [win_file], "requirements-win.txt (win_amd64)", cross_windows=True
+            )
+        )
     return errors
 
 

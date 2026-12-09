@@ -406,6 +406,12 @@ def _build_steps() -> list[Step]:
             timeout=240,
         ),
         Step(
+            name="verify-requirements",
+            group="security",
+            argv=(py, "scripts/maintenance/verify_requirements.py"),
+            timeout=300,
+        ),
+        Step(
             name="import-sweep",
             group="tests",
             argv=(

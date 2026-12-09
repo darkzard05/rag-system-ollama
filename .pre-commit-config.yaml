@@ -30,12 +30,3 @@ repos:
         pass_filenames: false
         always_run: true
         stages: [pre-push]
-
-    # Fast requirements consistency check (only when requirements changed).
-    -   id: verify-requirements
-        name: verify-requirements
-        entry: python scripts/maintenance/verify_requirements.py
-        language: system
-        files: ^(requirements/.*\.txt|requirements(-win)?\.txt|scripts/maintenance/verify_requirements\.py)$
-        pass_filenames: false
-        stages: [pre-push]
