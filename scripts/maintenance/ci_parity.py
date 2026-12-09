@@ -77,7 +77,12 @@ CI_PYTHON_VERSION: tuple[int, int] = (3, 11)
 CI_TOOLS_FILE = ROOT_DIR / "requirements" / "ci-tools.txt"
 
 # Name -> (console script, module fallback). The version check uses _tool() so
-# it inspects the same binary the gate will run.
+# it inspects the same binary the gate will run. Env-sensitive tools (mypy
+# resolves project imports, pytest loads plugins) always run via
+# ``sys.executable -m`` instead: a console script found on PATH can belong
+# to a different environment than the ``python`` the gate steps use, and
+# checking its version proved nothing about the environment actually used.
+MODULE_FORM_TOOLS = frozenset({"mypy", "pytest"})
 VERSION_TOOLS: dict[str, tuple[str, str]] = {
     "ruff": ("ruff", "ruff"),
     "mypy": ("mypy", "mypy"),
@@ -265,7 +270,12 @@ def _preflight_tool_versions() -> bool:
         if expected is None:
             problems.append(f"{name}: no pin in {CI_TOOLS_FILE.name}")
             continue
-        actual = _installed_tool_version(_tool(binary, module))
+        argv = (
+            [sys.executable, "-m", module]
+            if name in MODULE_FORM_TOOLS
+            else _tool(binary, module)
+        )
+        actual = _installed_tool_version(argv)
         if actual != expected:
             problems.append(f"{name}: installed {actual}, expected {expected}")
 
@@ -295,7 +305,6 @@ def _preflight_python() -> bool:
 def _build_steps() -> list[Step]:
     py = sys.executable
     ruff = _tool("ruff", "ruff")
-    mypy = _tool("mypy", "mypy")
     bandit = _tool("bandit", "bandit")
     pip_audit = _tool("pip-audit", "pip_audit")
 
@@ -315,7 +324,11 @@ def _build_steps() -> list[Step]:
         Step(
             name="mypy",
             group="static",
-            argv=(*mypy, "src"),
+            # Module form (see MODULE_FORM_TOOLS) and --platform linux: the
+            # CI static job analyzes on ubuntu-latest, so a local Windows
+            # run must target linux too or platform-conditional type errors
+            # pass locally and fail CI.
+            argv=(py, "-m", "mypy", "src", "--platform", "linux"),
             timeout=300,
         ),
         Step(

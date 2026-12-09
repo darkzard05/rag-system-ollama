@@ -296,6 +296,16 @@ def test_ci_path_filters_include_gating_files() -> None:
         assert not missing, f"{event} paths missing: {missing}"
 
 
+def test_mypy_step_targets_ci_platform_via_module_form() -> None:
+    steps = ci_parity._build_steps()
+    mypy_steps = [s for s in steps if s.name == "mypy"]
+    assert len(mypy_steps) == 1
+    argv = mypy_steps[0].argv
+    assert argv[1:3] == ("-m", "mypy")
+    assert "--platform" in argv
+    assert argv[argv.index("--platform") + 1] == "linux"
+
+
 @pytest.mark.parametrize(
     "step_group", ["static", "security", "tests", "extended", "real"]
 )
