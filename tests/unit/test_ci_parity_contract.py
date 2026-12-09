@@ -120,6 +120,24 @@ def test_pre_push_ci_parity_uses_the_pre_push_stage() -> None:
     assert "--stage pre-push" in entries[0]
 
 
+def test_verify_requirements_hook_covers_checker_and_root_files() -> None:
+    config = _load_yaml(ROOT / ".pre-commit-config.yaml")
+    patterns = [
+        hook["files"]
+        for repo in config["repos"]
+        for hook in repo["hooks"]
+        if hook["id"] == "verify-requirements"
+    ]
+    assert len(patterns) == 1
+    for path in (
+        "scripts/maintenance/verify_requirements.py",
+        "requirements-win.txt",
+        "requirements.txt",
+        "requirements/ci-tools.txt",
+    ):
+        assert re.search(patterns[0], path), f"pattern misses {path}"
+
+
 def test_mypy_uses_sqlite_cache() -> None:
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert re.search(r"^sqlite_cache\s*=\s*true", text, re.MULTILINE)

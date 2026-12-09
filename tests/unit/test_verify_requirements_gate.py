@@ -65,6 +65,20 @@ def test_resolvable_requirements_pass(tmp_path: Path) -> None:
     assert "Success" in result.stdout
 
 
+def test_unresolvable_root_requirements_txt_fails(tmp_path: Path) -> None:
+    root = _build_repo(tmp_path, "")
+    (root / "requirements.txt").write_text(
+        "-r requirements/base.txt\nthis-package-does-not-exist-zzzz==0.0.1\n",
+        encoding="utf-8",
+    )
+
+    result = _run(root)
+
+    assert result.returncode == 1
+    assert "[Resolve]" in result.stdout
+    assert "requirements.txt" in result.stdout
+
+
 def test_unresolvable_root_requirements_win_fails(tmp_path: Path) -> None:
     result = _run(_build_repo(tmp_path, "this-package-does-not-exist-zzzz==0.0.1\n"))
 
