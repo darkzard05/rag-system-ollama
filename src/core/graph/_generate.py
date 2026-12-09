@@ -405,13 +405,6 @@ def _filter_stream_cite_items(
     return kept
 
 
-def _citation_field(cit: Any, key: str, default: Any = None) -> Any:
-    """dict/Citation 양쪽에서 인용 필드 값을 읽는다 (하이드레이션 공용 접근자)."""
-    if isinstance(cit, dict):
-        return cit.get(key, default)
-    return getattr(cit, key, default)
-
-
 def _resolve_text_span(anchor: str, content: str) -> str:
     """Map a model-supplied anchor onto text that actually exists in the chunk.
 
@@ -461,7 +454,7 @@ def _enrich_citations(
     doc_lookup = {_doc_stable_id(d): d for d in docs}
     enriched: list[dict[str, Any]] = []
     for cit in raw_citations:
-        cid = str(_citation_field(cit, "doc_id", "") or "")
+        cid = str(get_state_attr(cit, "doc_id", "") or "")
         target = doc_lookup.get(cid)
         if target is None:
             # 정규화 경계를 통과한 인용은 docs 에 존재해야 한다. 미검증 id의
@@ -472,7 +465,7 @@ def _enrich_citations(
             continue
         meta = target.metadata
         content = target.page_content if isinstance(target.page_content, str) else ""
-        anchor = str(_citation_field(cit, "anchor", "") or "")
+        anchor = str(get_state_attr(cit, "anchor", "") or "")
         enriched.append(
             {
                 "doc_id": cid,
