@@ -12,6 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 HELPER = ROOT / "scripts" / "maintenance" / "check_push_refs.py"
 HOOK = ROOT / ".githooks" / "pre-push"
+PRE_COMMIT_HOOK = ROOT / ".githooks" / "pre-commit"
 ZERO = "0" * 40
 
 PROBE_CONFIG = """repos:
@@ -41,6 +42,7 @@ def _build_repo(tmp_path: Path) -> tuple[Path, str, str]:
     (root / ".githooks").mkdir(parents=True)
     shutil.copy(HELPER, root / "scripts" / "maintenance" / "check_push_refs.py")
     shutil.copy(HOOK, root / ".githooks" / "pre-push")
+    shutil.copy(PRE_COMMIT_HOOK, root / ".githooks" / "pre-commit")
     (root / "probe_hook.py").write_text("print('probe-ok')\n", encoding="utf-8")
     (root / ".pre-commit-config.yaml").write_text(PROBE_CONFIG, encoding="utf-8")
     (root / "a.txt").write_text("a\n", encoding="utf-8")
@@ -112,6 +114,35 @@ def test_deletion_and_empty_input_pass(tmp_path: Path) -> None:
 
     assert deletion.returncode == 0, deletion.stderr
     assert empty.returncode == 0, empty.stderr
+
+
+def test_tracked_pre_commit_shim_delegates_to_framework(tmp_path: Path) -> None:
+    """The tracked .githooks/pre-commit shim must actually run the
+    configured pre-commit hooks: a failing probe hook blocks the commit."""
+    root, _, _ = _build_repo(tmp_path)
+    (root / "probe_hook.py").write_text(
+        "import sys; print('probe-fail'); sys.exit(1)\n", encoding="utf-8"
+    )
+    (root / ".pre-commit-config.yaml").write_text(
+        PROBE_CONFIG.replace("stages: [pre-push]", "stages: [pre-commit]"),
+        encoding="utf-8",
+    )
+    hooks_dir = str(root / ".githooks").replace("\\", "/")
+    _git(root, "config", "core.hooksPath", hooks_dir)
+    (root / "d.txt").write_text("d\n", encoding="utf-8")
+    _git(root, "add", "d.txt", "probe_hook.py", ".pre-commit-config.yaml")
+
+    result = subprocess.run(
+        ["git", "commit", "-m", "should be blocked"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+
+    assert result.returncode != 0
+    assert "probe-fail" in result.stdout + result.stderr
 
 
 def test_tracked_hook_blocks_wrong_ref_push_allows_head_push(tmp_path: Path) -> None:

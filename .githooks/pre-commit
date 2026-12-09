@@ -1,0 +1,16 @@
+#!/bin/sh
+# Tracked pre-commit shim (activate with: git config core.hooksPath .githooks).
+# Delegates to pre-commit's hook-impl exactly like the generated shim would;
+# tracked here because `pre-commit install` refuses to write into a
+# core.hooksPath directory, and the pre-push sibling guard needs the same
+# hooks dir.
+PYTHON=$(command -v python || command -v python3)
+if [ -z "$PYTHON" ]; then
+    echo "[githooks] FAILED: python not found on PATH; cannot run pre-commit gates." >&2
+    exit 1
+fi
+HERE="$(cd "$(dirname "$0")" && pwd)"
+exec "$PYTHON" -m pre_commit hook-impl \
+    --config=.pre-commit-config.yaml \
+    --hook-type=pre-commit \
+    --hook-dir "$HERE" -- "$@"
