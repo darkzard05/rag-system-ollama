@@ -59,7 +59,7 @@ from common.config import (
 from common.constants import FilePathConstants, StringConstants
 from common.exceptions import EmptyPDFError
 from common.logging_config import setup_logging
-from common.utils import compute_file_hash, safe_cache_resource
+from common.utils import compute_file_hash, replace_file_with_retry, safe_cache_resource
 from ui.strings import t
 
 # 1. Streamlit 페이지 설정 (최우선 실행 - 가이드라인 준수)
@@ -513,17 +513,7 @@ def _persist_upload_atomically(target: str, content: bytes) -> None:
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
-        last_error: OSError | None = None
-        for _ in range(200):
-            try:
-                os.replace(tmp_path, target_path)
-                last_error = None
-                break
-            except OSError as exc:
-                last_error = exc
-                time.sleep(0.005)
-        if last_error is not None:
-            raise last_error
+        replace_file_with_retry(tmp_path, target_path)
     finally:
         try:
             if tmp_path.exists():

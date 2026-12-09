@@ -12,9 +12,7 @@ MAX_PDF_SIZE_BYTES 는 ``_app_server_module()`` 으로 호출 시점에 읽습�
 
 import asyncio
 import logging
-import os
 import threading
-import time
 import uuid
 from pathlib import Path
 
@@ -35,6 +33,7 @@ from api._deps import (
     verify_token,
 )
 from common.exceptions import PDFProcessingError, VectorStoreError
+from common.utils import replace_file_with_retry
 from core.document_processor import compute_file_hash
 from core.resource_manager import get_resource_manager
 
@@ -93,21 +92,7 @@ def persist_pdf_atomically(persisted_path: Path, content: bytes) -> None:
         )
         try:
             tmp_path.write_bytes(content)
-            # Windows는 리더가 파일을 여는 순간 교체가 WinError 5로
-            # 거부되므로 충분히 재시도한다 (POSIX는 첫 시도에 성공).
-            # 프로덕션 리더(빌드 파이프라인)는 단발성 읽기라 경합이 낮고,
-            # 테스트의 타이트 루프 리더에도 1초 재시도로 대응한다.
-            last_error: OSError | None = None
-            for _ in range(200):
-                try:
-                    os.replace(tmp_path, persisted_path)
-                    last_error = None
-                    break
-                except OSError as e:
-                    last_error = e
-                    time.sleep(0.005)
-            if last_error is not None:
-                raise last_error
+            replace_file_with_retry(tmp_path, persisted_path)
         finally:
             try:
                 if tmp_path.exists():

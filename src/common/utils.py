@@ -18,6 +18,7 @@ import math
 import os
 import re
 import time
+from pathlib import Path
 from typing import Any
 
 import streamlit as st
@@ -292,6 +293,34 @@ def finite_coord_value(value: Any) -> float | None:
         return None
     parsed = float(value)
     return parsed if math.isfinite(parsed) else None
+
+
+def replace_file_with_retry(tmp_path: Path, target_path: Path) -> None:
+    """``os.replace`` a temp file onto its target with bounded retry.
+
+    Windows rejects the replace while a reader holds the destination
+    (WinError 5), so retry for ~1s (200 x 5ms) before failing loudly with
+    the last ``OSError``. The temp file is removed either way; callers keep
+    their own cleanup for failures while writing it.
+    """
+    last_error: OSError | None = None
+    try:
+        for _ in range(200):
+            try:
+                os.replace(tmp_path, target_path)
+                last_error = None
+                break
+            except OSError as exc:
+                last_error = exc
+                time.sleep(0.005)
+        if last_error is not None:
+            raise last_error
+    finally:
+        try:
+            if tmp_path.exists():
+                tmp_path.unlink()
+        except OSError:
+            logger.debug("Temp file cleanup failed", exc_info=True)
 
 
 def _build_line_boxes(
