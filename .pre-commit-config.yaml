@@ -36,6 +36,6 @@ repos:
         name: verify-requirements
         entry: python scripts/maintenance/verify_requirements.py
         language: system
-        files: ^requirements/.*\.txt$
+        files: ^(requirements/.*\.txt|requirements(-win)?\.txt)$
         pass_filenames: false
         stages: [pre-push]

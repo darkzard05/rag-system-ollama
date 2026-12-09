@@ -1,9 +1,15 @@
 """
 requirements/base.txt와 windows.txt 사이의 버전 일관성을 검사합니다.
 보안 패치가 반영되었는지 확인하고, 플랫폼 공통 패키지들의 버전이 일치하는지 체크합니다.
+아울러 CI가 실제로 설치하는 파일들(ci-tools, requirements.txt, Windows에서는
+requirements-win.txt)이 pip으로 해석 가능한지도 dry-run으로 확인합니다.
+깨진 요구사항(없는 패키지 등)은 정적 검사로는 잡히지 않지만 CI 설치 단계에서는
+실패하기 때문입니다.
 """
 
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -31,6 +37,51 @@ def parse_requirements(file_path):
                 name = line.lower().replace("_", "-")
                 reqs[name] = "any"
     return reqs
+
+
+def check_resolvable(root):
+    """pip dry-run every requirements file CI installs.
+
+    Mirrors ci.yml install inputs: ci-tools.txt (all jobs), requirements.txt
+    (test job), requirements-win.txt (test job, Windows only -- a
+    non-Windows host cannot prove Windows resolvability, so it is skipped
+    there rather than false-red).
+    """
+    files = [root / "requirements" / "ci-tools.txt", root / "requirements.txt"]
+    win_file = root / "requirements-win.txt"
+    if os.name == "nt" and win_file.exists():
+        files.append(win_file)
+
+    errors = []
+    for req_file in files:
+        rel = req_file.relative_to(root)
+        if not req_file.exists():
+            errors.append(f"[Missing] required requirements file: {rel}")
+            continue
+        try:
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "pip",
+                    "install",
+                    "--dry-run",
+                    "--disable-pip-version-check",
+                    "-r",
+                    str(req_file),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=180,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            errors.append(f"[Resolve] dry-run for {rel} could not run: {exc}")
+            continue
+        if result.returncode != 0:
+            tail = "\n".join((result.stdout + result.stderr).splitlines()[-5:])
+            errors.append(f"[Resolve] pip cannot resolve {rel}:\n{tail}")
+    return errors
 
 
 def main():
@@ -86,6 +137,8 @@ def main():
             errors.append(
                 f"[Security] {pkg} version should be {min_version} in windows.txt"
             )
+
+    errors.extend(check_resolvable(root))
 
     if errors:
         for err in errors:

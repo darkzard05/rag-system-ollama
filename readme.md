@@ -119,6 +119,8 @@ python scripts/maintenance/verify_integrity.py
 
 CI enforces unit coverage ≥70% (`--cov-fail-under=70`) and additionally runs `bandit`, `pip-audit`, and the integration tests under `tests/integration/` (32 files).
 
+Install the local hooks once per clone so the pre-push gate (same commands as CI) runs on every push: `pre-commit install --hook-type pre-commit --hook-type pre-push`, after `pip install -r requirements/ci-tools.txt`.
+
 ---
 
 ## 🎯 Answer Quality & Evaluation
