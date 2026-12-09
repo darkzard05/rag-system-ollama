@@ -30,10 +30,13 @@ def normalize_citations_add(payload: object) -> dict[str, Any] | None:
 
     Malformed means: payload is not a dict; ``items`` is not a list/tuple;
     ``base_index`` is a bool, non-integral float, or non-number; or
-    ``arr_len`` is a bool, non-int, or smaller than
-    ``base_index + len(items)`` (the producer invariant). Non-dict items
-    are filtered, integral-float ``base_index`` coerces to int, and a
-    non-int ``attempt`` degrades to ``0`` — mirroring the consumer merge.
+    ``arr_len`` is missing, a bool, a non-integral float or other non-int,
+    or smaller than ``base_index + len(items)`` (the producer invariant).
+    A missing ``arr_len`` must never default to ``0``: that would turn an
+    omission into an authoritative shrink-to-zero at the consumer. Non-dict
+    items are filtered, integral-float ``base_index``/``arr_len`` coerce to
+    int, and a non-int ``attempt`` degrades to ``0`` — mirroring the
+    consumer merge.
     """
     if not isinstance(payload, dict):
         return None
@@ -56,8 +59,16 @@ def normalize_citations_add(payload: object) -> dict[str, Any] | None:
     if base < 0:
         return None
 
-    arr_len = payload.get("arr_len", 0)
-    if isinstance(arr_len, bool) or not isinstance(arr_len, int):
+    arr_len_raw = payload.get("arr_len")
+    if isinstance(arr_len_raw, bool):
+        return None
+    if isinstance(arr_len_raw, float):
+        if not arr_len_raw.is_integer():
+            return None
+        arr_len = int(arr_len_raw)
+    elif isinstance(arr_len_raw, int):
+        arr_len = arr_len_raw
+    else:
         return None
     if arr_len < base + len(items):
         return None

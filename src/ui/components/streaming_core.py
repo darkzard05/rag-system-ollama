@@ -655,7 +655,7 @@ def merge_citations_add(
     *,
     items: list[dict[str, Any]],
     base_index: int | float | str | None,
-    arr_len: int,
+    arr_len: int | float,
     valid_ids: set[Any] | None = None,
 ) -> list[dict[str, Any]]:
     """증분 인용 병합: 검증 → base_index+i 업서트 → arr_len 절단 → 보조 키 dedupe.
@@ -684,6 +684,17 @@ def merge_citations_add(
         # A malformed base has no valid meaning; coercing it to 0 would
         # overwrite existing citations, so drop the batch and keep intact.
         base_valid = False
+    # Integral-float arr_len coerces exactly like base_index above (the
+    # shared normalizer mirrors this); every other non-int stays malformed.
+    arr_len_int: int | None
+    if isinstance(arr_len, bool):
+        arr_len_int = None
+    elif isinstance(arr_len, int):
+        arr_len_int = arr_len
+    elif isinstance(arr_len, float) and arr_len.is_integer():
+        arr_len_int = int(arr_len)
+    else:
+        arr_len_int = None
     # A batch whose arr_len cannot even hold its own items is malformed
     # (the producer invariant is arr_len >= base_index + len(items)):
     # drop the batch and skip truncation so it cannot wipe a healthy list.
@@ -691,9 +702,8 @@ def merge_citations_add(
         items_malformed
         or not base_valid
         or base < 0
-        or isinstance(arr_len, bool)
-        or not isinstance(arr_len, int)
-        or arr_len < base + len(items)
+        or arr_len_int is None
+        or arr_len_int < base + len(items)
     )
     if malformed_batch:
         items = []
@@ -706,8 +716,12 @@ def merge_citations_add(
             merged[idx] = item
         else:
             merged.append(item)
-    if not malformed_batch and arr_len is not None and 0 <= arr_len < len(merged):
-        merged = merged[:arr_len]
+    if (
+        not malformed_batch
+        and arr_len_int is not None
+        and 0 <= arr_len_int < len(merged)
+    ):
+        merged = merged[:arr_len_int]
     seen: set[tuple[str, Any, Any, str]] = set()
     deduped: list[dict[str, Any]] = []
     for cit in merged:
@@ -738,13 +752,19 @@ def _merge_citations_add_payload(
     arr_len_raw = payload.get("arr_len")
     items_raw = payload.get("items")
     items_list = items_raw if isinstance(items_raw, (list, tuple)) else []
+    if isinstance(arr_len_raw, int) and not isinstance(arr_len_raw, bool):
+        arr_len_value = arr_len_raw
+    elif isinstance(arr_len_raw, float) and arr_len_raw.is_integer():
+        arr_len_value = int(arr_len_raw)
+    else:
+        # Missing/non-int arr_len keeps the current length: omission must
+        # never become a shrink-to-zero at this boundary either.
+        arr_len_value = len(incr_citations) + len(items_list)
     merged = merge_citations_add(
         incr_citations,
         items=items_raw or [],
         base_index=payload.get("base_index", 0),
-        arr_len=int(arr_len_raw)
-        if isinstance(arr_len_raw, int) and not isinstance(arr_len_raw, bool)
-        else len(incr_citations) + len(items_list),
+        arr_len=arr_len_value,
         valid_ids=valid_ids,
     )
     return merged, incr_attempt

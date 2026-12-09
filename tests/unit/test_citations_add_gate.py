@@ -99,6 +99,9 @@ def test_every_citations_add_construction_normalizes() -> None:
         {"items": [{"doc_id": "d"}], "base_index": 0, "arr_len": True},
         {"items": [{"doc_id": "d"}], "base_index": 0, "arr_len": "1"},
         {"items": [{"doc_id": "d"}], "base_index": 0, "arr_len": 0},
+        # Missing arr_len must not default to an authoritative shrink-to-0.
+        {"items": [], "base_index": 0},
+        {"items": [{"doc_id": "d"}], "base_index": 0.0, "arr_len": 1.5},
         {"items": [{"doc_id": "d"}, {"doc_id": "e"}], "base_index": 1, "arr_len": 2},
     ],
 )
@@ -126,12 +129,39 @@ def test_valid_batches_normalize_to_the_wire_contract() -> None:
         "arr_len": 0,
         "attempt": 0,
     }
+    # Integral-float arr_len coerces exactly like base_index at every
+    # boundary (normalizer, payload wrapper, and merge alike).
+    assert normalize_citations_add(
+        {"items": [{"doc_id": "d"}], "base_index": 0.0, "arr_len": 3.0}
+    ) == {"items": [{"doc_id": "d"}], "base_index": 0, "arr_len": 3, "attempt": 0}
     # Non-int attempts degrade to 0 instead of leaking producer types.
     degraded = normalize_citations_add(
         {"items": [], "base_index": 0, "arr_len": 0, "attempt": "x"}
     )
     assert degraded is not None
     assert degraded["attempt"] == 0
+
+
+def test_consumer_agrees_missing_arr_len_never_shrinks_to_zero() -> None:
+    """An omitted arr_len is dropped on the wire and a no-op for legacy
+    chunks in the consumer wrapper; only an explicit arr_len=0 shrinks."""
+    from ui.components.streaming_core import _merge_citations_add_payload
+
+    existing = [{"doc_id": "keep-me", "page": 1}]
+    assert normalize_citations_add({"items": [], "base_index": 0}) is None
+    merged, _ = _merge_citations_add_payload(
+        list(existing), {"items": [], "attempt": 0}, None, 0
+    )
+    assert merged == existing
+    # Integral-float arr_len applies (truncating to its own length), it is
+    # not dropped wholesale by one boundary and applied by another.
+    merged_float, _ = _merge_citations_add_payload(
+        list(existing),
+        {"items": [{"doc_id": "d", "page": 2}], "base_index": 0, "arr_len": 1.0},
+        None,
+        0,
+    )
+    assert merged_float == [{"doc_id": "d", "page": 2}]
 
 
 @pytest.mark.parametrize(
