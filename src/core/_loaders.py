@@ -22,15 +22,21 @@ import socket
 import threading
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 from urllib.parse import urlparse
 
 from langchain_core.embeddings import Embeddings
 
-try:
+if TYPE_CHECKING:
     from langchain_ollama import OllamaEmbeddings
-except ImportError:
-    OllamaEmbeddings = object  # type: ignore
+else:
+    try:
+        from langchain_ollama import OllamaEmbeddings
+    except ImportError:
+        # No type: ignore here: in the ci-tools-only CI static job the
+        # missing import is already Any, so an ignore would be unused and
+        # fail warn_unused_ignores. TYPE_CHECKING keeps the typed view.
+        OllamaEmbeddings = object
 
 
 from common.config import (
