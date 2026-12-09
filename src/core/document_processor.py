@@ -220,7 +220,7 @@ _TABLE_LONG_HLINE_PT = 120.0
 
 
 def _merged_rule_spans(
-    segments: list[tuple[float, float, float]], axis: int
+    segments: list[tuple[float, float, float]],
 ) -> list[tuple[float, float, float]]:
     """Merge collinear segments on one axis into ruling spans.
 
@@ -342,8 +342,8 @@ def _table_candidate_pages(doc: Any, pages: list[int]) -> set[int]:
                         v_segments.append((x1, min(y1, y2), max(y1, y2)))
                 elif kind == "re":
                     rects += 1
-        merged_h = _merged_rule_spans(h_segments, axis=0)
-        merged_v = _merged_rule_spans(v_segments, axis=1)
+        merged_h = _merged_rule_spans(h_segments)
+        merged_v = _merged_rule_spans(v_segments)
         if (
             _has_crossing_rules(merged_h, merged_v)
             or _has_booktabs_rules(merged_h)
