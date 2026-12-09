@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-11-26T02:53:36.219520+00:00",
-  "sync_commit": "02c6258db1867999457a8523b1b4cd5407954f2d",
+  "generated_at": "2026-12-09T17:26:10.959908+00:00",
+  "sync_commit": "58cd80156ecde6a3fdd98e8d8dc1a93a15a3d0b4",
   "layer_a_failures": [],
   "layer_b": {
-    "states_explored": 20825,
+    "states_explored": 17119,
     "depth": 6,
     "truncated": false,
     "h_bounds": [
@@ -19,6 +19,7 @@
       "observer",
       "raf",
       "rerun",
+      "reset",
       "scroll_dispatch",
       "submit",
       "user_scroll",
@@ -28,22 +29,12 @@
     "faults": {
       "no_raf_recheck": false,
       "no_own_yank_guard": false,
-      "force_on_every_rerun": false
+      "no_yank_scroll_sync": false,
+      "force_on_every_rerun": false,
+      "no_reset_latch_clear": false
     }
   },
-  "findings": [
-    {
-      "kind": "BOTTOM_STICK",
-      "detail": "BOTTOM_STICK: quiescent reader is not at the bottom (h=1000, t=0, dist=600)",
-      "steps": [
-        "user_scroll -200",
-        "user_scroll -200",
-        "user_scroll -200",
-        "scroll_dispatch",
-        "scroll_dispatch"
-      ]
-    }
-  ],
+  "findings": [],
   "self_test_failures": 0,
-  "passed": false
+  "passed": true
 }
