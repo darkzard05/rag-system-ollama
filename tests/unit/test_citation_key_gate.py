@@ -174,6 +174,30 @@ def test_streaming_scanner_ignores_decoy_inside_answer_string() -> None:
     assert [obj["doc_id"] for _, obj in events] == ["real"]
 
 
+def test_incremental_locator_finds_key_split_at_every_boundary() -> None:
+    """The resume margin must never skip a key straddling a feed boundary,
+    in literal or ``\\u``-escaped form, at any split point."""
+    from core.graph._citation_keys import CitationsArrayKeyLocator
+
+    blobs = [
+        '{"final_answer": "x", "citations": [{"doc_id": "r"}], "z": 1}',
+        '{"final_answer": "x", "cit\\u0061tions": [{"doc_id": "r"}], "z": 1}',
+        '{"final_answer": "x", "\\u0063\\u0069\\u0074\\u0061\\u0074\\u0069'
+        '\\u006f\\u006e\\u0073": [{"doc_id": "r"}], "z": 1}',
+    ]
+    for blob in blobs:
+        expected = find_citations_array_key(blob)
+        assert expected is not None
+        for split in range(len(blob) + 1):
+            locator = CitationsArrayKeyLocator()
+            # The scanner locks on the first non-None return; a key already
+            # returned by the prefix feed is not returned again.
+            locked = locator.find(blob[:split], final=False)
+            if locked is None:
+                locked = locator.find(blob, final=False)
+            assert locked == expected, f"split={split} blob={blob!r}"
+
+
 def test_gate_rejects_the_pre_fix_searches() -> None:
     """The gate must fail on both real past implementations, not only today's."""
     old_recovery = (

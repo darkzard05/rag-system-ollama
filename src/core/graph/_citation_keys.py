@@ -42,7 +42,17 @@ import json
 import re
 
 CITATIONS_KEY = '"citations"'
+# Longest token that can decode to "citations": the surrounding quotes plus
+# every letter written as a ``\uXXXX`` escape (2 + 9*6). A candidate that
+# straddles a feed boundary starts within this many chars of the buffer
+# end, which bounds how far the resume point may advance (see
+# ``_scan_for_key``).
+_DECODED_KEY_MAX_TOKEN_LEN = 2 + len("citations") * 6
 _QUOTED_TOKEN_RE = re.compile(r'"(?:\\[\s\S]|[^"\\])*"')
+# Bounded variant for candidate search: a token decoding to "citations"
+# (9 chars) spans at most 54 units between its quotes, so longer tokens can
+# never match and are rejected after a bounded number of steps.
+_BOUNDED_TOKEN_RE = re.compile(r'"(?:\\[\s\S]|[^"\\]){0,54}"')
 _WHITESPACE = " \t\r\n"
 
 
@@ -183,18 +193,29 @@ def _decoded_key_candidates(blob: str, search_from: int) -> list[tuple[int, int]
     same JSON key, but the literal search cannot see it. Only tokens that
     contain an escape are decoded; plain tokens are the literal search's
     job. Undecodable tokens are skipped.
+
+    Every quote at or after ``search_from`` is tried as a token start
+    (bounded to ``_DECODED_KEY_MAX_TOKEN_LEN``) instead of maximal
+    ``finditer`` tokenization: the resume point may land mid-string after
+    a margin advance, where maximal pairing would consume a real key's
+    opening quote as the previous string's closing quote and lose it.
+    Trying each quote is parity-independent; downstream ``_is_object_key``
+    and continuation checks reject echoes that maximal tokenization would
+    have consumed silently.
     """
     candidates: list[tuple[int, int]] = []
-    for m in _QUOTED_TOKEN_RE.finditer(blob, search_from):
-        if "\\u" not in m.group(0):
-            continue
-        decoded: object = None
-        try:
-            decoded = json.loads(m.group(0))
-        except (json.JSONDecodeError, ValueError):
-            decoded = None
-        if decoded == "citations":
-            candidates.append((m.start(), m.end()))
+    pos = blob.find('"', search_from)
+    while pos >= 0:
+        m = _BOUNDED_TOKEN_RE.match(blob, pos)
+        if m is not None and "\\u" in m.group(0):
+            decoded: object = None
+            try:
+                decoded = json.loads(m.group(0))
+            except (json.JSONDecodeError, ValueError):
+                decoded = None
+            if decoded == "citations":
+                candidates.append((pos, m.end()))
+        pos = blob.find('"', pos + 1)
     return candidates
 
 
@@ -219,7 +240,14 @@ def _scan_for_key(
     continuation verdict is ``valid`` or ``invalid``.
     """
     latest: int | None = None
-    decoded = _decoded_key_candidates(blob, search_from)
+    # Cheap gate: without a literal ``\u`` in the unscanned tail no token
+    # can decode to the key, so skip the per-feed regex tokenization of the
+    # whole buffer (the re-scan that made long answers quadratic).
+    decoded = (
+        _decoded_key_candidates(blob, search_from)
+        if blob.find("\\u", search_from) >= 0
+        else []
+    )
     decoded_pos = 0
     while True:
         while decoded_pos < len(decoded) and decoded[decoded_pos][0] < search_from:
@@ -229,6 +257,15 @@ def _scan_for_key(
             decoded[decoded_pos] if decoded_pos < len(decoded) else (-1, -1)
         )
         if lit < 0 and dec_start < 0:
+            # Buffer exhausted with nothing pending. Advance the resume
+            # point to the straddle margin instead of leaving it at the
+            # previous feed's position, which forced a full re-scan of
+            # the tail on every feed (quadratic on long answers). Any
+            # candidate completing in a later feed starts at or after
+            # this point: literal keys need 11 chars, decoded keys at
+            # most _DECODED_KEY_MAX_TOKEN_LEN, and a complete candidate
+            # before the margin would have been found in this pass.
+            search_from = max(search_from, len(blob) - _DECODED_KEY_MAX_TOKEN_LEN)
             break
         if dec_start >= 0 and (lit < 0 or dec_start < lit):
             idx, token_end = dec_start, dec_end
