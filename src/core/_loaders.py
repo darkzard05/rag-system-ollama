@@ -25,14 +25,16 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any, TypeVar
 from urllib.parse import urlparse
 
-from langchain_core.embeddings import Embeddings
-
 if TYPE_CHECKING:
+    from langchain_core.embeddings import Embeddings
     from langchain_ollama import OllamaEmbeddings
 
     # Built lazily by module __getattr__ below; declared here so importers
     # (core.model_loader) see the concrete type.
     _NoTruncateOllamaEmbeddings: type[OllamaEmbeddings]
+
+    class _PayloadCappedEmbeddings(Embeddings):
+        def __init__(self, delegate: Embeddings) -> None: ...
 
 
 from common.config import (
@@ -232,66 +234,78 @@ async def _aembed_retry_loop(
     raise last_exc
 
 
-class _PayloadCappedEmbeddings(Embeddings):
-    """HF/ONNX 임베딩 — 페이로드 크기 기준 선분할 + 비동기 타임아웃 래퍼.
+def _build_payload_capped_embeddings_class() -> type[Embeddings]:
+    """Build ``_PayloadCappedEmbeddings`` on first use (lazy import).
 
-    ``HuggingFaceEmbeddings``(=SentenceTransformer)의 내부 배칭은 개수 기준
-    (``batch_size``)이라 컨텍스트 초과(payload 크기)를 막지 못한다. 호출자
-    경계에서 ``_EMBED_PAYLOAD_CAP_CHARS`` 단위로 선분할해 과잉 입력을 차단하고,
-    비동기 경로는 그룹별 ``asyncio.wait_for``로 hang을 중단한다.
-    동기 경로는 분할만 적용(기존 동기 시맨틱 유지).
+    ``from langchain_core.embeddings import Embeddings`` triggers the lazy
+    ``langchain_core.embeddings.base`` load (~0.6s in-situ, via runnables).
+    Deferring it with the class keeps ``core._loaders`` import-light for
+    the settings-dialog resolver path.
     """
+    from langchain_core.embeddings import Embeddings
 
-    def __init__(self, delegate: Embeddings) -> None:
-        self._delegate = delegate
+    class _PayloadCappedEmbeddings(Embeddings):
+        """HF/ONNX 임베딩 — 페이로드 크기 기준 선분할 + 비동기 타임아웃 래퍼.
 
-    @property
-    def model(self) -> Any:
-        """내부 임베더의 모델 식별자를 위임합니다.
-
-        위임이 없으면 ``MemoizingEmbedding.model``도 None이 되어 파이프라인의
-        임베더 신원이 ``unknown``으로 붕괴하고, 서로 다른 HF 모델이 하나의
-        벡터 캐시 디렉터리를 공유합니다 (MemoizingEmbedding과 동일 계약).
+        ``HuggingFaceEmbeddings``(=SentenceTransformer)의 내부 배칭은 개수 기준
+        (``batch_size``)이라 컨텍스트 초과(payload 크기)를 막지 못한다. 호출자
+        경계에서 ``_EMBED_PAYLOAD_CAP_CHARS`` 단위로 선분할해 과잉 입력을 차단하고,
+        비동기 경로는 그룹별 ``asyncio.wait_for``로 hang을 중단한다.
+        동기 경로는 분할만 적용(기존 동기 시맨틱 유지).
         """
-        return getattr(self._delegate, "model", None)
 
-    @property
-    def model_name(self) -> Any:
-        """내부 임베더의 모델명을 위임합니다 (``model`` 미보유 임베더 대비)."""
-        return getattr(self._delegate, "model_name", None)
+        def __init__(self, delegate: Embeddings) -> None:
+            self._delegate = delegate
 
-    def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        return self._embed_groups(_split_by_payload_size(texts))
+        @property
+        def model(self) -> Any:
+            """내부 임베더의 모델 식별자를 위임합니다.
 
-    def embed_query(self, text: str) -> list[float]:
-        return self.embed_documents([text])[0]
+            위임이 없으면 ``MemoizingEmbedding.model``도 None이 되어 파이프라인의
+            임베더 신원이 ``unknown``으로 붕괴하고, 서로 다른 HF 모델이 하나의
+            벡터 캐시 디렉터리를 공유합니다 (MemoizingEmbedding과 동일 계약).
+            """
+            return getattr(self._delegate, "model", None)
 
-    async def aembed_documents(self, texts: list[str]) -> list[list[float]]:
-        groups = _split_by_payload_size(texts)
-        return await _aembed_retry_loop(
-            lambda: self._aembed_groups(groups),
-            "HF 임베딩 일시 오류 감지",
-        )
+        @property
+        def model_name(self) -> Any:
+            """내부 임베더의 모델명을 위임합니다 (``model`` 미보유 임베더 대비)."""
+            return getattr(self._delegate, "model_name", None)
 
-    async def aembed_query(self, text: str) -> list[float]:
-        return (await self.aembed_documents([text]))[0]
+        def embed_documents(self, texts: list[str]) -> list[list[float]]:
+            return self._embed_groups(_split_by_payload_size(texts))
 
-    def _embed_groups(self, groups: list[list[str]]) -> list[list[float]]:
-        results: list[list[float]] = []
-        for group in groups:
-            results.extend(self._delegate.embed_documents(group))
-        return results
+        def embed_query(self, text: str) -> list[float]:
+            return self.embed_documents([text])[0]
 
-    async def _aembed_groups(self, groups: list[list[str]]) -> list[list[float]]:
-        results: list[list[float]] = []
-        for group in groups:
-            results.extend(
-                await asyncio.wait_for(
-                    asyncio.to_thread(self._delegate.embed_documents, group),
-                    timeout=_EMBED_REQUEST_TIMEOUT_SECONDS,
-                )
+        async def aembed_documents(self, texts: list[str]) -> list[list[float]]:
+            groups = _split_by_payload_size(texts)
+            return await _aembed_retry_loop(
+                lambda: self._aembed_groups(groups),
+                "HF 임베딩 일시 오류 감지",
             )
-        return results
+
+        async def aembed_query(self, text: str) -> list[float]:
+            return (await self.aembed_documents([text]))[0]
+
+        def _embed_groups(self, groups: list[list[str]]) -> list[list[float]]:
+            results: list[list[float]] = []
+            for group in groups:
+                results.extend(self._delegate.embed_documents(group))
+            return results
+
+        async def _aembed_groups(self, groups: list[list[str]]) -> list[list[float]]:
+            results: list[list[float]] = []
+            for group in groups:
+                results.extend(
+                    await asyncio.wait_for(
+                        asyncio.to_thread(self._delegate.embed_documents, group),
+                        timeout=_EMBED_REQUEST_TIMEOUT_SECONDS,
+                    )
+                )
+            return results
+
+    return _PayloadCappedEmbeddings
 
 
 _UNSUPPORTED_EMBED_OPTIONS = frozenset(
@@ -442,12 +456,17 @@ def _build_no_truncate_ollama_embeddings_class() -> type[OllamaEmbeddings]:
 
 
 def __getattr__(name: str) -> Any:
-    """Serve ``_NoTruncateOllamaEmbeddings`` lazily (PEP 562)."""
-    if name == "_NoTruncateOllamaEmbeddings":
-        cls = _build_no_truncate_ollama_embeddings_class()
-        globals()[name] = cls
-        return cls
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    """Serve the lazy embedding classes on first access (PEP 562)."""
+    builders = {
+        "_NoTruncateOllamaEmbeddings": _build_no_truncate_ollama_embeddings_class,
+        "_PayloadCappedEmbeddings": _build_payload_capped_embeddings_class,
+    }
+    builder = builders.get(name)
+    if builder is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    cls = builder()
+    globals()[name] = cls
+    return cls
 
 
 def _quick_probe_port(url_str: str, timeout_seconds: float = 0.05) -> bool:

@@ -78,17 +78,18 @@ def _uses_pinned_hash_first(source: str) -> bool:
 
 def _wrapper_delegates_identity(source: str) -> bool:
     body = _function_segment(source, "_PayloadCappedEmbeddings")
-    # Fall back to the whole class segment search: the class is not a function.
-    if not body:
-        tree = ast.parse(source)
-        for node in ast.walk(tree):
-            if (
-                isinstance(node, ast.ClassDef)
-                and node.name == "_PayloadCappedEmbeddings"
-            ):
-                body = ast.get_source_segment(source, node) or ""
-                break
-    return "def model(self)" in body and "def model_name(self)" in body
+    if body:
+        return "def model(self)" in body and "def model_name(self)" in body
+    # Fall back to the class segment search: the class is not a function.
+    # Check every class with that name: a TYPE_CHECKING-only stub may
+    # precede the runtime class (now built lazily inside a factory).
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef) and node.name == "_PayloadCappedEmbeddings":
+            segment = ast.get_source_segment(source, node) or ""
+            if "def model(self)" in segment and "def model_name(self)" in segment:
+                return True
+    return False
 
 
 def _fallback_keyed_by_embedder(source: str) -> bool:
