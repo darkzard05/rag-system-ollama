@@ -1,4 +1,8 @@
+import subprocess
+import sys
 import time
+from pathlib import Path
+
 from core.session import SessionManager
 from core._loaders import _fetch_available_models_cached
 import core._loaders as loaders_mod
@@ -25,3 +29,42 @@ def test_non_blocking_model_cache_instant_return(monkeypatch):
 
     assert elapsed < 0.01, f"Initial non-blocking fetch took too long: {elapsed:.4f}s"
     assert len(models) > 0
+
+
+def test_loaders_import_does_not_pull_langchain_ollama() -> None:
+    """Settings-dialog model resolution must stay import-light on cold start.
+
+    Measured on the real app: clicking Settings right after cold start took
+    ~2.5s to become operable because the dialog rerun imported
+    ``core._loaders``, whose top-level ``langchain_ollama`` import costs
+    ~2.9s in a fresh interpreter. The model-list resolver must be reachable
+    without importing ``langchain_ollama``; the embedding subclass that
+    actually needs it is built lazily on first access.
+    """
+    repo_root = Path(__file__).resolve().parents[2]
+    probe = (
+        "import sys\n"
+        "sys.path.insert(0, 'src')\n"
+        "import core._loaders as loaders\n"
+        "models, _reachable = loaders.resolve_available_models_for_ui()\n"
+        "assert models, 'resolver returned no models'\n"
+        "assert 'langchain_ollama' not in sys.modules, (\n"
+        "    'langchain_ollama imported by the dialog resolver path'\n"
+        ")\n"
+        "cls = loaders._NoTruncateOllamaEmbeddings\n"
+        "from langchain_ollama import OllamaEmbeddings\n"
+        "assert issubclass(cls, OllamaEmbeddings), 'lazy subclass base mismatch'\n"
+        "print('ok')\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", probe],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, (
+        f"probe failed:\nstdout={result.stdout}\nstderr={result.stderr}"
+    )
+    assert "ok" in result.stdout
