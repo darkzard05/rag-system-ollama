@@ -402,10 +402,10 @@ def _render_settings_modal(
     models = st.session_state.get("available_models_list") or available_models
     reachable = ollama_reachable
     if not models:
-        # Resolve the model list only now that the dialog is actually open:
-        # fetching it on the first-paint path pulls the whole langchain_ollama
-        # import (measured ~2.6s on the script thread) before the sidebar
-        # exists. The resolver is non-blocking (cache/fallback, no sync HTTP).
+        # Resolve the model list only now that the dialog is actually open.
+        # The resolver stays import-light and non-blocking: core._loaders no
+        # longer imports langchain_ollama at load (its embedding subclass is
+        # built lazily), so this path adds no ~2.9s import to the click.
         from core._loaders import resolve_available_models_for_ui
 
         models, reachable = resolve_available_models_for_ui()

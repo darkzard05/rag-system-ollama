@@ -1324,11 +1324,12 @@ def main() -> None:
     _ensure_ui_globals()  # baseline state 원자적 동기화
     logger.debug("[PERF] main(): css+globals took %.3fs", time.perf_counter() - _t_main)
 
-    # 모델 목록 해석은 첫 페인트 경로에서 하지 않는다: 목록 조회가 끌어오는
-    # langchain_ollama import(약 2.6s, 스크립트 스레드 실측)가 사이드바
-    # 첫 등장을 늦춘다. 목록이 실제로 필요한 것은 설정 다이얼로그뿐이므로
-    # 해석은 다이얼로그가 열리는 래런에서 수행한다
+    # 모델 목록 해석은 첫 페인트 경로에서 하지 않는다. 목록이 실제로 필요한
+    # 것은 설정 다이얼로그뿐이므로 해석은 다이얼로그가 열리는 래런에서 수행한다
     # (sidebar._render_settings_modal; non-blocking 캐시 조회라 동기 HTTP 없음).
+    # core._loaders는 langchain_ollama를 모듈 로드 시점에 임포트하지 않으므로
+    # (임베딩 서브클래스는 지연 빌드) 이 해석은 콜드 스타트 직후 클릭에도
+    # 무거운 임포트를 스크립트 스레드에 부과하지 않는다.
 
     if SessionManager.get("pdf_file_path") and not SessionManager.get("pdf_processed"):
         SessionManager.set("is_generating_answer", False)

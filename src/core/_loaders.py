@@ -29,14 +29,10 @@ from langchain_core.embeddings import Embeddings
 
 if TYPE_CHECKING:
     from langchain_ollama import OllamaEmbeddings
-else:
-    try:
-        from langchain_ollama import OllamaEmbeddings
-    except ImportError:
-        # No type: ignore here: in the ci-tools-only CI static job the
-        # missing import is already Any, so an ignore would be unused and
-        # fail warn_unused_ignores. TYPE_CHECKING keeps the typed view.
-        OllamaEmbeddings = object
+
+    # Built lazily by module __getattr__ below; declared here so importers
+    # (core.model_loader) see the concrete type.
+    _NoTruncateOllamaEmbeddings: type[OllamaEmbeddings]
 
 
 from common.config import (
@@ -303,127 +299,155 @@ _UNSUPPORTED_EMBED_OPTIONS = frozenset(
 )
 
 
-class _NoTruncateOllamaEmbeddings(OllamaEmbeddings):
-    """Ollama 임베딩 — `/api/embed` truncate=False 명시."""
+def _build_no_truncate_ollama_embeddings_class() -> type[OllamaEmbeddings]:
+    """Build ``_NoTruncateOllamaEmbeddings`` on first use (lazy import).
 
-    truncate: bool = False
+    Importing ``langchain_ollama`` at module load costs ~2.9s in a fresh
+    interpreter and used to land on the settings-dialog rerun (measured
+    ~2.5s click-to-operable on cold start). Deferring the subclass build
+    to first attribute access keeps ``core._loaders`` import-light for the
+    model-list resolver, while preserving the ``object`` fallback when
+    ``langchain_ollama`` is not installed.
+    """
+    try:
+        from langchain_ollama import OllamaEmbeddings
+    except ImportError:
+        ollama_base: Any = object
+    else:
+        ollama_base = OllamaEmbeddings
 
-    @property
-    def _default_params(self) -> dict[str, Any]:
-        """임베딩 요청에 의미 없는 샘플러 옵션과 None 값을 제거한다.
+    class _NoTruncateOllamaEmbeddings(ollama_base):
+        """Ollama 임베딩 — `/api/embed` truncate=False 명시."""
 
-        langchain-ollama 1.x의 ``OllamaEmbeddings._default_params``는
-        ``mirostat``/``mirostat_eta``/``mirostat_tau``/``tfs_z``를 값이 None이어도
-        그대로 ``options``에 담아 보낸다. Ollama 0.40+는 이를 지원하지 않아
-        매 임베딩 요청마다 ``invalid option provided`` 경고를 출력한다.
-        """
-        params = dict(super()._default_params)
-        return {
-            key: value
-            for key, value in params.items()
-            if value is not None and key not in _UNSUPPORTED_EMBED_OPTIONS
-        }
+        truncate: bool = False
 
-    def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        return self._embed_with_retry(texts)
+        @property
+        def _default_params(self) -> dict[str, Any]:
+            """임베딩 요청에 의미 없는 샘플러 옵션과 None 값을 제거한다.
 
-    async def aembed_documents(self, texts: list[str]) -> list[list[float]]:
-        return await self._aembed_with_retry(texts)
+            langchain-ollama 1.x의 ``OllamaEmbeddings._default_params``는
+            ``mirostat``/``mirostat_eta``/``mirostat_tau``/``tfs_z``를 값이 None이어도
+            그대로 ``options``에 담아 보낸다. Ollama 0.40+는 이를 지원하지 않아
+            매 임베딩 요청마다 ``invalid option provided`` 경고를 출력한다.
+            """
+            params = dict(super()._default_params)
+            return {
+                key: value
+                for key, value in params.items()
+                if value is not None and key not in _UNSUPPORTED_EMBED_OPTIONS
+            }
 
-    async def aembed_query(self, text: str) -> list[float]:
-        return (await self._aembed_with_retry([text]))[0]
+        def embed_documents(self, texts: list[str]) -> list[list[float]]:
+            return self._embed_with_retry(texts)
 
-    @staticmethod
-    def _is_context_length_error(err: Any) -> bool:
-        if getattr(err, "status_code", None) != 400:
-            return False
-        return "context length" in str(err).lower()
+        async def aembed_documents(self, texts: list[str]) -> list[list[float]]:
+            return await self._aembed_with_retry(texts)
 
-    def _embed_one_group(self, client: Any, group: list[str]) -> list[list[float]]:
-        try:
-            resp = client.embed(
-                self.model,
-                group,
-                truncate=self.truncate,
-                options=self._default_params,
-                keep_alive=self.keep_alive,
-            )
-            return list(resp["embeddings"])
-        except Exception as err:
-            import ollama
+        async def aembed_query(self, text: str) -> list[float]:
+            return (await self._aembed_with_retry([text]))[0]
 
-            if isinstance(err, ollama.ResponseError):
-                if self.truncate or not self._is_context_length_error(err):
-                    raise
-                logger.warning(
-                    "[MODEL] [EMBED] 컨텍스트 초과로 truncate=True 폴백 적용"
-                )
+        @staticmethod
+        def _is_context_length_error(err: Any) -> bool:
+            if getattr(err, "status_code", None) != 400:
+                return False
+            return "context length" in str(err).lower()
+
+        def _embed_one_group(self, client: Any, group: list[str]) -> list[list[float]]:
+            try:
                 resp = client.embed(
                     self.model,
                     group,
-                    truncate=True,
+                    truncate=self.truncate,
                     options=self._default_params,
                     keep_alive=self.keep_alive,
                 )
                 return list(resp["embeddings"])
-            raise
+            except Exception as err:
+                import ollama
 
-    def _embed_once(self, texts: list[str]) -> list[list[float]]:
-        if not getattr(self, "_client", None):
-            raise ValueError("Ollama client is not initialized.")
-        import concurrent.futures
+                if isinstance(err, ollama.ResponseError):
+                    if self.truncate or not self._is_context_length_error(err):
+                        raise
+                    logger.warning(
+                        "[MODEL] [EMBED] 컨텍스트 초과로 truncate=True 폴백 적용"
+                    )
+                    resp = client.embed(
+                        self.model,
+                        group,
+                        truncate=True,
+                        options=self._default_params,
+                        keep_alive=self.keep_alive,
+                    )
+                    return list(resp["embeddings"])
+                raise
 
-        client = self._client
-        groups = _split_by_payload_size(texts)
-        if len(groups) <= 1:
-            results: list[list[float]] = []
-            for group in groups:
-                results.extend(self._embed_one_group(client, group))
-            return results
+        def _embed_once(self, texts: list[str]) -> list[list[float]]:
+            if not getattr(self, "_client", None):
+                raise ValueError("Ollama client is not initialized.")
+            import concurrent.futures
 
-        ordered: list[list[float]] = []
-        with concurrent.futures.ThreadPoolExecutor(
-            max_workers=min(4, len(groups))
-        ) as executor:
-            for embeddings in executor.map(
-                lambda g: self._embed_one_group(client, g), groups
-            ):
-                ordered.extend(embeddings)
-        return ordered
+            client = self._client
+            groups = _split_by_payload_size(texts)
+            if len(groups) <= 1:
+                results: list[list[float]] = []
+                for group in groups:
+                    results.extend(self._embed_one_group(client, group))
+                return results
 
-    def _embed_with_retry(self, texts: list[str]) -> list[list[float]]:
-        last_exc: Exception | None = None
-        for attempt in range(_EMBED_RETRY_MAX_ATTEMPTS):
-            try:
-                return self._embed_once(texts)
-            except Exception as exc:
-                last_exc = exc
-                if not _is_embed_transient_failure(exc):
-                    raise
-                if attempt + 1 >= _EMBED_RETRY_MAX_ATTEMPTS:
-                    break
-                backoff_seconds = _get_embed_retry_backoff()
-                wait = backoff_seconds[min(attempt, len(backoff_seconds) - 1)]
-                import core.model_loader
+            ordered: list[list[float]] = []
+            with concurrent.futures.ThreadPoolExecutor(
+                max_workers=min(4, len(groups))
+            ) as executor:
+                for embeddings in executor.map(
+                    lambda g: self._embed_one_group(client, g), groups
+                ):
+                    ordered.extend(embeddings)
+            return ordered
 
-                core.model_loader.logger.info(
-                    "[MODEL] [EMBED] 임베딩 콜드스타트 감지, 재시도 %d/%d (대기 %ds)",
-                    attempt + 2,
-                    _EMBED_RETRY_MAX_ATTEMPTS,
-                    wait,
-                )
-                time.sleep(wait)
-        assert last_exc is not None
-        raise last_exc
+        def _embed_with_retry(self, texts: list[str]) -> list[list[float]]:
+            last_exc: Exception | None = None
+            for attempt in range(_EMBED_RETRY_MAX_ATTEMPTS):
+                try:
+                    return self._embed_once(texts)
+                except Exception as exc:
+                    last_exc = exc
+                    if not _is_embed_transient_failure(exc):
+                        raise
+                    if attempt + 1 >= _EMBED_RETRY_MAX_ATTEMPTS:
+                        break
+                    backoff_seconds = _get_embed_retry_backoff()
+                    wait = backoff_seconds[min(attempt, len(backoff_seconds) - 1)]
+                    import core.model_loader
 
-    async def _aembed_with_retry(self, texts: list[str]) -> list[list[float]]:
-        return await _aembed_retry_loop(
-            lambda: asyncio.wait_for(
-                asyncio.to_thread(self._embed_once, texts),
-                timeout=_EMBED_REQUEST_TIMEOUT_SECONDS,
-            ),
-            "임베딩 콜드스타트 감지",
-        )
+                    core.model_loader.logger.info(
+                        "[MODEL] [EMBED] 임베딩 콜드스타트 감지, 재시도 %d/%d (대기 %ds)",
+                        attempt + 2,
+                        _EMBED_RETRY_MAX_ATTEMPTS,
+                        wait,
+                    )
+                    time.sleep(wait)
+            assert last_exc is not None
+            raise last_exc
+
+        async def _aembed_with_retry(self, texts: list[str]) -> list[list[float]]:
+            return await _aembed_retry_loop(
+                lambda: asyncio.wait_for(
+                    asyncio.to_thread(self._embed_once, texts),
+                    timeout=_EMBED_REQUEST_TIMEOUT_SECONDS,
+                ),
+                "임베딩 콜드스타트 감지",
+            )
+
+    return _NoTruncateOllamaEmbeddings
+
+
+def __getattr__(name: str) -> Any:
+    """Serve ``_NoTruncateOllamaEmbeddings`` lazily (PEP 562)."""
+    if name == "_NoTruncateOllamaEmbeddings":
+        cls = _build_no_truncate_ollama_embeddings_class()
+        globals()[name] = cls
+        return cls
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _quick_probe_port(url_str: str, timeout_seconds: float = 0.05) -> bool:

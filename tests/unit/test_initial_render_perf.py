@@ -3,9 +3,9 @@ import sys
 import time
 from pathlib import Path
 
-from core.session import SessionManager
-from core._loaders import _fetch_available_models_cached
 import core._loaders as loaders_mod
+from core._loaders import _fetch_available_models_cached
+from core.session import SessionManager
 
 
 def test_new_session_initializes_with_dirty_keys():
@@ -51,6 +51,12 @@ def test_loaders_import_does_not_pull_langchain_ollama() -> None:
         "assert 'langchain_ollama' not in sys.modules, (\n"
         "    'langchain_ollama imported by the dialog resolver path'\n"
         ")\n"
+        "assert 'langchain_core.runnables.config' not in sys.modules, (\n"
+        "    'langchain_core Embeddings base loaded by the resolver path'\n"
+        ")\n"
+        "capped = loaders._PayloadCappedEmbeddings\n"
+        "from langchain_core.embeddings import Embeddings\n"
+        "assert issubclass(capped, Embeddings), 'lazy capped subclass mismatch'\n"
         "cls = loaders._NoTruncateOllamaEmbeddings\n"
         "from langchain_ollama import OllamaEmbeddings\n"
         "assert issubclass(cls, OllamaEmbeddings), 'lazy subclass base mismatch'\n"
