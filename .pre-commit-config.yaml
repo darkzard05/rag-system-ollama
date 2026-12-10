@@ -17,14 +17,14 @@ repos:
     -   id: ruff-format
         stages: [pre-commit]
 
-# 2. Gating checks at push time (ruff, mypy, bandit, pip-audit, tests)
+# 2. Gating checks at push time (ruff, mypy, bandit, tests)
 -   repo: local
     hooks:
     # Runs the same gate commands as ci.yml. Tools come from the active
     # environment (`language: system`); install the pins from
     # requirements/ci-tools.txt so local and CI versions match.
     -   id: ci-parity
-        name: ci-parity (ruff, mypy, bandit, pip-audit, tests)
+        name: ci-parity (ruff, mypy, bandit, tests)
         entry: python scripts/maintenance/ci_parity.py --stage pre-push
         language: system
         pass_filenames: false

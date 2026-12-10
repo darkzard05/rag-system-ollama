@@ -99,9 +99,6 @@ def repo(tmp_path: Path) -> Path:
     (root / "requirements").mkdir(parents=True)
     (root / "requirements" / "base.txt").write_text(REQUIREMENTS, encoding="utf-8")
     (root / "config.yml").write_text(CONFIG, encoding="utf-8")
-    parity = root / "scripts" / "maintenance" / "ci_parity.py"
-    parity.parent.mkdir(parents=True)
-    parity.write_text("COVERAGE_FAIL_UNDER = 70\n", encoding="utf-8")
     config_py = root / "src" / "common" / "config.py"
     config_py.parent.mkdir(parents=True)
     config_py.write_text(CONFIG_PY, encoding="utf-8")
@@ -188,7 +185,8 @@ def test_generated_values_come_from_sources(repo: Path) -> None:
     assert "- **Streamlit**: 1.66.1" in text
     assert "- **PyMuPDF4LLM**: >=0.3.4" in text
     assert "**1 unit test files** (plus 1 integration test files)" in text
-    assert "unit coverage ≥70%" in text
+    assert "Unit coverage is reported by the test gate but does not block" in text
+    assert "`pip-audit`" not in text
     assert "| `models.thinking` | false |" in text
     assert "| `rag.prompts.grading.top_k` | 10 |" in text
     assert (

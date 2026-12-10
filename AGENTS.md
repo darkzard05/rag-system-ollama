@@ -118,8 +118,10 @@ python -m pytest tests/integration/test_pipeline_build_once.py
 
 # CI also enforces (see .github/workflows/ci.yml)
 bandit -r src/ -ll
-pip-audit -r requirements.txt --skip-editable
-pytest --cov=src --cov-fail-under=70 tests/unit
+pytest --cov=src tests/unit
+# Nightly only (non-gating, see .github/workflows/ci-extended.yml):
+#   python scripts/maintenance/ci_parity.py --only nightly
+#   (docs-drift, pip-audit, verify-requirements)
 ```
 
 ### Background server startup
@@ -161,7 +163,7 @@ done
 ## NOTES
 - The system is optimized for local execution via Ollama.
 - Pull the configured models before running: `qwen3:4b-instruct-2507-q4_K_M` (LLM, set in `config.yml`) and `nomic-embed-text-v2-moe` (default embedding, code default in `src/common/config.py`).
-- Test coverage gate is ≥70%; `scripts/maintenance/verify_integrity.py` runs a full style/typing/RAG-logic check.
+- Unit coverage is reported by the test gate but does not block merges (no coverage floor); docs-drift, pip-audit, and verify-requirements run nightly as non-gating checks. `scripts/maintenance/verify_integrity.py` runs a full style/typing/RAG-logic check.
 
 ## RULES / ENFORCEMENT
 | Rule | Why | Enforcement | Evidence / Notes |

@@ -1,6 +1,6 @@
 # Pinned tools shared by the local pre-push gate and CI gating jobs.
 # ci_parity.py reads this file and checks the installed ruff, mypy, bandit and
-# pip-audit versions before a gating run. Install with:
+# pip-audit versions before a gating or nightly run. Install with:
 #   python -m pip install -r requirements/ci-tools.txt
 
 # Test runner and plugins

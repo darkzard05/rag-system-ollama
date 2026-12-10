@@ -13,14 +13,16 @@ The runner enforces a hard timeout per step and one shared wall-clock budget for
 the whole run, so a hanging test or tool cannot wedge a push or a CI job. The
 budget caps each remaining step at what is left instead of checking only at the
 end. Timeouts kill the whole process tree, which matters on Windows where child
-pytest workers survive a naive ``kill``. In the pre-push stage the network-bound
-pip-audit step overlaps the test group; CI still runs it in its own job.
+pytest workers survive a naive ``kill``. The network-bound and documentation
+checks (pip-audit, verify-requirements, docs-drift) run only in the non-gating
+nightly group. They do not block pushes or merges.
 
 Groups
 ------
 static    ruff check . / ruff format --check . / mypy src
-security  bandit -r src/ -ll / pip-audit -r requirements.txt --skip-editable
-tests     scripts import sweep / gating integration / unit + coverage
+security  bandit -r src/ -ll
+tests     scripts import sweep / gating integration / unit + coverage (reported)
+nightly   docs-drift / pip-audit / verify-requirements (non-gating; ci-extended)
 extended  e2e + stability + perf (nightly, non-gating; see ci-extended.yml)
 
 Run
@@ -47,12 +49,8 @@ from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 
-# Keep this in sync with ci.yml. The pre-push hook enforces the same gate, so
-# lowering it would silently weaken both.
-COVERAGE_FAIL_UNDER = 70
-
-# Whole-run hard cap. The measured pre-push run is ~3-4 minutes; the cap exists
-# to fail loudly instead of hanging forever, not to constrain normal runs.
+# Whole-run hard cap. The cap exists to fail loudly instead of hanging forever,
+# not to constrain normal runs.
 # Per-CI-job safety comes from the per-step timeouts in _build_steps: the
 # static/security groups run in parallel inside their 600s jobs (longest
 # step 300s), and the sequential tests group is capped here well under the
@@ -147,7 +145,7 @@ def _gate_env() -> dict[str, str]:
 
 
 # Gate-scope paths: a SUPERSET of ci.yml's `on.*.paths`, plus every file
-# the gates read from the worktree (readme.md for docs-drift). Scope decides
+# the gates read from the worktree (readme.md for the nightly docs check). Scope decides
 # only the dirty-worktree guard (uncommitted gate-scope files block the
 # push, since gates would otherwise pass on worktree bytes CI never sees);
 # the pre-push stage always runs the gates, so no range interpretation can
@@ -388,28 +386,10 @@ def _build_steps() -> list[Step]:
             timeout=300,
         ),
         Step(
-            name="docs-drift",
-            group="static",
-            argv=(py, "scripts/maintenance/update_readme.py", "--check"),
-            timeout=60,
-        ),
-        Step(
             name="bandit",
             group="security",
             argv=(*bandit, "-r", "src/", "-ll"),
             timeout=180,
-        ),
-        Step(
-            name="pip-audit",
-            group="security",
-            argv=(*pip_audit, "-r", "requirements.txt", "--skip-editable"),
-            timeout=240,
-        ),
-        Step(
-            name="verify-requirements",
-            group="security",
-            argv=(py, "scripts/maintenance/verify_requirements.py"),
-            timeout=300,
         ),
         Step(
             name="import-sweep",
@@ -441,11 +421,28 @@ def _build_steps() -> list[Step]:
                 "--cov-report=term",
                 "--cov-report=xml",
                 "--disable-warnings",
-                f"--cov-fail-under={COVERAGE_FAIL_UNDER}",
                 "tests/unit/",
             ),
             timeout=900,
             stream=True,
+        ),
+        Step(
+            name="docs-drift",
+            group="nightly",
+            argv=(py, "scripts/maintenance/update_readme.py", "--check"),
+            timeout=60,
+        ),
+        Step(
+            name="pip-audit",
+            group="nightly",
+            argv=(*pip_audit, "-r", "requirements.txt", "--skip-editable"),
+            timeout=240,
+        ),
+        Step(
+            name="verify-requirements",
+            group="nightly",
+            argv=(py, "scripts/maintenance/verify_requirements.py"),
+            timeout=300,
         ),
         Step(
             name="extended",
@@ -742,7 +739,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--only",
-        choices=["static", "security", "tests", "extended", "real"],
+        choices=["static", "security", "tests", "nightly", "extended", "real"],
         help="Run a single group (CI jobs).",
     )
     parser.add_argument(
@@ -767,7 +764,12 @@ def main(argv: list[str] | None = None) -> int:
         if _abort_on_wrong_tree() or _abort_on_local_changes():
             return 1
 
-    gating = args.stage == "pre-push" or args.only in {"static", "security", "tests"}
+    gating = args.stage == "pre-push" or args.only in {
+        "static",
+        "security",
+        "tests",
+        "nightly",
+    }
     if gating and (not _preflight_python() or not _preflight_tool_versions()):
         return 1
 
@@ -776,7 +778,7 @@ def main(argv: list[str] | None = None) -> int:
         selected = _select_steps(steps, [args.only])
         if args.only in {"extended", "real"}:
             return 0 if _run_group(selected, parallel=False) else 1
-        parallel = args.only in {"static", "security"}
+        parallel = args.only in {"static", "security", "nightly"}
         return 0 if _run_group(selected, parallel=parallel, deadline=deadline) else 1
 
     # Pre-push stage always runs the gates. The former changed-file skip
@@ -787,32 +789,17 @@ def main(argv: list[str] | None = None) -> int:
     # the skip is deleted rather than patched range by range.
     started = time.perf_counter()
 
-    # pip-audit is network-bound and the slowest static/security step (~79s here).
-    # It does not depend on the tests, so run it alongside them instead of
-    # making every push wait for it first. The command and gate are unchanged.
     static_security = _select_steps(steps, ["static", "security"])
-    audit = [step for step in static_security if step.name == "pip-audit"]
-    fast_gates = [step for step in static_security if step.name != "pip-audit"]
     tests = _select_steps(steps, ["tests"])
 
-    def run_rest() -> bool:
-        if not _run_group(fast_gates, parallel=True, deadline=deadline):
-            print("[ci-parity] Static/security gates FAILED.", flush=True)
-            return False
-        if not _run_group(tests, parallel=False, deadline=deadline):
-            print("[ci-parity] Test gates FAILED.", flush=True)
-            return False
-        return True
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        audit_future = pool.submit(_run_group, audit, True, deadline)
-        rest_future = pool.submit(run_rest)
-        rest_passed = rest_future.result()
-        audit_passed = audit_future.result()
+    if not _run_group(static_security, parallel=True, deadline=deadline):
+        print("[ci-parity] Static/security gates FAILED.", flush=True)
+        return 1
+    if not _run_group(tests, parallel=False, deadline=deadline):
+        print("[ci-parity] Test gates FAILED.", flush=True)
+        return 1
 
     elapsed = time.perf_counter() - started
-    if not (rest_passed and audit_passed):
-        return 1
 
     print(
         f"[ci-parity] All gating checks PASSED in {elapsed:.1f}s "

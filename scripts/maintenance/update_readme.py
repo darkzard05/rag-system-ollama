@@ -29,7 +29,6 @@ class Context:
     repo: Path
     requirements: dict[str, str]
     config: dict[str, Any]
-    coverage: int
 
 
 class Section(NamedTuple):
@@ -137,7 +136,6 @@ SETTING_ROWS: tuple[SettingRow, ...] = (
 )
 
 _REQUIREMENT_RE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9_.-]*)\s*(==|>=)\s*([^\s;#]+)")
-_COVERAGE_RE = re.compile(r"^\s*COVERAGE_FAIL_UNDER\s*=\s*(\d+)", re.MULTILINE)
 _EMBEDDING_RE = re.compile(
     r'DEFAULT_EMBEDDING_MODEL\s*:\s*str\s*=\s*_get_env\(\s*"[^"]*"\s*,\s*"([^"]+)"',
     re.DOTALL,
@@ -160,17 +158,6 @@ def _parse_requirements(path: Path) -> dict[str, str]:
     return pins
 
 
-def _parse_coverage(path: Path) -> int:
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError as exc:
-        raise SyncError(f"cannot read {path}: {exc}") from exc
-    match = _COVERAGE_RE.search(text)
-    if match is None:
-        raise SyncError(f"COVERAGE_FAIL_UNDER not found in {path}")
-    return int(match.group(1))
-
-
 def _load_config(path: Path) -> dict[str, Any]:
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -186,7 +173,6 @@ def _build_context(repo: Path) -> Context:
         repo=repo,
         requirements=_parse_requirements(repo / "requirements" / "base.txt"),
         config=_load_config(repo / "config.yml"),
-        coverage=_parse_coverage(repo / "scripts" / "maintenance" / "ci_parity.py"),
     )
 
 
@@ -247,9 +233,9 @@ def _test_counts(ctx: Context) -> str:
             "files) covering Graph Flow, RAG Orchestration, Document Processing, "
             "Advanced Citations, concurrency, and streaming.",
             "- **CI-enforced integrity:** `ruff check`, `ruff format --check`, "
-            "`mypy src`, `bandit`, `pip-audit`, unit coverage "
-            f"≥{ctx.coverage}%, and {integration} integration test files "
-            "(auth/ownership/PDF/SSE).",
+            f"`mypy src`, `bandit`, and {integration} integration test files "
+            "(auth/ownership/PDF/SSE). Unit coverage is reported by the test "
+            "gate but does not block merges.",
         )
     )
 
@@ -331,7 +317,6 @@ SECTIONS: tuple[Section, ...] = (
         (
             "tests/unit",
             "tests/integration",
-            "scripts/maintenance/ci_parity.py",
         ),
     ),
     Section(

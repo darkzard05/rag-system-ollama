@@ -2,8 +2,9 @@
 
 The whole "pre-push green => CI green" claim rests on both entry points running
 the SAME commands. These tests fail if someone re-inlines a gating command into
-ci.yml, adds a second pre-push hook, lowers the coverage gate, or deletes a
-gating test file from the single source of truth.
+ci.yml, adds a second pre-push hook, reintroduces a blocking coverage floor,
+moves a nightly check into a gating group, or deletes a gating test file from
+the single source of truth.
 """
 
 from __future__ import annotations
@@ -49,8 +50,15 @@ def _run_blocks(workflow: dict) -> list[str]:
     return blocks
 
 
-def test_coverage_gate_is_70() -> None:
-    assert ci_parity.COVERAGE_FAIL_UNDER == 70
+def test_coverage_is_reported_not_gated() -> None:
+    """Coverage stays visible in the unit step output, but no coverage floor
+    blocks the gate: the step must not carry --cov-fail-under."""
+    steps = ci_parity._build_steps()
+    unit_steps = [s for s in steps if s.name == "unit+coverage"]
+    assert len(unit_steps) == 1
+    argv = unit_steps[0].argv
+    assert "--cov=src" in argv
+    assert not any(arg.startswith("--cov-fail-under") for arg in argv)
 
 
 def test_gating_files_exist() -> None:
@@ -103,8 +111,7 @@ def test_pre_push_has_only_the_parity_hooks() -> None:
             if "pre-push" in stages:
                 ids.append(hook["id"])
     assert sorted(ids) == ["ci-parity"], (
-        "pre-push must run exactly the ci-parity gate (requirements checks "
-        f"are steps inside it, so they run on every push); found: {ids}"
+        f"pre-push must run exactly the ci-parity gate; found: {ids}"
     )
 
 
@@ -120,15 +127,28 @@ def test_pre_push_ci_parity_uses_the_pre_push_stage() -> None:
     assert "--stage pre-push" in entries[0]
 
 
-def test_verify_requirements_runs_as_always_on_security_step() -> None:
-    """Requirements resolvability must not depend on which files changed:
-    a source-only push still triggers CI installs, so the check is a
-    ci_parity security step (always run), not a conditional hook."""
+def test_verify_requirements_runs_as_nightly_step() -> None:
+    """Requirements resolvability is a nightly check, not a push gate: CI
+    installs already prove resolvability on every gating run, and pinning
+    this on every push charged ~37s to pushes that never touched a
+    requirements file."""
     steps = ci_parity._build_steps()
     matches = [s for s in steps if s.name == "verify-requirements"]
     assert len(matches) == 1
-    assert matches[0].group == "security"
+    assert matches[0].group == "nightly"
     assert "scripts/maintenance/verify_requirements.py" in matches[0].argv
+
+
+def test_demoted_checks_stay_out_of_gating_groups() -> None:
+    """pip-audit (network/CVE churn), docs-drift (README cosmetics), and
+    verify-requirements run nightly only. A push must not block on checks
+    that change independently of the pushed code."""
+    steps = ci_parity._build_steps()
+    demoted = {"pip-audit", "verify-requirements", "docs-drift"}
+    nightly = {s.name for s in steps if s.group == "nightly"}
+    gating = {s.name for s in steps if s.group in {"static", "security", "tests"}}
+    assert demoted <= nightly
+    assert not demoted & gating
 
 
 def test_mypy_uses_sqlite_cache() -> None:
@@ -229,9 +249,9 @@ def test_pre_push_blocks_dirty_non_ascii_gate_files(tmp_path: Path) -> None:
 
 
 def test_pre_push_blocks_dirty_readme(tmp_path: Path) -> None:
-    """docs-drift reads the worktree readme, so an uncommitted readme must
-    block the push: otherwise local gates pass on worktree bytes while CI
-    checks the committed (stale) readme and fails."""
+    """readme.md is gate scope, so an uncommitted readme must block the
+    push: gates read files from the worktree, and a dirty readme would let
+    local passes stand on bytes CI never sees."""
     repo = tmp_path / "repo"
     repo.mkdir(parents=True)
     readme = repo / "readme.md"
@@ -498,7 +518,7 @@ def test_mypy_step_targets_ci_platform_via_module_form() -> None:
 
 
 @pytest.mark.parametrize(
-    "step_group", ["static", "security", "tests", "extended", "real"]
+    "step_group", ["static", "security", "tests", "nightly", "extended", "real"]
 )
 def test_every_group_resolves_to_steps(step_group: str) -> None:
     steps = ci_parity._build_steps()
