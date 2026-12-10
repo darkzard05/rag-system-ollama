@@ -392,6 +392,85 @@ def test_persisted_multipage_doc_rehydrates_page_coords_from_cache(
         _close_coord_cache(coord_cache)
 
 
+def test_hyphen_split_pdf_words_paint_joined_sentence() -> None:
+    """PDF coords split "capable" as "ca-" + "pable" at a line break while
+    chunk text keeps it whole; positional alignment must not collapse."""
+    doc: dict[str, Any] = {
+        "page_content": "We also show capable results now",
+        "metadata": {
+            "doc_id": "d-hyphen-split",
+            "page": 1,
+            "page_coords": {
+                1: [
+                    _word(0.0, 100.0, "We"),
+                    _word(22.0, 100.0, "also"),
+                    _word(44.0, 100.0, "show"),
+                    _word(66.0, 100.0, "ca-"),
+                    _word(88.0, 100.0, "pable"),
+                    _word(110.0, 100.0, "results"),
+                    _word(132.0, 100.0, "now"),
+                ]
+            },
+            "grounded_span": "We also show capable results now",
+        },
+    }
+
+    annotations = extract_annotations_from_docs([doc])
+
+    assert annotations
+    assert max(a["x"] + a["width"] for a in annotations) >= 152.0
+
+
+def test_markup_glued_span_tokens_paint() -> None:
+    """Chunk table markup glues tokens ("alpha<br>beta|gamma"); after
+    markup splitting the span aligns with plain PDF words."""
+    doc: dict[str, Any] = {
+        "page_content": "|_alpha<br>beta|gamma delta epsilon zeta",
+        "metadata": {
+            "doc_id": "d-markup-glue",
+            "page": 1,
+            "page_coords": {
+                1: [
+                    _word(float(i * 22), 100.0, w)
+                    for i, w in enumerate(
+                        ["alpha", "beta", "gamma", "delta", "epsilon", "zeta"]
+                    )
+                ]
+            },
+            "grounded_span": "|_alpha<br>beta|gamma delta epsilon zeta",
+        },
+    }
+
+    annotations = extract_annotations_from_docs([doc])
+
+    assert annotations
+    assert max(a["x"] + a["width"] for a in annotations) >= 130.0
+
+
+def test_long_span_with_interleaved_token_paints_via_bigram_coverage() -> None:
+    """A long span whose positional window is broken by one interleaved
+    PDF token (table reading order) still paints when unique-bigram
+    coverage is high; short spans keep the strict rule (pinned above)."""
+    toks = [f"t{i}" for i in range(12)]
+    coords_words = toks[:4] + ["junk"] + toks[4:]
+    doc: dict[str, Any] = {
+        "page_content": " ".join(toks),
+        "metadata": {
+            "doc_id": "d-interleave",
+            "page": 1,
+            "page_coords": {
+                1: [_word(float(i * 22), 100.0, w) for i, w in enumerate(coords_words)]
+            },
+            "grounded_span": " ".join(toks),
+        },
+    }
+
+    annotations = extract_annotations_from_docs([doc])
+
+    assert annotations
+    assert all(a["page"] == 1 for a in annotations)
+
+
 def test_persisted_multipage_doc_fresh_extracts_on_cache_miss(
     tmp_path: Any, monkeypatch: Any
 ) -> None:

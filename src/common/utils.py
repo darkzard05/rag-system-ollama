@@ -223,8 +223,37 @@ def safe_cache_resource(func=None, **kwargs):
 
 
 # 단어 토큰 정규화용 사전 컴파일 정규식 (hot path에서 매 호출 재컴파일 방지).
-_RE_WORD_CLEAN = re.compile(r"[^\w\d]+")
+# Underscore is stripped too: chunk markdown glues words with markup
+# artifacts ("_Direct", "Supervision_<br>") that PDF words never carry.
+_RE_WORD_CLEAN = re.compile(r"[^\w]|_")
+# Markup glue in chunk text (pymupdf4llm table HTML / emphasis / pipes)
+# joins what PDF words keep separate; split on it before tokenizing the
+# chunk side so "alpha<br>beta|gamma" aligns with three PDF words.
+_RE_MARKUP_GLUE = re.compile(r"<[^>]*>|\*\*|[|]")
 _PAGE_INT_RE = re.compile(r"[+-]?\d+(?:\.0+)?")
+
+
+def _tokens_joining_hyphen_splits(raw_words: Any) -> list[str]:
+    """Tokenize chunk words, rejoining line-break hyphen splits.
+
+    PDF words split hyphenated words at line breaks ("ca-" + "pable")
+    while chunk text usually keeps them joined ("capable") — a positional
+    window then loses alignment after the first split. Merge a token into
+    the previous one when the previous raw word ended with "-".
+    """
+    tokens: list[str] = []
+    pending = False
+    for word in raw_words:
+        token = _RE_WORD_CLEAN.sub("", str(word).lower())
+        if not token:
+            pending = False
+            continue
+        if pending and tokens:
+            tokens[-1] += token
+        else:
+            tokens.append(token)
+        pending = str(word).rstrip().endswith("-")
+    return tokens
 
 
 def strict_page_int(value: Any, *, allow_nonpositive: bool = False) -> int | None:
@@ -371,15 +400,35 @@ def _build_line_boxes(
     # PDF 단어는 공백 기준 토큰이므로 청크도 같은 방식으로 정규화한다.
     # 문장부호 기준 분리(image-text -> image/text)는 PDF 토큰과 수가 어긋나
     # 진짜 시작점의 점수를 깎고 엉뚱한 줄을 최적 위치로 고르게 만든다.
-    content_tokens = [
-        token
-        for word in content.split()
-        if (token := _RE_WORD_CLEAN.sub("", word.lower()))
-    ]
+    content_tokens = _tokens_joining_hyphen_splits(
+        _RE_MARKUP_GLUE.sub(" ", content).split()
+    )
     if not content_tokens:
         return []
 
-    pdf_tokens = [_RE_WORD_CLEAN.sub("", str(c[4]).lower()) for c in coords]
+    # PDF words arrive pre-split (one coord per word); hyphen-split halves
+    # merge into one matching unit while remembering the coord range it
+    # spans, so slices below still map back to whole coords.
+    pdf_tokens: list[str] = []
+    unit_starts: list[int] = []
+    unit_ends: list[int] = []
+    _pending_hyphen = False
+    for _idx, _coord in enumerate(coords):
+        _raw_word = str(_coord[4])
+        _tok = _RE_WORD_CLEAN.sub("", _raw_word.lower())
+        if not _tok:
+            if _pending_hyphen and unit_ends:
+                unit_ends[-1] = _idx + 1
+            _pending_hyphen = False
+            continue
+        if _pending_hyphen and pdf_tokens:
+            pdf_tokens[-1] += _tok
+            unit_ends[-1] = _idx + 1
+        else:
+            pdf_tokens.append(_tok)
+            unit_starts.append(_idx)
+            unit_ends.append(_idx + 1)
+        _pending_hyphen = _raw_word.rstrip().endswith("-")
 
     # A one/two-token span grounds only when it occurs exactly once on the
     # page. Repeated occurrences (a running header plus the body, a lone
@@ -482,20 +531,14 @@ def _build_line_boxes(
         candidates.append(best_partial)
     if best_head is not None:
         candidates.append(best_head)
-    if short_span_start is not None:
-        filtered_coords = coords[
-            short_span_start : short_span_start + len(content_tokens)
-        ]
-    elif candidates:
-        _matches, _proportion, slice_start, slice_end = max(
-            candidates, key=lambda c: (c[0], c[1])
-        )
-        filtered_coords = coords[slice_start:slice_end]
-    elif require_span:
-        return []
-    else:
-        # 매칭 실패 시에만 기존의 루즈한 필터링으로 폴백 (최소 가시성).
-        # 폴백은 본문에 연속으로 등장하는 구간만 칠한다. 공유 빅램이 있으면
+
+    def _coords_for_units(start: int, end: int) -> list:
+        if end <= start or start >= len(pdf_tokens):
+            return []
+        return coords[unit_starts[start] : unit_ends[min(end, len(pdf_tokens)) - 1]]
+
+    def _unique_bigram_painted_units() -> set[int]:
+        # 본문에 연속으로 등장하는 구간만 칠한다. 공유 빅램이 있으면
         # 페이지 전역의 고립 단어를 함께 칠해 엉뚱한 줄을 근거로 보이므로,
         # 빅램 위치 인덱스로 연속 구간을 따라 확장한 토큰만 남긴다.
         bigram_starts: dict[tuple[str, str], list[int]] = {}
@@ -523,11 +566,41 @@ def _build_line_boxes(
         loci_by_run: dict[tuple[int, int], set[int]] = {}
         for j, k, run in runs:
             loci_by_run.setdefault((k, run), set()).add(j)
-        painted: set[int] = set()
+        painted_units: set[int] = set()
         for j, k, run in runs:
             if len(loci_by_run[(k, run)]) == 1:
-                painted.update(range(j, j + run))
-        filtered_coords = [c for idx, c in enumerate(coords) if idx in painted]
+                painted_units.update(range(j, j + run))
+        return painted_units
+
+    def _coords_for_painted_units(painted_units: set[int]) -> list:
+        painted_coords: set[int] = set()
+        for unit in painted_units:
+            painted_coords.update(range(unit_starts[unit], unit_ends[unit]))
+        return [c for idx, c in enumerate(coords) if idx in painted_coords]
+
+    if short_span_start is not None:
+        filtered_coords = _coords_for_units(
+            short_span_start, short_span_start + len(content_tokens)
+        )
+    elif candidates:
+        _matches, _proportion, slice_start, slice_end = max(
+            candidates, key=lambda c: (c[0], c[1])
+        )
+        filtered_coords = _coords_for_units(slice_start, slice_end)
+    elif require_span:
+        # Strict pages normally paint nothing without a window candidate.
+        # Long spans still fail positionally when chunk/PDF reading orders
+        # interleave (table cells, inserted figure text) even though most
+        # of the span is present verbatim; accept only high unique-bigram
+        # coverage (>=60% of span units). Short spans keep the strict rule.
+        painted_units = _unique_bigram_painted_units() if n_content >= 10 else set()
+        if painted_units and len(painted_units) * 5 >= n_content * 3:
+            filtered_coords = _coords_for_painted_units(painted_units)
+        else:
+            return []
+    else:
+        # 매칭 실패 시에만 기존의 루즈한 필터링으로 폴백 (최소 가시성).
+        filtered_coords = _coords_for_painted_units(_unique_bigram_painted_units())
 
     if not filtered_coords:
         return []
@@ -984,8 +1057,11 @@ def extract_annotations_from_docs(
                             # whole-chunk sentence filters (table captions,
                             # references) must not drop it and fall back to
                             # painting unrelated chunk sentences.
+                            # Markup glue ("<br>", "**", "|") inside the
+                            # span can never match PDF text as-is; split it
+                            # into plain words before searching.
                             fragments = [
-                                s.strip()
+                                " ".join(_RE_MARKUP_GLUE.sub(" ", s).split())
                                 for s in re.split(r"[.!?\n]", content)
                                 if s.strip()
                             ]
@@ -1019,6 +1095,17 @@ def extract_annotations_from_docs(
                             if len(part) < min_query_len:
                                 continue
                             quads = page.search_for(part, textpage=textpage)
+                            # A grounded cited sentence must paint in full:
+                            # the 40-char prefix probe alone truncates a
+                            # one-line sentence past the probe window, so
+                            # re-search with the whole fragment first.
+                            if item.get("grounded") and len(search_query) > len(part):
+                                full_quads = page.search_for(
+                                    search_query[:400].strip(),
+                                    textpage=textpage,
+                                )
+                                if full_quads:
+                                    quads = full_quads
                             # A shared long prefix paints every matching
                             # line; re-search with more of the sentence and
                             # keep only the disambiguated hits.

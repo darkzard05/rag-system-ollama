@@ -39,8 +39,9 @@ from common.config import (
     QUERY_CACHE_TTL,
     TOKEN_ESTIMATION_PROXY,
 )
+from common.exceptions import CoordCacheReadError
 from common.query_signals import is_term_lookup_query
-from common.utils import coerce_citation_mapping, count_tokens_rough
+from common.utils import coerce_citation_mapping, count_tokens_rough, strict_page_int
 from core.graph._graph_core import (
     _QUERY_CACHE_VALUE_VERSION,
     _coerce_chunk_content,
@@ -405,26 +406,316 @@ def _filter_stream_cite_items(
     return kept
 
 
-def _resolve_text_span(anchor: str, content: str) -> str:
-    """Map a model-supplied anchor onto text that actually exists in the chunk.
+_SENTENCE_ABBREVIATIONS = frozenset(
+    {
+        "al",
+        "approx",
+        "dept",
+        "dr",
+        "ed",
+        "eds",
+        "eg",
+        "e.g",
+        "est",
+        "et",
+        "fig",
+        "ie",
+        "i.e",
+        "mr",
+        "mrs",
+        "ms",
+        "no",
+        "pp",
+        "prof",
+        "uk",
+        "us",
+        "vs",
+    }
+)
+_WORD_TOKEN_CLEAN_RE = re.compile(r"[^\w]|_")
+_MARKUP_GLUE_RE = re.compile(r"<[^>]*>|\*\*|[|]")
+_ARTIFACT_START_RE = re.compile(r"\*\*|[|]|</?[a-zA-Z][^>]*>")
+# An expanded sentence longer than this is treated as an unbounded run
+# (missing terminators), so the verbatim anchor slice is kept instead.
+_MAX_CITATION_SPAN_CHARS = 500
 
-    The 4B generator paraphrases anchors and sometimes invents them. An
-    ungrounded anchor used as ``text_span`` makes the UI highlight words the
-    source never contained. Prefer the verbatim anchor, then a
-    case/whitespace-insensitive match against the source, then the chunk's
-    leading text (the existing empty-anchor fallback). All paths are local and
-    add no LLM calls or output tokens.
+
+def _normalized_tokens(text: str) -> list[str]:
+    """Lowercase word tokens with punctuation stripped (mirrors the PDF
+    word-coordinate normalization in ``common.utils._build_line_boxes``).
+
+    Markup glue (``<br>``, ``**``, ``|``) is split into spaces first so
+    table/emphasis artifacts do not glue neighboring words into one token.
+    """
+    return [
+        token
+        for word in _MARKUP_GLUE_RE.sub(" ", text).split()
+        if (token := _WORD_TOKEN_CLEAN_RE.sub("", word.lower()))
+    ]
+
+
+def _is_sentence_terminal(content: str, idx: int) -> bool:
+    """Whether the ``.!?`` char at ``idx`` ends a sentence.
+
+    A ``.`` is not a terminal when it is a decimal point (``2.7``), an
+    abbreviation (``et al.``, ``Fig.``), or part of an initialism
+    (``U.S.``) — those dots must not cut the citation span in half.
+    """
+    if content[idx] != ".":
+        return True
+    if (
+        idx > 0
+        and idx + 1 < len(content)
+        and content[idx - 1].isdigit()
+        and content[idx + 1].isdigit()
+    ):
+        return False
+    prev_tokens = content[:idx].rstrip().rsplit(None, 1)
+    if not prev_tokens:
+        return True
+    prev = _WORD_TOKEN_CLEAN_RE.sub("", prev_tokens[-1].lower())
+    if prev in _SENTENCE_ABBREVIATIONS:
+        return False
+    return not (len(prev) == 1 and prev.isalpha())
+
+
+def _sentence_bounds(content: str, start: int, end: int) -> tuple[int, int]:
+    """Expand ``[start, end)`` to the sentence that contains it."""
+    left = 0
+    i = start - 1
+    while i >= 0:
+        ch = content[i]
+        if ch == "\n" or (ch in ".!?" and _is_sentence_terminal(content, i)):
+            left = i + 1
+            break
+        i -= 1
+    right = len(content)
+    j = end
+    while j < len(content):
+        ch = content[j]
+        if ch == "\n":
+            right = j
+            break
+        if ch in ".!?" and _is_sentence_terminal(content, j):
+            right = j + 1
+            while right < len(content) and content[right] in "\"'”’)]":
+                right += 1
+            break
+        j += 1
+    return left, right
+
+
+def _sentence_segments(content: str) -> list[str]:
+    """Split chunk text into sentence segments (terminators kept)."""
+    segments: list[str] = []
+    start = 0
+    i = 0
+    while i < len(content):
+        ch = content[i]
+        if ch == "\n" or (ch in ".!?" and _is_sentence_terminal(content, i)):
+            seg = (
+                content[start:i].strip()
+                if ch == "\n"
+                else content[start : i + 1].strip()
+            )
+            if seg:
+                segments.append(seg)
+            start = i + 1
+        i += 1
+    tail = content[start:].strip()
+    if tail:
+        segments.append(tail)
+    return segments
+
+
+def _resolve_text_span(anchor: str, content: str) -> str:
+    """Map a model-supplied anchor onto the source sentence it cites.
+
+    The 4B generator emits only a short keyword ``anchor`` (prompt-capped),
+    and sometimes paraphrases or invents it. Returning the bare anchor as
+    ``text_span`` narrows both the reference excerpt and the PDF highlight
+    to those few words — and a one/two-token span that repeats on the page
+    is dropped entirely by the highlight grounding rules. So a grounded
+    anchor expands to the full sentence containing it in the chunk. An
+    ungrounded (paraphrased) anchor maps to the chunk sentence with the
+    largest normalized-token overlap; only a zero-overlap anchor keeps the
+    legacy leading-text fallback. All paths are local and add no LLM calls
+    or output tokens.
     """
     if not anchor or not anchor.strip():
         return content[:100]
-    if anchor in content:
-        return anchor
-    pattern = r"\s+".join(re.escape(part) for part in anchor.split())
-    if pattern:
-        match = re.search(pattern, content, flags=re.IGNORECASE)
-        if match is not None:
-            return content[match.start() : match.end()]
+    match_span: tuple[int, int] | None = None
+    idx = content.find(anchor)
+    if idx >= 0:
+        match_span = (idx, idx + len(anchor))
+    else:
+        pattern = r"\s+".join(re.escape(part) for part in anchor.split())
+        if pattern:
+            match = re.search(pattern, content, flags=re.IGNORECASE)
+            if match is not None:
+                match_span = match.span()
+    if match_span is not None:
+        lo, hi = _sentence_bounds(content, match_span[0], match_span[1])
+        expanded = content[lo:hi].strip()
+        if expanded and len(expanded) <= _MAX_CITATION_SPAN_CHARS:
+            # Figure/table extraction can splice diagram labels and markup
+            # into the chunk sentence with no terminator in between
+            # ("...can do causal language **Causally** **Masked** ... |Monte
+            # Melkonian..."). Expanding across that artifact poisons the
+            # span's token alignment and the highlight paints nothing, so
+            # stop at the first artifact when the clean prefix already
+            # contains the anchor in >=8 tokens. Table-anchored spans
+            # (artifact at position 0) keep the full markup text — the
+            # matcher splits markup glue before tokenizing.
+            artifact = _ARTIFACT_START_RE.search(expanded)
+            if artifact is not None:
+                prefix = expanded[: artifact.start()].strip()
+                matched_text = content[match_span[0] : match_span[1]]
+                match_pattern = r"\s+".join(
+                    re.escape(part) for part in matched_text.split()
+                )
+                if (
+                    len(_normalized_tokens(prefix)) >= 8
+                    and match_pattern
+                    and re.search(match_pattern, prefix, flags=re.IGNORECASE)
+                ):
+                    return prefix
+            return expanded
+        return content[match_span[0] : match_span[1]]
+    anchor_tokens = {
+        token
+        for token in _normalized_tokens(anchor)
+        if len(token) > 2 or token.isdigit()
+    }
+    best = ""
+    best_score = 0
+    for segment in _sentence_segments(content):
+        if len(segment) > _MAX_CITATION_SPAN_CHARS:
+            continue
+        score = len(anchor_tokens & set(_normalized_tokens(segment)))
+        if score > best_score:
+            best, best_score = segment, score
+    if best and best_score:
+        return best
     return content[:100]
+
+
+def _coord_tokens(coords: Any) -> list[str]:
+    """Word tokens of one page's coordinates (tuple/dict row tolerant)."""
+    tokens: list[str] = []
+    for coord in coords or []:
+        word = ""
+        if isinstance(coord, dict):
+            word = str(coord.get("word", coord.get("text", coord.get("w", ""))))
+        elif isinstance(coord, (list, tuple)) and len(coord) >= 5:
+            word = str(coord[4])
+        cleaned = _WORD_TOKEN_CLEAN_RE.sub("", word.lower())
+        if cleaned:
+            tokens.append(cleaned)
+    return tokens
+
+
+def _longest_token_run(needle: list[str], haystack: list[str]) -> int:
+    """Length of the longest contiguous ``needle`` prefix found in haystack."""
+    best = 0
+    for j in range(len(haystack) - best):
+        if haystack[j] != needle[0]:
+            continue
+        run = 0
+        while (
+            j + run < len(haystack)
+            and run < len(needle)
+            and haystack[j + run] == needle[run]
+        ):
+            run += 1
+        if run > best:
+            best = run
+            if best == len(needle):
+                break
+    return best
+
+
+def _locus_score(needle: list[str], haystack: list[str]) -> int:
+    """Token-alignment score of a span against one page's words.
+
+    Short spans need an exact contiguous hit. Longer spans use the longest
+    common subsequence length: chunk text and PDF words tokenize
+    differently at hyphens (``Causally- Masked`` vs ``Causally-Masked``)
+    and ligatures, which breaks contiguity but not subsequence alignment —
+    the same tolerance the line-box matcher applies with its 80% window.
+    """
+    if not needle or not haystack:
+        return 0
+    if len(needle) <= 2:
+        return _longest_token_run(needle, haystack)
+    prev = [0] * (len(haystack) + 1)
+    for token in needle:
+        cur = [0] * (len(haystack) + 1)
+        for j, page_token in enumerate(haystack, start=1):
+            if token == page_token:
+                cur[j] = prev[j - 1] + 1
+            else:
+                cur[j] = max(prev[j], cur[j - 1])
+        prev = cur
+    return prev[-1]
+
+
+def _cached_coords(file_hash: str, page: int) -> list[Any] | None:
+    """Sync coord-cache read for locus resolution (miss/failure -> None)."""
+    try:
+        from cache.coord_cache import coord_cache
+    except ImportError as exc:
+        logger.debug("[RAG] [GENERATE] locus coord cache unavailable: %s", exc)
+        return None
+    try:
+        return coord_cache.get_coords_sync(file_hash, page)
+    except (CoordCacheReadError, OSError, ValueError, TypeError, RuntimeError) as exc:
+        logger.debug("[RAG] [GENERATE] locus coord lookup failed p.%s: %s", page, exc)
+        return None
+
+
+def _span_locus_page(meta: dict[str, Any], span: str) -> int:
+    """Page on which ``span`` actually occurs for a multi-page chunk.
+
+    Chunk metadata ``page`` is the chunk's first page, but a cross-page
+    chunk's cited sentence may sit on a later page — the reference button
+    then jumps to the first page and the highlight (correctly painted on
+    the later page) is never seen. Resolve the locus by token-matching the
+    span against each candidate page's word coordinates (already hydrated
+    ``page_coords`` first, then the shared coord cache). No match keeps the
+    chunk's first page.
+    """
+    default = strict_page_int(meta.get("page", 1)) or 1
+    pages_raw = meta.get("pages")
+    if not isinstance(pages_raw, (list, tuple)):
+        return default
+    pages = [page for raw in pages_raw if (page := strict_page_int(raw)) is not None]
+    if len(pages) <= 1:
+        return default
+    span_tokens = _normalized_tokens(span)
+    if not span_tokens:
+        return default
+    page_coords = meta.get("page_coords")
+    coord_map: dict[Any, Any] = page_coords if isinstance(page_coords, dict) else {}
+    file_hash = meta.get("file_hash")
+    # Accept a locus only when a meaningful share of the span aligns:
+    # the full span (short spans) or >=40% of its tokens (sentences).
+    # Common-word overlap on a wrong page stays below that bar.
+    threshold = (
+        len(span_tokens)
+        if len(span_tokens) <= 2
+        else max(2, (2 * len(span_tokens) + 4) // 5)
+    )
+    best_page = default
+    best_score = 0
+    for page in pages:
+        coords = coord_map.get(page) or coord_map.get(str(page))
+        if not coords and file_hash:
+            coords = _cached_coords(str(file_hash), page)
+        score = _locus_score(span_tokens, _coord_tokens(coords))
+        if score > best_score:
+            best_page, best_score = page, score
+    return best_page if best_score >= threshold else default
 
 
 def _enrich_citations(
@@ -466,13 +757,14 @@ def _enrich_citations(
         meta = target.metadata
         content = target.page_content if isinstance(target.page_content, str) else ""
         anchor = str(get_state_attr(cit, "anchor", "") or "")
+        text_span = _resolve_text_span(anchor, content)
         enriched.append(
             {
                 "doc_id": cid,
-                "text_span": _resolve_text_span(anchor, content),
+                "text_span": text_span,
                 "section": meta.get("section_path")
                 or meta.get("current_section", "일반 본문"),
-                "page": meta.get("page", 1),
+                "page": _span_locus_page(meta, text_span),
                 "score": meta.get("rerank_score", meta.get("score", 0.0)),
             }
         )
