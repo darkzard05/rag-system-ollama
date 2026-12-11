@@ -49,11 +49,12 @@ def _warm_pdf_viewer_component() -> None:
     global _PDF_VIEWER_WARMED
     if _PDF_VIEWER_WARMED:
         return
-    _PDF_VIEWER_WARMED = True
     try:
         __import__("streamlit_pdf_viewer")
-    except ImportError as exc:
+    except Exception as exc:
         logger.warning(f"[PDF] streamlit_pdf_viewer warmup skipped: {exc}")
+        return
+    _PDF_VIEWER_WARMED = True
 
 
 def _safe_ts(value: object) -> float:
