@@ -165,7 +165,9 @@ def render_reference_list(
     cit_sigs = tuple(
         (
             str(cit.get("doc_id")),
-            str(cit.get("text_span") or ""),
+            # Type-tagged span (round-8 interrogate pin): int 12345 and
+            # str "12345" must not alias to the same cache key.
+            f"{type(cit.get('text_span')).__name__}:{cit.get('text_span') or ''}",
             _coerce_page(cit.get("page")),
         )
         for cit in citations or []
