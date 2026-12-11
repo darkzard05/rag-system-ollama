@@ -66,7 +66,12 @@ def resolve_pdf_annotations(sid: str, file_hash: str | None) -> list[dict[str, A
             raw.get("annotations", []) if raw.get("file_hash") == file_hash else []
         )
     else:
-        annotations = raw
+        # Legacy untagged list payloads carry no document binding to check
+        # (round-3 interrogate pin): serve them only when the caller has
+        # no current hash to match against; with a current hash, stale
+        # untagged coordinates from a previous document must not be
+        # painted onto it. No production writer emits non-empty lists.
+        annotations = raw if file_hash is None else []
     return annotations if isinstance(annotations, list) else []
 
 
