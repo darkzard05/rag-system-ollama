@@ -180,6 +180,15 @@ def _bind_session_owner(session_id: str, user_id: str) -> None:
                 time.time(),
                 _current_session_generation(session_id),
             )
+        else:
+            # Same-user re-bind refreshes the TTL (round-11 pin): without
+            # it a live, active session's owner was swept after 7 days and
+            # then locked out of their own session with 403.
+            _session_owners[session_id] = (
+                user_id,
+                time.time(),
+                _current_session_generation(session_id),
+            )
 
 
 def _reject_foreign_session_owner(session_id: str, user_id: str) -> None:
