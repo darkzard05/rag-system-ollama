@@ -8,6 +8,7 @@ import 하면 순환 참조가 되므로, api_server 의 네임스페이스 바�
 ``_app_server_module()`` 지연 조회를 사용합니다.
 """
 
+import json
 import logging
 import sys
 import threading
@@ -461,15 +462,18 @@ def _doc_to_source(doc: Any, max_chars: int = 200, suffix: str = "") -> dict[str
     )
     text = raw_content if isinstance(raw_content, str) else ""
     truncated = len(text) > max_chars
+    _page = metadata.get("page")
+    if _page is not None and not isinstance(_page, (int, str)):
+        _page = None
     source: dict[str, Any] = {
-        "page": metadata.get("page"),
+        "page": _page,
         "content": text[:max_chars] + (suffix if truncated else ""),
         # Stable join key for citations[].doc_id plus the section label, so
         # clients never have to guess a source by page alone.
         "doc_id": doc_stable_id(doc),
     }
     section = metadata.get("section_path") or metadata.get("current_section")
-    if section:
+    if isinstance(section, str) and section:
         source["section"] = section
     for key in (
         "pages",
@@ -479,5 +483,12 @@ def _doc_to_source(doc: Any, max_chars: int = 200, suffix: str = "") -> dict[str
         "coord_cache_error",
     ):
         if metadata.get(key) is not None:
+            # Skip unserializable values (round-9 interrogate pin): one
+            # corrupt metadata field must not crash the whole SSE stream.
+            try:
+                json.dumps(metadata[key])
+            except (TypeError, ValueError) as exc:
+                logger.debug("소스 메타데이터 키 직렬화 불가로 생략: %s (%s)", key, exc)
+                continue
             source[key] = metadata[key]
     return source

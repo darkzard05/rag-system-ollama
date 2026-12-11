@@ -293,10 +293,11 @@ async def logout(
                 logged_out = auth_manager.logout(session_id)
         elif entry is None or entry[0] == user_id:
             logged_out = auth_manager.logout(session_id)
-        # Release the core-session reservation too (round-7 interrogate
-        # pin): without this, the logged-out user's sid stays claimed
-        # until TTL expiry and nobody else can ever claim it.
-        if logged_out:
+        # Release the core-session reservation too (round-7/9 pins):
+        # without this, the logged-out user's sid stays claimed until TTL
+        # expiry. A core-only reservation (no auth session) is releasable
+        # by its owner even when auth logout had nothing to deactivate.
+        if logged_out or (entry is not None and entry[0] == user_id):
             _unbind_session_owner(session_id, user_id)
     return {"message": "로그아웃되었습니다."}
 

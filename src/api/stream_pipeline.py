@@ -774,6 +774,15 @@ class StreamEvent:
     payload: dict[str, Any]
 
 
+def _json_safe_value(value: Any) -> bool:
+    """True when ``value`` survives JSON encoding without error."""
+    try:
+        json.dumps(value)
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
 def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
     """StreamChunk를 순서가 보장된 StreamEvent 목록으로 변환합니다.
 
@@ -839,7 +848,7 @@ def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
     # Non-list payloads are producer defects: None would crash list
     # consumers downstream and a string would fabricate per-character
     # sources (round-6 interrogate pin). Only list/tuple payloads emit.
-    if metadata and "documents" in metadata:
+    if isinstance(metadata, dict) and "documents" in metadata:
         _docs = metadata["documents"]
         if isinstance(_docs, (list, tuple)):
             events.append(StreamEvent("sources", {"documents": list(_docs)}))
@@ -850,6 +859,13 @@ def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
     # instead of forwarding raw fields to SSE clients or crashing on .get.
     normalized_add = normalize_citations_add(citations_add)
     if normalized_add is not None:
+        # Drop unserializable item fields too (round-9 interrogate pin):
+        # shape-normalized items with set/object values crash the encoder
+        # and take the whole stream down with them.
+        normalized_add = {
+            **normalized_add,
+            "items": [it for it in normalized_add["items"] if _json_safe_value(it)],
+        }
         events.append(StreamEvent("citations_add", normalized_add))
 
     # 6. citations — 구조화된 인용. 재생성 확정분은 빈 배열도 내려보내어
@@ -862,15 +878,8 @@ def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
     # fields stay producer-shaped (enriched citations are typed upstream).
     # Unserializable values would crash the whole SSE stream at encode
     # time (round-8 interrogate pin): drop such items/payloads here.
-    def _json_safe(value: Any) -> bool:
-        try:
-            json.dumps(value)
-            return True
-        except (TypeError, ValueError):
-            return False
-
     _citations = (
-        [c for c in citations if isinstance(c, dict) and _json_safe(c)]
+        [c for c in citations if isinstance(c, dict) and _json_safe_value(c)]
         if isinstance(citations, list)
         else []
     )
@@ -878,7 +887,7 @@ def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
         events.append(StreamEvent("citations", {"citations": _citations}))
 
     # 7. metrics — 성능 통계
-    if isinstance(performance, dict) and performance and _json_safe(performance):
+    if isinstance(performance, dict) and performance and _json_safe_value(performance):
         events.append(StreamEvent("metrics", {"metrics": performance}))
 
     return events
