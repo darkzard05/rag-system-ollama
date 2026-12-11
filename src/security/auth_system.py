@@ -738,6 +738,8 @@ class AuthenticationManager:
         self, user_id: str, api_key_str: str, expires_in: int | None = None
     ) -> bool:
         """[보안] 고정된 API 키 등록 (CI/Test 용)"""
+        if not isinstance(api_key_str, str) or not api_key_str:
+            return False
         if not _valid_expires_in(expires_in):
             return False
         with self._lock:
