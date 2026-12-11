@@ -1041,7 +1041,7 @@ def _render_streaming_with_write_stream(
     if _generation_unchanged(current_sid, render_generation):
         SessionManager.set("is_generating_answer", False, session_id=current_sid)
         SessionManager.set("generation_cancel", False, session_id=current_sid)
-    _clear_aux_state(current_sid)
+        _clear_aux_state(current_sid)
     _t_fin = time.perf_counter()
     prev_page_annotations = _current_page_annotations(current_sid)
     _finalize_pdf_side_effects(current_sid, msg_id)
