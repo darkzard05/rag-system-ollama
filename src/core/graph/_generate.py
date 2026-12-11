@@ -1695,6 +1695,27 @@ async def generate(
     # begun earlier — routing/answer quality unchanged. The speculative instance
     # itself skips adoption via its _is_speculative tag.
     _spec_fallback_replayed = False
+    # Pin cache-write identity at entry (round-8 interrogate pin): a
+    # session model/embedder swap mid-generation must not bind this
+    # turn's answer to the new namespace.
+    _entry_sid = _get_session_id(config)
+    _entry_cfg = config.get("configurable", {}) if isinstance(config, dict) else {}
+    _entry_llm = _entry_cfg.get("llm") if isinstance(_entry_cfg, dict) else None
+    _turn_model = (
+        getattr(_entry_llm, "model", None) or getattr(_entry_llm, "model_name", None)
+        if _entry_llm is not None
+        else None
+    )
+    if not isinstance(_turn_model, str) or not _turn_model:
+        _turn_model = query_cache_model(_entry_sid)
+    _entry_emb = _entry_cfg.get("embedder") if isinstance(_entry_cfg, dict) else None
+    _turn_embedder = (
+        getattr(_entry_emb, "model", None) or getattr(_entry_emb, "model_name", None)
+        if _entry_emb is not None
+        else None
+    )
+    if not isinstance(_turn_embedder, str) or not _turn_embedder:
+        _turn_embedder = query_cache_embedder(_entry_sid)
     if not getattr(asyncio.current_task(), "_is_speculative", False):
         adoption = _adopt_speculative_generate(
             config, fingerprint=_spec_fingerprint(state)
@@ -2186,8 +2207,8 @@ async def generate(
             response=result["response"],
             confidence=result.get("confidence", 0.0),
             file_hash=file_hash or "",
-            model=query_cache_model(sid),
-            embedder=query_cache_embedder(sid),
+            model=_turn_model,
+            embedder=_turn_embedder,
             citations=result["citations"],
             # [최적화-01] preprocess가 선계산한 순수 쿼리 벡터를 저장에도 재사용해
             # 세맨틱 저장 시 재임베딩(Ollama HTTP)을 제거하고, 조회 경로와 동일한
