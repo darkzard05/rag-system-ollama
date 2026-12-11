@@ -361,7 +361,11 @@ def _drop_reference_results(
         source: [doc for doc in docs if not _is_reference_chunk(doc)]
         for source, docs in results.items()
     }
-    if sum(len(docs) for docs in kept.values()) < _MIN_BODY_CANDIDATES:
+    # Count DISTINCT body candidates (round-7 interrogate pin): the same
+    # chunk surfaced by both BM25 and FAISS must not double-count toward
+    # the sufficiency threshold and trigger a wrongful reference drop.
+    _distinct_body = {doc_stable_id(doc) for docs in kept.values() for doc in docs}
+    if len(_distinct_body) < _MIN_BODY_CANDIDATES:
         return results, 0
     dropped = sum(len(results[source]) - len(docs) for source, docs in kept.items())
     return kept, dropped
