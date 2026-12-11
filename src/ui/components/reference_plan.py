@@ -312,6 +312,28 @@ def note_stream_references(
 
         # 빠른 검사: 이미 플랜이 등록되어 있고 인용과 문서 수가 동일한 경우 재계산 바이패스
         peek_file_hash = SessionManager.get("file_hash", None, sid)
+        # Discarded turns stay discarded (round-2 interrogate pin): a late
+        # sources/citations event from a pre-reset worker must not re-arm a
+        # tombstoned turn — overwrite of the -1 tombstone re-registered the
+        # stale turn with the post-reset generation/sequence, hydrating
+        # old-document coordinates onto the fresh timeline/document.
+        with _registry_lock:
+            if _PREWARM_TURN_FUTURE.get((sid, msg_id)) == -1:
+                return None
+        # Document binding: documents stamped with a different file_hash
+        # than the session's current document belong to a replaced
+        # document (late event from the previous file's turn); arming them
+        # would stamp the new hash onto old coordinates at hydration.
+        if peek_file_hash:
+            for doc in documents:
+                meta = (
+                    doc.get("metadata")
+                    if isinstance(doc, dict)
+                    else getattr(doc, "metadata", None)
+                )
+                doc_hash = meta.get("file_hash") if isinstance(meta, dict) else None
+                if doc_hash and doc_hash != peek_file_hash:
+                    return None
         with _registry_lock:
             existing_plan = _ACTIVE_PLANS.get((sid, msg_id))
             existing_registry_hash = (
