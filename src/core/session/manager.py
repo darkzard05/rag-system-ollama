@@ -204,7 +204,7 @@ class SessionManager:
     @classmethod
     def get_session_generation(cls, session_id: str | None = None) -> int:
         """Current lifecycle generation for a session (0 if never reset)."""
-        sid = cls._canonical_sid(session_id or cls.get_session_id())
+        sid = cls._resolve_sid(session_id)
         with cls._map_lock:
             return cls._session_generations.get(sid, 0)
 
@@ -239,7 +239,7 @@ class SessionManager:
     @classmethod
     def _acquire_lock(cls, session_id: str | None = None) -> threading.Lock:
         """세션별 전용 락을 반환합니다."""
-        sid = session_id or cls.get_session_id()
+        sid = cls._resolve_sid(session_id)
         with cls._map_lock:
             if sid not in cls._session_locks:
                 cls._session_locks[sid] = threading.Lock()
@@ -255,6 +255,18 @@ class SessionManager:
     def _canonical_sid(sid: Any) -> str:
         """Session id identity is its string form (round-7/8 pins)."""
         return sid if isinstance(sid, str) else str(sid)
+
+    @classmethod
+    def _resolve_sid(cls, session_id: Any) -> str:
+        """Resolve an explicit session id; context fallback only for None/"".
+
+        Falsy-but-explicit ids (0, False) canonicalize to their own session
+        ("0"/"False") instead of silently routing into the context session
+        (round-14 pin).
+        """
+        if session_id is None or session_id == "":
+            return cls._canonical_sid(cls.get_session_id())
+        return cls._canonical_sid(session_id)
 
     @classmethod
     def _acquire_generation_turn(cls, sid: str) -> None:
@@ -400,7 +412,7 @@ class SessionManager:
     @classmethod
     def _get_state(cls, session_id: str | None = None) -> dict[str, Any]:
         """항상 전역 폴백 저장소를 반환하며 접근 시간을 갱신합니다."""
-        sid = session_id or cls.get_session_id()
+        sid = cls._resolve_sid(session_id)
         if not isinstance(sid, str):
             sid = str(sid)
 
@@ -514,7 +526,7 @@ class SessionManager:
         if session_id:
             cls.set_session_id(session_id)
 
-        sid = session_id or cls.get_session_id()
+        sid = cls._resolve_sid(session_id)
         cls._get_state(sid)
         logger.debug(f"[SESSION] 세션 초기화 완료: {sid}")
 
@@ -534,7 +546,7 @@ class SessionManager:
         except Exception:
             return
 
-        sid = session_id or cls.get_session_id()
+        sid = cls._resolve_sid(session_id)
 
         # 상태를 _map_lock 안에서 취득 (퇴출/삭제 경합 제거)
         with cls._map_lock:
@@ -668,7 +680,7 @@ class SessionManager:
         생략할 수 있게 합니다. SSoT 신호만 사용하므로 위젯 상태 보호
         (SyncRegistry)와 무관하게 동작합니다.
         """
-        sid = session_id or cls.get_session_id()
+        sid = cls._resolve_sid(session_id)
         with cls._session_lock_ctx(sid, create=False) as lock:
             if lock is None:
                 return False
@@ -698,7 +710,7 @@ class SessionManager:
         유지하여 concurrent set()/add_message() 등으로부터 원자적 읽기를 보장합니다.
         잠금 순서: _acquire_lock(sid) → _map_lock (add_message/add_status_log과 일관).
         """
-        sid = cls._canonical_sid(session_id or cls.get_session_id())
+        sid = cls._resolve_sid(session_id)
 
         with cls._session_lock_ctx(sid, create=create) as lock:
             if lock is None:
@@ -743,7 +755,7 @@ class SessionManager:
         반환하며 값은 get()와 동일하게 복사한다. 폴백 저장소만 읽는다
         (엔진 등 SSoT 전용 키의 원자 스냅샷이 목적).
         """
-        sid = cls._canonical_sid(session_id or cls.get_session_id())
+        sid = cls._resolve_sid(session_id)
         result: dict[str, Any] = {}
         with cls._session_lock_ctx(sid, create=False) as lock:
             if lock is None:
@@ -797,8 +809,9 @@ class SessionManager:
         **kwargs,
     ):
         """단일 또는 다중 세션 데이터를 업데이트합니다."""
-        session_id = session_id or kwargs.pop("current_sid", None)
-        sid = cls._canonical_sid(session_id or cls.get_session_id())
+        if session_id is None:
+            session_id = kwargs.pop("current_sid", None)
+        sid = cls._resolve_sid(session_id)
 
         updates = kwargs.copy()
         if key is not None:
@@ -905,7 +918,7 @@ class SessionManager:
         남기고, 소비된 dirty에서는 제거한다. ``sync_to_streamlit``이 다음
         동기화에서 tombstone을 소비한다.
         """
-        sid = cls._canonical_sid(session_id or cls.get_session_id())
+        sid = cls._resolve_sid(session_id)
 
         with cls._session_lock_ctx(sid, create=False) as lock:
             if lock is None:
@@ -986,7 +999,7 @@ class SessionManager:
         session_id: str | None = None,
         **kwargs,
     ):
-        sid = session_id or cls.get_session_id()
+        sid = cls._resolve_sid(session_id)
         if kwargs.get("documents"):
             from core.retriever_factory import to_lean_documents
 
@@ -1041,7 +1054,7 @@ class SessionManager:
         cls, msg: str, session_id: str | None = None, add_to_chat: bool = False
     ):
         """시스템 상태 로그를 기록합니다. (UX 개편: 영구 대화 목록 오염 방지를 위해 기본값 False 변경)"""
-        sid = session_id or cls.get_session_id()
+        sid = cls._resolve_sid(session_id)
         with cls._session_lock_ctx(sid):
             state = cls._get_state(sid)
             logs = state["status_logs"]
@@ -1058,7 +1071,7 @@ class SessionManager:
 
     @classmethod
     def reset_all_state(cls, session_id: str | None = None):
-        sid = session_id or cls.get_session_id()
+        sid = cls._resolve_sid(session_id)
         # delete_session bumps the generation when it removes a live session;
         # bump explicitly only when there was nothing to delete so a reset
         # always advances the generation exactly once.
@@ -1087,7 +1100,7 @@ class SessionManager:
         과도 키(active_stream_msg_id/generation_cancel/streaming_buffer)는
         대화 상태이므로 함께 닫지만, 빌드 오류 같은 문서 상태는 유지합니다.
         """
-        sid = session_id or cls.get_session_id()
+        sid = cls._resolve_sid(session_id)
         cls._bump_session_generation(sid)
         with cls._session_lock_ctx(sid):
             state = cls._get_state(sid)
@@ -1160,7 +1173,7 @@ class SessionManager:
         가 SSoT를 찢는 torn-write 경로를 차단한다. 변이는
         update/finalize/init 경로로만 수행한다.
         """
-        sid = session_id or cls.get_session_id()
+        sid = cls._resolve_sid(session_id)
         with cls._session_lock_ctx(sid, create=False) as lock:
             if lock is None:
                 return None
@@ -1185,7 +1198,7 @@ class SessionManager:
         ``is_building_rag``/``rebuild_cancelled``/``rebuild_start_time``은
         입력 placeholder·업로드 가드 호환용으로만 유지한다.
         """
-        sid = session_id or cls.get_session_id()
+        sid = cls._resolve_sid(session_id)
         with cls._session_lock_ctx(sid):
             st = cls._get_state(sid)
             prev = st.get("build_state")
@@ -1236,7 +1249,7 @@ class SessionManager:
         워커의 진행 이벤트가 새 빌드의 단계/진행률을 덮어쓰지 않는다.
         토큰이 없으면 기존 무검사 동작을 유지한다 (레거시 호출부 호환).
         """
-        sid = session_id or cls.get_session_id()
+        sid = cls._resolve_sid(session_id)
         with cls._session_lock_ctx(sid):
             st = cls._get_state(sid)
             build = st.get("build_state")
@@ -1272,7 +1285,7 @@ class SessionManager:
         session_id: str | None = None,
     ) -> BuildState:
         """터미널 전이 완료/실패/취소를 저장한다 (3B: 평탄 이중기록 폐지)."""
-        sid = session_id or cls.get_session_id()
+        sid = cls._resolve_sid(session_id)
         with cls._session_lock_ctx(sid):
             st = cls._get_state(sid)
             # Terminal transitions are sticky, as in apply_event/fail_build/
@@ -1320,7 +1333,7 @@ class SessionManager:
     @classmethod
     def reset_build_state(cls, session_id: str | None = None) -> None:
         """빌드 상태를 초기화한다 (새 파일 업로드 경로와 동일 효과)."""
-        sid = session_id or cls.get_session_id()
+        sid = cls._resolve_sid(session_id)
         with cls._session_lock_ctx(sid):
             st = cls._get_state(sid)
             current = st.get("build_state")
