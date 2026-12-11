@@ -286,6 +286,37 @@ def _unbind_file_owner(file_hash: str, user_id: str) -> bool:
         return True
 
 
+def _file_owner_entry(file_hash: str) -> _FileOwnerEntry | None:
+    """파일 소유권 항목 스냅샷 (없으면 None). 읽기 전용."""
+    with _owners_lock:
+        return _file_owners.get(file_hash)
+
+
+def _undo_file_owner_bind(
+    file_hash: str, user_id: str, snapshot: _FileOwnerEntry | None
+) -> None:
+    """Undo exactly one ``_bind_file_owner`` call (failed-upload rollback).
+
+    Pre-existing membership and retention timestamp are restored, not
+    destroyed (round-2 interrogate pin): unbinding unconditionally used
+    to strip the uploader's own pre-existing share when their re-upload
+    failed. Only what this request added is removed.
+    """
+    with _owners_lock:
+        entry = _file_owners.get(file_hash)
+        if entry is None:
+            return
+        if snapshot is not None and user_id in snapshot[2]:
+            _file_owners[file_hash] = (entry[0], snapshot[1], entry[2])
+            return
+        remaining = entry[2] - {user_id}
+        if remaining:
+            bound_at = snapshot[1] if snapshot is not None else entry[1]
+            _file_owners[file_hash] = (entry[0], bound_at, remaining)
+        else:
+            del _file_owners[file_hash]
+
+
 def _bind_file_owner(file_hash: str, user_id: str) -> None:
     with _owners_lock:
         entry = _file_owners.get(file_hash)

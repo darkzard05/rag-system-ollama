@@ -24,11 +24,13 @@ from api._deps import (
     _authorize_session,
     _bind_file_owner,
     _bind_session_owner,
+    _file_owner_entry,
+    _FileOwnerEntry,
     _require_file_owner,
     _resolve_pdf_path,
     _session_owner_entry,
-    _unbind_file_owner,
     _unbind_session_owner,
+    _undo_file_owner_bind,
     _validate_session_id,
     verify_token,
 )
@@ -164,6 +166,8 @@ async def upload_document(
     file_hash: str | None = None
     persisted_path: Path | None = None
     persisted_existed = False
+    file_owner_snapshot: _FileOwnerEntry | None = None
+    file_bind_attempted = False
 
     def _discard_failed_upload() -> None:
         """Undo exactly what this request created after a build failure.
@@ -179,8 +183,8 @@ async def upload_document(
                 "실패한 업로드 파일 정리 실패: %s", persisted_path, exc_info=True
             )
         try:
-            if file_hash is not None:
-                _unbind_file_owner(file_hash, user_id)
+            if file_hash is not None and file_bind_attempted:
+                _undo_file_owner_bind(file_hash, user_id, file_owner_snapshot)
             if claimed_by_me:
                 _unbind_session_owner(session_id, user_id)
                 if not session_existed_before:
@@ -198,6 +202,10 @@ async def upload_document(
         # PDF를 file_hash 기반 스토리지에 영구 보존 (PDF 서빙 + 좌표 하이드레이션용)
         file_hash = compute_file_hash("", data=content)
         # [TOCTOU 방지] 파일 소유권 바인딩을 파일 저장 직전으로 이동.
+        # Snapshot first so a later failure restores pre-existing
+        # ownership exactly instead of stripping the uploader's share.
+        file_owner_snapshot = _file_owner_entry(file_hash)
+        file_bind_attempted = True
         _bind_file_owner(file_hash, user_id)
         storage = Path(srv.PDF_STORAGE_DIR)
         storage.mkdir(parents=True, exist_ok=True)
