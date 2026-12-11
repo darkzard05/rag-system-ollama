@@ -802,20 +802,37 @@ def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
     performance = getattr(chunk, "performance", None)
     is_replace = bool(getattr(chunk, "is_replace", False))
 
-    # 1. status — 노드 상태 메시지
+    # Wire type guards (round-7 interrogate pin): non-str status/content/
+    # thought payloads crashed UI consumers (thought += 123) or landed on
+    # the wire verbatim — coerce scalar payloads to str at this boundary.
     if status:
-        events.append(StreamEvent("status", {"message": status, "node": node_name}))
+        events.append(
+            StreamEvent(
+                "status",
+                {
+                    "message": status if isinstance(status, str) else str(status),
+                    "node": node_name,
+                },
+            )
+        )
 
     # 2. message — LLM 응답 콘텐츠 (재생성 확정분은 replace 플래그로 구분)
     if content:
-        message_payload: dict[str, Any] = {"content": content}
+        message_payload: dict[str, Any] = {
+            "content": content if isinstance(content, str) else str(content)
+        }
         if is_replace:
             message_payload["replace"] = True
         events.append(StreamEvent("message", message_payload))
 
     # 3. thought — 모델 사고 과정
     if thought:
-        events.append(StreamEvent("thought", {"content": thought}))
+        events.append(
+            StreamEvent(
+                "thought",
+                {"content": thought if isinstance(thought, str) else str(thought)},
+            )
+        )
 
     # 4. sources — 원본 문서 (자르기 없이 전달)
     # Non-list payloads are producer defects: None would crash list
@@ -839,18 +856,19 @@ def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
     #    Non-list payloads are producer defects: passing a string/dict
     #    through would fabricate items in list(payload) consumers, so a
     #    replace clears with [] and a plain chunk emits no citations event.
-    if is_replace:
-        events.append(
-            StreamEvent(
-                "citations",
-                {"citations": citations if isinstance(citations, list) else []},
-            )
-        )
-    elif isinstance(citations, list):
-        events.append(StreamEvent("citations", {"citations": citations}))
+    # Drop non-dict citation entries at the wire boundary (round-7 pin):
+    # fabricated scalars/strings must not reach SSE clients. Dict item
+    # fields stay producer-shaped (enriched citations are typed upstream).
+    _citations = (
+        [c for c in citations if isinstance(c, dict)]
+        if isinstance(citations, list)
+        else []
+    )
+    if is_replace or isinstance(citations, list):
+        events.append(StreamEvent("citations", {"citations": _citations}))
 
     # 7. metrics — 성능 통계
-    if performance:
+    if isinstance(performance, dict) and performance:
         events.append(StreamEvent("metrics", {"metrics": performance}))
 
     return events
