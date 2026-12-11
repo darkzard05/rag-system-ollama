@@ -62,6 +62,7 @@ from core.graph._graph_core import (
     _valid_enriched_citations,
     get_state_attr,
     loads_with_repair,
+    query_cache_embedder,
     query_cache_model,
 )
 from core.graph._partial_citations import PartialCitationScanner
@@ -151,6 +152,7 @@ def _schedule_query_cache_set(
     msg_id: str = "",
     query_embedding: list[float] | None = None,
     model: str | None = None,
+    embedder: str | None = None,
     citations: list[dict[str, Any]] | None = None,
 ) -> bool:
     """쿼리 캐시 쓰기를 크리티컬 패스 밖으로 예약한다. 예약되면 True.
@@ -169,7 +171,7 @@ def _schedule_query_cache_set(
     conf = _safe_score(confidence)
     if conf < float(QUERY_CACHE_MIN_CONF):
         return False
-    key = _query_cache_key(file_hash, query, model)
+    key = _query_cache_key(file_hash, query, model, embedder)
     value = {
         "response": response,
         "confidence": conf,
@@ -2172,6 +2174,7 @@ async def generate(
             confidence=result.get("confidence", 0.0),
             file_hash=file_hash or "",
             model=query_cache_model(sid),
+            embedder=query_cache_embedder(sid),
             citations=result["citations"],
             # [최적화-01] preprocess가 선계산한 순수 쿼리 벡터를 저장에도 재사용해
             # 세맨틱 저장 시 재임베딩(Ollama HTTP)을 제거하고, 조회 경로와 동일한
