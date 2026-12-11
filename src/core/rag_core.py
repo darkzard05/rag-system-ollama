@@ -325,11 +325,10 @@ class RAGSystem:
         # The UI sets this flag before streaming. The API calls aquery directly,
         # so mark the turn here too. clear_session() uses the flag to defer a
         # reset until the in-flight answer stops writing into the session.
-        owns_generation_flag = not SessionManager.get(
-            "is_generating_answer", False, session_id=self.session_id
-        )
-        if owns_generation_flag:
-            SessionManager.set("is_generating_answer", True, session_id=self.session_id)
+        # Refcounted (round-12 pin): concurrent turns must not clear the
+        # flag while another turn is still running.
+        SessionManager._acquire_generation_turn(self.session_id)
+        SessionManager.set("is_generating_answer", True, session_id=self.session_id)
         try:
             rag_engine = await self._get_rag_engine()
             if not rag_engine:
@@ -393,7 +392,8 @@ class RAGSystem:
                 delete_spec_thread(self.session_id)
             except Exception as e:
                 logger.debug("[RAG] 투기 생성 정리 실패: %s", e)
-            if owns_generation_flag:
+            SessionManager._release_generation_turn(self.session_id)
+            if not SessionManager.generation_turn_active(self.session_id):
                 SessionManager.set(
                     "is_generating_answer", False, session_id=self.session_id
                 )
@@ -419,23 +419,23 @@ class RAGSystem:
         unpinned = False
 
         # aquery와 동일하게 이 스트림이 is_generating_answer를 소유한다.
-        # UI가 이미 세운 플래그면 소유하지 않고(reset 금지) 그대로 둔다.
-        owns_generation_flag = not SessionManager.get(
-            "is_generating_answer", False, session_id=self.session_id
-        )
-        if owns_generation_flag:
-            SessionManager.set("is_generating_answer", True, session_id=self.session_id)
+        # Refcounted (round-12 pin): concurrent turns share the flag via
+        # the turn counter; only the last finisher clears it.
+        SessionManager._acquire_generation_turn(self.session_id)
+        SessionManager.set("is_generating_answer", True, session_id=self.session_id)
         # 소비자 finally가 닿지 못하는 경로(반복 시작 전 취소/버려짐)를 위해
         # weakref.finalize 백스톱에서도 해제하되, 정상 종료 후의 늦은
         # finalize는 이미 해제된 소유권을 다시 건드리지 않는다.
-        generation_active = [owns_generation_flag]
+        generation_active = [True]
 
         def _reset_generation_flag():
             if generation_active[0]:
                 generation_active[0] = False
-                SessionManager.set(
-                    "is_generating_answer", False, session_id=self.session_id
-                )
+                SessionManager._release_generation_turn(self.session_id)
+                if not SessionManager.generation_turn_active(self.session_id):
+                    SessionManager.set(
+                        "is_generating_answer", False, session_id=self.session_id
+                    )
 
         def _safe_unpin():
             nonlocal unpinned
