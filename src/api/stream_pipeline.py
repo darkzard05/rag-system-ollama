@@ -783,6 +783,20 @@ def _json_safe_value(value: Any) -> bool:
         return False
 
 
+def _json_sanitize(value: Any) -> Any:
+    """Replace unserializable leaves with None, preserving structure.
+
+    citations_add items are positional: dropping an item shifts every
+    later item into the wrong slot (round-11 pin), so sanitize in place
+    instead of filtering.
+    """
+    if isinstance(value, dict):
+        return {k: _json_sanitize(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_sanitize(v) for v in value]
+    return value if _json_safe_value(value) else None
+
+
 def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
     """StreamChunk를 순서가 보장된 StreamEvent 목록으로 변환합니다.
 
@@ -864,7 +878,7 @@ def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
         # and take the whole stream down with them.
         normalized_add = {
             **normalized_add,
-            "items": [it for it in normalized_add["items"] if _json_safe_value(it)],
+            "items": [_json_sanitize(it) for it in normalized_add["items"]],
         }
         events.append(StreamEvent("citations_add", normalized_add))
 

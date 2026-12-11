@@ -35,8 +35,8 @@ def normalize_citations_add(payload: object) -> dict[str, Any] | None:
     A missing ``arr_len`` must never default to ``0``: that would turn an
     omission into an authoritative shrink-to-zero at the consumer. Non-dict
     items are filtered, integral-float ``base_index``/``arr_len`` coerce to
-    int, and a non-int ``attempt`` degrades to ``0`` — mirroring the
-    consumer merge.
+    int, and a non-int or negative ``attempt`` degrades to ``0`` — mirroring
+    the consumer merge.
     """
     if not isinstance(payload, dict):
         return None
@@ -76,7 +76,9 @@ def normalize_citations_add(payload: object) -> dict[str, Any] | None:
     attempt_raw = payload.get("attempt", 0)
     attempt = (
         attempt_raw
-        if isinstance(attempt_raw, int) and not isinstance(attempt_raw, bool)
+        if isinstance(attempt_raw, int)
+        and not isinstance(attempt_raw, bool)
+        and attempt_raw >= 0
         else 0
     )
     return {
