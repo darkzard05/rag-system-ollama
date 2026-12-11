@@ -24,6 +24,7 @@ from api._deps import (
     _authorize_session,
     _bind_file_owner,
     _bind_session_owner,
+    _clear_pending_file_bind,
     _file_owner_entry,
     _FileOwnerEntry,
     _owner_entry_is_stale,
@@ -233,6 +234,9 @@ async def upload_document(
         persisted_existed = persisted_path.exists()
         # 이벤트 루프 블로킹 방지를 위해 worker 스레드로 오프로드
         await asyncio.to_thread(persist_pdf_atomically, persisted_path, content)
+        # File landed: the bind is no longer in-flight, so the stale-owner
+        # sweeper may treat a later missing file as stale again (round-15).
+        _clear_pending_file_bind(file_hash)
 
         # [수정] 동적으로 결정된 임베딩 모델 사용 (모델 로딩은 무거우므로 스레드 유지)
         embedder = await get_resource_manager().get_embedder_for_session(

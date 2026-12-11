@@ -48,6 +48,11 @@ _PDF_SCAN_FALLBACK_LIMIT = 200
 _session_owners: dict[str, tuple[str, float, int]] = {}
 _FileOwnerEntry = tuple[str, float, frozenset[str]]
 _file_owners: dict[str, _FileOwnerEntry] = {}
+#: In-flight file binds (round-15 pin): upload binds ownership BEFORE the
+#: file is persisted (TOCTOU order), so the sweeper must skip hashes with a
+#: pending bind instead of treating the not-yet-landed file as stale.
+#: Refcounted per hash; cleared after persist or on rollback.
+_pending_file_binds: dict[str, int] = {}
 _owners_lock = threading.RLock()
 
 # 프로세스 단위 부트스트랩 게이트.
@@ -320,6 +325,20 @@ def _file_owner_entry(file_hash: str) -> _FileOwnerEntry | None:
         return _file_owners.get(file_hash)
 
 
+def _clear_pending_file_bind(file_hash: str) -> None:
+    """Drop one in-flight bind marker after the file has persisted."""
+    with _owners_lock:
+        _drop_pending_file_bind_locked(file_hash)
+
+
+def _drop_pending_file_bind_locked(file_hash: str) -> None:
+    count = _pending_file_binds.get(file_hash, 0)
+    if count <= 1:
+        _pending_file_binds.pop(file_hash, None)
+    else:
+        _pending_file_binds[file_hash] = count - 1
+
+
 def _undo_file_owner_bind(
     file_hash: str, user_id: str, snapshot: _FileOwnerEntry | None
 ) -> None:
@@ -331,6 +350,7 @@ def _undo_file_owner_bind(
     failed. Only what this request added is removed.
     """
     with _owners_lock:
+        _drop_pending_file_bind_locked(file_hash)
         entry = _file_owners.get(file_hash)
         if entry is None:
             return
@@ -347,6 +367,7 @@ def _undo_file_owner_bind(
 
 def _bind_file_owner(file_hash: str, user_id: str) -> None:
     with _owners_lock:
+        _pending_file_binds[file_hash] = _pending_file_binds.get(file_hash, 0) + 1
         entry = _file_owners.get(file_hash)
         bound_at = time.time()
         if entry is None:
@@ -382,7 +403,15 @@ def _sweep_stale_owners() -> None:
         storage = Path(_app_server_module().PDF_STORAGE_DIR)
         for file_hash, file_entry in list(_file_owners.items()):
             stale = now - file_entry[1] > file_ttl
-            if stale or not (storage / f"{file_hash}.pdf").exists():
+            # Bind->persist window (round-15 pin): upload binds ownership
+            # BEFORE persisting the file (TOCTOU order in routes_docs), so
+            # an entry with a pending bind is in-flight, not missing-stale
+            # — sweeping it locks the uploader out of their own PDF.
+            missing_stale = (
+                _pending_file_binds.get(file_hash, 0) <= 0
+                and not (storage / f"{file_hash}.pdf").exists()
+            )
+            if stale or missing_stale:
                 del _file_owners[file_hash]
 
 
