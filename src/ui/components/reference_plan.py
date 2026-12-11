@@ -318,6 +318,21 @@ def note_stream_references(
 
         # 빠른 검사: 이미 플랜이 등록되어 있고 인용과 문서 수가 동일한 경우 재계산 바이패스
         peek_file_hash = SessionManager.get("file_hash", None, sid)
+        # Submission hash: session hash first, then the documents' own
+        # stamped hash (round-3 interrogate pin) so a submission before
+        # the session hash is published still binds to its document.
+        own_file_hash = peek_file_hash
+        if not own_file_hash:
+            for doc in documents:
+                meta = (
+                    doc.get("metadata")
+                    if isinstance(doc, dict)
+                    else getattr(doc, "metadata", None)
+                )
+                doc_hash = meta.get("file_hash") if isinstance(meta, dict) else None
+                if doc_hash:
+                    own_file_hash = doc_hash
+                    break
         with _registry_lock:
             existing_plan = _ACTIVE_PLANS.get((sid, msg_id))
             existing_registry_hash = (
@@ -336,7 +351,7 @@ def note_stream_references(
             and len(existing_plan.pages) > 0
             and existing_plan.plan_hash
             == _expected_plan_hash(_docs_signature(documents), citations)
-            and existing_registry_hash == peek_file_hash
+            and existing_registry_hash == own_file_hash
         ):
             return existing_plan
 
@@ -347,22 +362,6 @@ def note_stream_references(
     # 이 턴의 제출 시점 해시는 이 세션에서만 읽는다. 다른 세션이 제출한
     # future를 재사용하더라도 스탬프는 재사용 세션의 해시를 써야 하며,
     # 해시가 다르면 애초에 재사용하지 않고 새로 제출한다.
-    own_file_hash = SessionManager.get("file_hash", None, sid)
-    if not own_file_hash:
-        # Submission before the session hash is published (round-3
-        # interrogate pin): bind to the documents' own stamped hash so a
-        # later document replacement is detectable instead of stamping
-        # the then-current hash onto this document's coordinates.
-        for doc in documents:
-            meta = (
-                doc.get("metadata")
-                if isinstance(doc, dict)
-                else getattr(doc, "metadata", None)
-            )
-            doc_hash = meta.get("file_hash") if isinstance(meta, dict) else None
-            if doc_hash:
-                own_file_hash = doc_hash
-                break
     with _registry_lock:
         _ACTIVE_PLANS[(sid, msg_id)] = plan
         _PREWARM_TURN_HASH[(sid, msg_id)] = own_file_hash
