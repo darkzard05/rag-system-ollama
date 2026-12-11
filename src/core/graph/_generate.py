@@ -250,7 +250,10 @@ def _decide_one_based(numeric_ids: list[int], doc_count: int) -> bool:
         and min(plausible) >= 1
         and (
             max(plausible) == doc_count
-            or (len(plausible) >= 2 and max(plausible) < doc_count)
+            # Partial 1-based runs start at 1 (round-9 interrogate pin):
+            # boundary-free subsets (min>1, max<N) are indistinguishable
+            # from the 0-based prompt convention and must not shift.
+            or (min(plausible) == 1 and len(plausible) >= 2)
         )
     )
 
