@@ -628,6 +628,7 @@ def _fetch_available_models() -> list[str]:
 _MODELS_CACHE_TTL_SECONDS = 300.0
 _MODELS_FAILURE_TTL_SECONDS = 15.0
 _models_cache: tuple[float, list[str]] | None = None
+_models_cache_generation = 0
 _models_cache_lock = threading.Lock()
 _models_fetch_schedule_lock = threading.Lock()
 _models_fetching_event = threading.Event()
@@ -641,9 +642,15 @@ def _bg_fetch_models_task() -> None:
     """백그라운드에서 모델 목록을 조회해 전역 TTL 캐시를 채웁니다."""
     global _models_cache
 
+    generation = _models_cache_generation
     try:
         models = _fetch_available_models()
-        _models_cache = (time.monotonic(), models)
+        # Store only if no clear landed mid-fetch (round-6 interrogate
+        # pin): a pre-clear completion must not resurrect the cleared
+        # cache — the next read refetches instead.
+        with _models_cache_lock:
+            if generation == _models_cache_generation:
+                _models_cache = (time.monotonic(), models)
     finally:
         _models_fetching_event.clear()
 
@@ -726,10 +733,11 @@ def _fetch_available_models_cached(
 
 def clear_available_models_cache() -> None:
     """모델 목록 캐시를 무효화합니다. (사이드바 "모델 새로고침" 경로)"""
-    global _models_cache
+    global _models_cache, _models_cache_generation
 
     with _models_cache_lock:
         _models_cache = None
+        _models_cache_generation += 1
 
 
 def _keep_alive_seconds() -> int:
