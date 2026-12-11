@@ -847,27 +847,50 @@ async def load_pdf_docs(
                     if toc_items:
                         current_section = toc_items[-1][1]
 
-                    # Split at a mid-page heading (round-13 interrogate
-                    # pin): body text before the heading belongs to the
-                    # previous section — labelling the whole page with
-                    # the last heading drops that body from retrieval.
+                    # Split at mid-page headings (round-13/14 pins): body
+                    # text before a heading belongs to the previous
+                    # section, and text between two headings on one page
+                    # belongs to the first heading — labelling the whole
+                    # page with the last heading (or this page's first
+                    # segment with the previous section) drops/mislabels
+                    # body text and can lose it from retrieval.
                     _segments: list[tuple[str, str]] = [(text, current_section)]
                     if toc_items and text:
+                        _heading_titles: dict[str, str] = {}
+                        for _item in toc_items:
+                            _title = ""
+                            if isinstance(_item, dict):
+                                _title = str(_item.get("title", "")).strip()
+                            elif isinstance(_item, (list, tuple)) and len(_item) > 1:
+                                _title = str(_item[1]).strip()
+                            if _title:
+                                _heading_titles[_title] = _title
                         _lines = text.split("\n")
-                        _heading_at = None
-                        for _idx, _line in enumerate(_lines):
-                            if (
-                                _line.strip().lstrip("#").strip()
-                                == str(current_section).strip()
-                            ):
-                                _heading_at = _idx
-                        if _heading_at is not None and _heading_at > 0:
-                            _before = "\n".join(_lines[:_heading_at])
-                            if _before.strip():
-                                _segments = [
-                                    (_before, _prev_section),
-                                    ("\n".join(_lines[_heading_at:]), current_section),
-                                ]
+                        _boundaries: list[tuple[int, str]] = [
+                            (_idx, _heading_titles[_stripped])
+                            for _idx, _line in enumerate(_lines)
+                            if (_stripped := _line.strip().lstrip("#").strip())
+                            in _heading_titles
+                        ]
+                        if _boundaries:
+                            _segments = []
+                            _seg_start = 0
+                            _seg_section = (
+                                _prev_section
+                                if _boundaries[0][0] > 0
+                                else _boundaries[0][1]
+                            )
+                            for _b_idx, _b_title in _boundaries:
+                                _chunk_text = "\n".join(_lines[_seg_start:_b_idx])
+                                if _chunk_text.strip():
+                                    _segments.append((_chunk_text, _seg_section))
+                                _seg_start = _b_idx
+                                _seg_section = _b_title
+                            _tail_text = "\n".join(_lines[_seg_start:])
+                            if _tail_text.strip():
+                                _segments.append((_tail_text, _seg_section))
+                            if not _segments:
+                                _segments = [(text, current_section)]
 
                     # 하이드레이션 모드에 따른 메타데이터 및 좌표 캐싱
                     has_coords = HYDRATION_MODE != "none"
