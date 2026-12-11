@@ -105,10 +105,12 @@ async def preprocess(
     # right after the stem; Latin markers require word boundaries.
     if len(query) < 10 and (
         re.search(
-            r"(안녕|반가워|누구)(?:하세요|입니다|이에요|예요|세요|해요|이야|해|야|요|!|\.|$|\s)",
+            r"(?:안녕(?:하세요|합니다|해요|야|요|!|\.|$|\s)"
+            r"|반가워(?:요|해요|!|\.|$|\s)"
+            r"|누구(?:세요|입니까|이에요|예요|입니다|요|!|\.|$|\s))",
             query,
         )
-        or re.search(r"\b(?:hi|hello)\b", query.lower())
+        or re.search(r"\b(?:hi|hello)(?![\w-])", query.lower())
     ):
         intent = "general"
         logger.info("[RAG] [PREPROCESS] 일상 대화(General) 의도 감지")
