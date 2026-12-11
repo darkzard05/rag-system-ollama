@@ -83,6 +83,22 @@ async def _drain_hydration_tasks(
     failed = 0
     timed_out = False
     _t0 = time.perf_counter()
+    # Harvest tasks already done at entry (round-5 interrogate pin): the
+    # wait block below only sees still-pending tasks, so a fast failure
+    # that finished before the drain started was silently reported as
+    # success (failed=0) and its result dropped.
+    for idx, task in enumerate(tasks):
+        if not task.done():
+            continue
+        if task.cancelled():
+            failed += 1
+            continue
+        exc = task.exception()
+        if exc is not None:
+            failed += 1
+            logger.error(f"[RAG] 문서 하이드레이션 실패: {exc}")
+            continue
+        results[idx] = task.result()
     pending = [t for t in tasks if not t.done()]
     if pending:
         index_of = {id(t): i for i, t in enumerate(tasks)}
