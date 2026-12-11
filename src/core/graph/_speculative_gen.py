@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import contextvars
+import hashlib
 import logging
 import time
 from dataclasses import dataclass
@@ -57,6 +58,10 @@ class _SpecGenerate:
     created_at: float = 0.0  # time.monotonic() at registration; 0.0 = unknown
     event_queue: asyncio.Queue[_SpecEvent | None] | None = None
     is_adopted: bool = False
+    # Query+docs fingerprint at registration (round-3 interrogate pin):
+    # adoption is keyed by thread_id alone, so an abandoned previous
+    # turn's result could be adopted by the next turn in the same session.
+    fingerprint: str = ""
 
     def __post_init__(self) -> None:
         if self.created_at == 0.0:
@@ -66,6 +71,40 @@ class _SpecGenerate:
 # Per-thread_id registry of the currently speculative generate task. Populated
 # by grade_documents, consumed (adopted or cancelled) by generate.
 _spec_registry: dict[str, _SpecGenerate] = {}
+
+
+def _spec_fingerprint(state: Any) -> str:
+    """Fingerprint of (query, retrieved docs) a speculative generate serves."""
+
+    def _get(key: str) -> Any:
+        if isinstance(state, dict):
+            return state.get(key)
+        return getattr(state, key, None)
+
+    parts = [str(_get("input") or "")]
+    docs = _get("relevant_docs") or []
+    try:
+        from common.utils import doc_stable_id
+
+        for doc in docs:
+            try:
+                parts.append(doc_stable_id(doc))
+            except Exception:
+                parts.append(
+                    hashlib.md5(
+                        str(getattr(doc, "page_content", doc)).encode("utf-8"),
+                        usedforsecurity=False,
+                    ).hexdigest()
+                )
+    except Exception:
+        for doc in docs:
+            parts.append(
+                hashlib.md5(
+                    str(getattr(doc, "page_content", doc)).encode("utf-8"),
+                    usedforsecurity=False,
+                ).hexdigest()
+            )
+    return hashlib.sha256("\x00".join(parts).encode("utf-8")).hexdigest()
 
 
 def _reap_spec_entry(thread_id: str) -> None:
@@ -130,6 +169,7 @@ def _spec_overlap_enabled() -> bool:
 
 def _adopt_speculative_generate(
     config: RunnableConfig,
+    fingerprint: str = "",
 ) -> tuple[asyncio.Task[dict[str, Any]], list[_SpecEvent]] | None:
     """Adopt a warm speculative generate task, if one exists for this thread_id.
 
@@ -146,6 +186,12 @@ def _adopt_speculative_generate(
     if spec is None:
         return None
     if spec.adopter is not None:
+        return None
+    if spec.fingerprint and fingerprint and spec.fingerprint != fingerprint:
+        logger.warning(
+            "[RAG] [SPEC] stale speculative task fingerprint mismatch — discarding"
+        )
+        _reap_spec_entry(thread_id)
         return None
     if spec.task.cancelled() or (
         spec.task.done() and spec.task.exception() is not None

@@ -54,6 +54,7 @@ from core.graph._citation_keys import (
 from core.graph._speculative_gen import (
     _current_spec,
     _enforce_spec_registry_bound,
+    _spec_fingerprint,
     _spec_generate_events,
     _spec_overlap_enabled,
     _spec_registry,
@@ -1302,6 +1303,7 @@ def _start_speculative_generate(
         created_at=time.monotonic(),
         event_queue=asyncio.Queue(),
         is_adopted=False,
+        fingerprint=_spec_fingerprint(state),
     )
     spec.buffer = _spec_generate_events.get([])
     _current_spec.set(spec)

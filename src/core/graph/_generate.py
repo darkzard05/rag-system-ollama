@@ -66,7 +66,10 @@ from core.graph._graph_core import (
     query_cache_model,
 )
 from core.graph._partial_citations import PartialCitationScanner
-from core.graph._speculative_gen import _adopt_speculative_generate
+from core.graph._speculative_gen import (
+    _adopt_speculative_generate,
+    _spec_fingerprint,
+)
 from core.model_loader import ModelManager
 from core.resource_manager import get_resource_manager
 from core.session import SessionManager
@@ -1692,7 +1695,9 @@ async def generate(
     # begun earlier — routing/answer quality unchanged. The speculative instance
     # itself skips adoption via its _is_speculative tag.
     if not getattr(asyncio.current_task(), "_is_speculative", False):
-        adoption = _adopt_speculative_generate(config)
+        adoption = _adopt_speculative_generate(
+            config, fingerprint=_spec_fingerprint(state)
+        )
         if adoption is not None:
             spec_task, spec_buffer = adoption
             logger.info("[RAG] [SPEC] warm generate 채택 — speculative 결과 반환")
