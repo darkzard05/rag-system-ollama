@@ -1694,6 +1694,7 @@ async def generate(
     # the grade round-trip is hidden behind generation. Single LLM call, just
     # begun earlier — routing/answer quality unchanged. The speculative instance
     # itself skips adoption via its _is_speculative tag.
+    _spec_fallback_replayed = False
     if not getattr(asyncio.current_task(), "_is_speculative", False):
         adoption = _adopt_speculative_generate(
             config, fingerprint=_spec_fingerprint(state)
@@ -1739,6 +1740,12 @@ async def generate(
                 for ev in spec_buffer[replayed:]:
                     await adispatch_custom_event(ev.name, ev.data, config=ev.config)
                 return spec_result
+            # Buffered partial tokens were already replayed to the user;
+            # the fresh pass below appends to them. Flag the end-of-generate
+            # answer_replace so consumers resets the live transcript to the
+            # fresh final answer instead of showing PARTIAL+FRESH
+            # (round-4 interrogate pin).
+            _spec_fallback_replayed = replayed > 0
 
     # [TIMING] 쿼리당 버퍼를 로컬에 캡처 (재시도로 retrieve/grade가 재실행되어도 누적 유지)
     _query_timings = dict(_stage_timing_var.get({}))
@@ -2141,6 +2148,7 @@ async def generate(
         (
             len(passes) > 1
             or parse_failed
+            or _spec_fallback_replayed
             or get_state_attr(state, "verification_issues", None)
         )
         and writer is not None
