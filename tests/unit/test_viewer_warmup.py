@@ -123,6 +123,9 @@ def test_warmup_reimports_cached_unregistered_module(
         viewer, "_pdf_viewer_component_registered", lambda: next(answers)
     )
     poisoned = ModuleType("streamlit_pdf_viewer")
+    # A completed ctx-less import: pdf_viewer is defined (only an in-flight
+    # import lacks it, and those must never be evicted).
+    poisoned.__dict__["pdf_viewer"] = object()
     poisoned_sub = ModuleType("streamlit_pdf_viewer.sub")
     monkeypatch.setitem(sys.modules, "streamlit_pdf_viewer", poisoned)
     monkeypatch.setitem(sys.modules, "streamlit_pdf_viewer.sub", poisoned_sub)
@@ -183,6 +186,7 @@ def test_warmup_heals_ctx_less_import_racing_the_cache_check(
             return _REAL_IMPORT(name, *args, **kwargs)
         attempts.append(name)
         module = ModuleType(name)
+        module.__dict__["pdf_viewer"] = object()  # completed import shape
         sys.modules[name] = module
         if len(attempts) > 1:
             state["registered"] = True
@@ -236,6 +240,7 @@ def test_warmup_still_imports_when_registry_lookup_raises(
 
     monkeypatch.setattr(viewer, "_pdf_viewer_component_registered", flaky_registered)
     cached = ModuleType("streamlit_pdf_viewer")
+    cached.__dict__["pdf_viewer"] = object()  # completed import shape
     monkeypatch.setitem(sys.modules, "streamlit_pdf_viewer", cached)
 
     viewer._warm_pdf_viewer_component()
@@ -299,3 +304,23 @@ def test_warmup_absorbs_ctx_import_failure(
     assert "warmup skipped" in caplog.text
     assert attempts == []
     assert viewer._PDF_VIEWER_WARMED is False
+
+
+def test_warmup_does_not_evict_inflight_import(
+    warmup_state, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A module another thread is still importing (no ``pdf_viewer`` yet)
+    must never be evicted: deleting it breaks that import (KeyError) and
+    executes the module twice. The import lock + post-check handle it."""
+    inflight = ModuleType("streamlit_pdf_viewer")  # no pdf_viewer: still loading
+    monkeypatch.setitem(sys.modules, "streamlit_pdf_viewer", inflight)
+    attempts: list[str] = []
+    monkeypatch.setattr("builtins.__import__", _fake_import_factory(attempts, []))
+    # Fixture registry check returns True: by the time our __import__ unblocks,
+    # the competitor's import has registered the component.
+
+    viewer._warm_pdf_viewer_component()
+
+    assert attempts == ["streamlit_pdf_viewer"]
+    assert sys.modules.get("streamlit_pdf_viewer") is inflight
+    assert viewer._PDF_VIEWER_WARMED is True

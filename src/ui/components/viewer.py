@@ -92,15 +92,23 @@ def _warm_pdf_viewer_component() -> None:
         if get_script_run_ctx(suppress_warning=True) is None:
             return
         for _attempt in range(2):
+            cached_module = sys.modules.get("streamlit_pdf_viewer")
             if (
-                "streamlit_pdf_viewer" in sys.modules
+                cached_module is not None
+                and hasattr(cached_module, "pdf_viewer")
                 and not _pdf_viewer_registered_lenient()
             ):
-                # A ctx-less import already cached the module without ever
-                # registering it; ``__import__`` would return the cached
-                # copy and ``declare_component`` would never re-run. Evict
-                # the poisoned entries so the import below re-executes the
-                # module on this script thread and registers for real.
+                # A ctx-less import already cached the completed module
+                # without ever registering it; ``__import__`` would return
+                # the cached copy and ``declare_component`` would never
+                # re-run. Evict the poisoned entries so the import below
+                # re-executes the module on this script thread and
+                # registers for real. A module still being imported by
+                # another thread has no ``pdf_viewer`` yet — never evict
+                # those: deleting a loading module breaks the other
+                # thread's import and executes the module twice. The
+                # ``__import__`` below waits on the import lock instead,
+                # and the post-import registration check decides.
                 for mod_name in [
                     name
                     for name in sys.modules
