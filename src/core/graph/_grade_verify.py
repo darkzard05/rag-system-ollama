@@ -73,32 +73,54 @@ logger = logging.getLogger(__name__)
 _GRADE_MEMO_KEY = GRADE_MEMO_KEY
 
 
-def _grade_memo_key(state: Any, docs: list) -> str:
-    """안정 해시로 메모 키를 생성합니다 (query + 순서 보존 doc_id 목록).
+def _grade_model_identity(config: Any) -> str:
+    """채점 LLM 신원 (config의 llm 객체에서; 없으면 빈 문자열)."""
+    try:
+        llm = (config or {}).get("configurable", {}).get("llm")
+    except AttributeError:
+        return ""
+    for attr in ("model", "model_name"):
+        value = getattr(llm, attr, None)
+        if isinstance(value, str) and value:
+            return value
+    return ""
 
-    동일 (query, doc-list) 조합이면 항상 동일 키 → 같은 세션 내 반복 질의 시
-    LLM 호출을 건너뛰고 이전 판단을 재사용한다. doc_id가 하나라도 바뀌거나
-    순서가 달라지면 해시가 달라져(staleness miss) 오래된 메모가 재사용되지
-    않는다 — 채점은 상위 문서 선택에 순서가 영향을 주므로 순서 무시는
-    다른 문서 집합의 판단을 재사용하게 한다 (round-3 interrogate pin).
+
+def _grade_memo_key(state: Any, docs: list, model: str = "") -> str:
+    """안정 해시로 메모 키를 생성합니다 (query + 모델 + 순서 보존 문서 신원).
+
+    동일 (query, model, doc-list) 조합이면 항상 동일 키 → 같은 세션 내 반복
+    질의 시 LLM 호출을 건너뛰고 이전 판단을 재사용한다. doc_id가 바뀌거나,
+    순서가 달라지거나, 같은 doc_id의 본문이 바뀌면 해시가 달라져(staleness
+    miss) 오래된 메모가 재사용되지 않는다 — 채점은 상위 문서 선택에 순서가
+    영향을 주고, 판단은 모델·본문에 종속된다 (round-3/4 interrogate pin).
     """
     query = get_state_attr(state, "input") or ""
     # 재구성된 쿼리(search_queries[-1])가 실제 평가에 쓰인 경우 그걸 사용.
     search_queries = get_state_attr(state, "search_queries")
     if search_queries:
         query = search_queries[-1]
-    doc_ids = [_doc_stable_id(d) for d in docs]
-    return fast_hash(f"GRADE|{query}|" + "|".join(doc_ids))
+    doc_parts = []
+    for d in docs:
+        content = (
+            d.get("page_content")
+            if isinstance(d, dict)
+            else getattr(d, "page_content", "")
+        )
+        doc_parts.append(f"{_doc_stable_id(d)}:{fast_hash(content or '')}")
+    return fast_hash(f"GRADE|{model}|{query}|" + "|".join(doc_parts))
 
 
-def _store_grade_memo(state: Any, docs: list, decision: dict, sid: str) -> None:
+def _store_grade_memo(
+    state: Any, docs: list, decision: dict, sid: str, model: str = ""
+) -> None:
     """실제 LLM 판단을 세션 메모(dict)에 저장합니다.
 
     실패해도 채점 흐름을 깨뜨리지 않도록 내부에서 흡수한다 (최대한 best-effort).
     저장 실패 시 다음 반복에서 단순히 miss → LLM 경로로 폴백한다.
     """
     try:
-        memo_key = _grade_memo_key(state, docs)
+        memo_key = _grade_memo_key(state, docs, model)
         existing = SessionManager.get(_GRADE_MEMO_KEY, session_id=sid, default={})
         if not isinstance(existing, dict):
             existing = {}
@@ -276,7 +298,7 @@ async def grade_documents(
     # 메모 저장 실패는 채점을 깨뜨리지 않도록 LLM 경로로 폴백한다.
     sid = _get_session_id(config)
     try:
-        memo_key = _grade_memo_key(state, docs)
+        memo_key = _grade_memo_key(state, docs, _grade_model_identity(config))
         grade_memo = SessionManager.get(_GRADE_MEMO_KEY, session_id=sid, default={})
         if isinstance(grade_memo, dict) and memo_key in grade_memo:
             decision = grade_memo[memo_key]
@@ -491,7 +513,9 @@ async def grade_documents(
                 "검색된 지식의 관련성이 확인되었습니다.",
                 session_id=_get_session_id(config),
             )
-            _store_grade_memo(state, docs, {"route": "generate"}, sid)
+            _store_grade_memo(
+                state, docs, {"route": "generate"}, sid, _grade_model_identity(config)
+            )
             grade_ms = (time.perf_counter() - grade_start) * 1000
             logger.info(
                 f"[RAG] [GRADE][TIMING] grade_ms={grade_ms:.1f} short_circuit=False"
@@ -519,6 +543,7 @@ async def grade_documents(
                     docs,
                     {"route": "transform", "optimized_query": optimized},
                     sid,
+                    _grade_model_identity(config),
                 )
             grade_ms = (time.perf_counter() - grade_start) * 1000
             logger.info(
