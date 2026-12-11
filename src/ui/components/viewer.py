@@ -191,11 +191,10 @@ def _get_pending_upload_bytes(
     pending = SessionManager.get("pending_upload_persist", None, session_id)
     if isinstance(pending, dict):
         pending_hash = pending.get("file_hash")
-        if (
-            expected_file_hash
-            and pending_hash
-            and str(pending_hash) != expected_file_hash
-        ):
+        # Fail closed (round-5 interrogate pin): an unlabeled pending
+        # record (missing/None hash) must not serve its bytes under an
+        # expected hash belonging to a different document.
+        if expected_file_hash and str(pending_hash or "") != expected_file_hash:
             return None
         data = pending.get("file_bytes")
         return data if isinstance(data, bytes) and data else None
