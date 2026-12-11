@@ -503,11 +503,10 @@ class PipelineBuilder:
         _t_bm25_ms = 0.0
         _t_register_ms = 0.0
 
-        emb_model_name = (
-            getattr(embedder, "model", None)
-            or getattr(embedder, "model_name", None)
-            or "unknown"
-        )
+        # Disk-cache identity must match the pool identity derivation
+        # (round-11 pin): collapsing nameless embedders to "unknown"
+        # shared one VectorStoreCache directory across distinct embedders.
+        emb_model_name = _embedder_identity(embedder)
         # Retriever pool identity must match prepare_query_config_or_build's
         # derivation for the same embedder object.
         embedder_key = _embedder_identity(embedder)
