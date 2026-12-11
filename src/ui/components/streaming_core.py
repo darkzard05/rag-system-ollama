@@ -625,6 +625,18 @@ def _clear_aux_state(sid: str) -> None:
     SessionManager.set(_AUX_STATE_KEY, None, session_id=sid)
 
 
+def _dict_citation_items(value: Any) -> list[dict[str, Any]]:
+    """Citation payloads from raw chunks: keep dict items only.
+
+    The live generator consumes chunks directly (not via the SSE wire
+    normalizer); a non-dict entry used to crash the next citations_add
+    merge with AttributeError (round-8 interrogate pin).
+    """
+    if not isinstance(value, (list, tuple)):
+        return []
+    return [item for item in value if isinstance(item, dict)]
+
+
 def _safe_session_generation(sid: str) -> int | None:
     """세대 캡처 (세대 API가 없는 테스트 페이크에서는 None → 검사 생략)."""
     try:
@@ -896,7 +908,7 @@ def _content_generator(
                     # 재설정해 빈 배열이 오면 이전 패스 참조가 남지 않게 한다.
                     raw_json_extractor = _FinalAnswerExtractor()
                     accumulated_parts = [chunk.content]
-                    citations = list(chunk.citations or [])
+                    citations = _dict_citation_items(chunk.citations)
                     incr_citations = list(citations)
                     _real_yielded = True
                     _placeholder_live = False
@@ -928,15 +940,17 @@ def _content_generator(
             ):
                 _report_status(_STATUS_PLACEHOLDER)
                 _placeholder_live = True
-            if chunk.thought:
+            if isinstance(chunk.thought, str) and chunk.thought:
                 thought += chunk.thought
             if chunk.status and (
                 not process_steps or process_steps[-1] != chunk.status
             ):
                 process_steps.append(chunk.status)
             meta = chunk.metadata or {}
-            if meta.get("documents"):
-                documents = meta["documents"]
+            if isinstance(meta.get("documents"), (list, tuple)) and meta.get(
+                "documents"
+            ):
+                documents = list(meta["documents"])
                 valid_ids = {doc_stable_id(d) for d in documents} if documents else None
                 if not citations and not _ghost_logged:
                     _ghost_logged = True
@@ -952,7 +966,7 @@ def _content_generator(
                     citations,
                     turn_generation=_stream_generation,
                 )
-            if chunk.performance:
+            if isinstance(chunk.performance, dict) and chunk.performance:
                 metrics = chunk.performance
             citations_add = getattr(chunk, "citations_add", None)
             if citations_add:
@@ -995,7 +1009,7 @@ def _content_generator(
                 else:
                     logger.debug("[PREWARM] skip middle increment msg_id=%s", msg_id)
             if getattr(chunk, "citations", None) is not None:
-                citations = chunk.citations or []
+                citations = _dict_citation_items(chunk.citations)
                 incr_citations = list(citations)
                 _t_citations = _clock()
                 _t_tok = _t_last_token if _t_last_token is not None else _t_status_start
