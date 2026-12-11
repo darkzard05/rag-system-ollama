@@ -22,6 +22,7 @@ from common.config import (
     SEMANTIC_CHUNKER_CONFIG,
     TEXT_SPLITTER_CONFIG,
 )
+from common.constants import is_reference_section
 from common.text_utils import count_tokens_rough, split_by_headers
 from core.model_loader import is_ollama_embedder
 from core.semantic_chunker import EmbeddingBasedSemanticChunker
@@ -498,9 +499,9 @@ def _postprocess_metadata(split_docs: list[Document]) -> None:
         is_ref_marker = (
             any(kw in content_lower[:50] for kw in ref_keywords)
             # Tier1 P0-3a: 부분문자열 매칭("refer" in section)은 "Preferred Methods",
-            # "Referred" 등을 오탐한다. 단어 경계 기준으로 축소.
-            or re.search(r"\brefer(ence)?s?\b", section_lower) is not None
-            or "bibliography" in section_lower
+            # "Referred" 등을 오탐한다. 섹션명 자체가 참고문헌일 때만 판정한다
+            # (단일 진원 common.constants.is_reference_section).
+            or is_reference_section(section_lower)
         )
         if ref_start_idx is None and is_ref_marker:
             ref_start_idx = i
@@ -516,8 +517,7 @@ def _postprocess_metadata(split_docs: list[Document]) -> None:
             section_changed = (
                 bool(section_lower)
                 and section_lower != prev_section_lower
-                and re.search(r"\brefer(ence)?s?\b", section_lower) is None
-                and "bibliography" not in section_lower
+                and not is_reference_section(section_lower)
             )
             if new_section or section_changed:
                 ref_start_idx = None

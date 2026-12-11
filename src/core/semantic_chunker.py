@@ -932,7 +932,14 @@ class EmbeddingBasedSemanticChunker:
         upper_title = clean_title.upper()
         for kw in STANDARD_SECTION_KEYWORDS:
             if upper_title.startswith(kw):
-                return kw
+                # Canonicalize only keyword-alone titles (optional plural
+                # S / numbering / punctuation suffix) — a longer title
+                # merely starting with a keyword ("Reference Frame
+                # Transformation") is a body section, not the standard
+                # section (round-5 interrogate pin).
+                suffix = upper_title[len(kw) :]
+                if re.fullmatch(r"S?\s*[:.\-]?\s*\d*\s*[:.\-]?\s*", suffix):
+                    return kw
 
         if len(clean_title) > 100:
             parts = re.split(r"[\n\r\.\:]", clean_title)

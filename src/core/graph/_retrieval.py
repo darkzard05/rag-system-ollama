@@ -21,6 +21,7 @@ from langgraph.types import StreamWriter
 
 from api.schemas import AggregatedSearchResult, GraphState
 from common.config import GRADING_CONFIG, QUERY_CACHE_ENABLED, QUERY_CACHE_MIN_CONF
+from common.constants import is_reference_section
 from common.query_signals import is_keyword_heavy_query, is_semantic_heavy_query
 from common.utils import doc_stable_id
 from core.graph._graph_core import (
@@ -255,8 +256,8 @@ _RE_LOW_INFO = re.compile(r"^[\W_]+$", re.UNICODE)
 _RE_MEANINGFUL_WORD = re.compile(r"[A-Za-z]{2,}|[\uac00-\ud7a3]{2,}|[\u4e00-\u9fff]")
 
 # 참고문헌/부록 청크는 본문 질의를 밀어낸다 (CM3 논문 p14-20이 실측 사례).
-# section_path의 REFERENCE/BIBLIOGRAPHY와 chunking이 붙인 is_reference를 함께 본다.
-_RE_REFERENCE_SECTION = re.compile(r"\b(references?|bibliography)\b", re.IGNORECASE)
+# section_path 자체가 references/bibliography일 때만 판정한다
+# (common.constants.is_reference_section 단일 진원).
 _MIN_BODY_CANDIDATES = int(GRADING_CONFIG.get("grade_top_n", 5))
 
 
@@ -331,9 +332,7 @@ def _is_reference_chunk(doc: Document) -> bool:
     """참고문헌 목록/부록으로 표시된 청크인지 판정한다."""
     metadata = doc.metadata
     section = str(metadata.get("section_path") or metadata.get("current_section") or "")
-    return bool(metadata.get("is_reference")) or bool(
-        _RE_REFERENCE_SECTION.search(section)
-    )
+    return bool(metadata.get("is_reference")) or is_reference_section(section)
 
 
 def _drop_reference_results(

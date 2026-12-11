@@ -4,6 +4,7 @@
 Enum 기반으로 관리하여 IDE 자동완성과 타입 검사를 지원합니다.
 """
 
+import re
 from enum import IntEnum
 from pathlib import Path
 
@@ -19,6 +20,19 @@ MAX_MESSAGE_HISTORY = 100
 # core.graph._grade(저장)가 공유하는 단일 정의 (순환 import 방지를 위해
 # 이 leaf 모듈에 위치).
 GRADE_MEMO_KEY = "grade_decision_memo"
+
+# 참고문헌 섹션 판정 단일 진원: 섹션명 자체가 references/bibliography일
+# 때만 본문 섹션("Reference Frame Transformation" 등)을 참고문헌으로
+# 오인하지 않는다 (round-5 interrogate pin).
+REFERENCE_SECTION_PATTERN = re.compile(
+    r"^\s*(?:\d+\s*[.)]\s*)?(?:references?|bibliography)\s*[:.\-]?\s*$",
+    re.IGNORECASE,
+)
+
+
+def is_reference_section(section: str) -> bool:
+    """섹션명이 그 자체로 참고문헌 섹션인지 (번호/마침표 접두사 허용)."""
+    return bool(REFERENCE_SECTION_PATTERN.match(section or ""))
 
 
 class ChunkingConstants(IntEnum):
