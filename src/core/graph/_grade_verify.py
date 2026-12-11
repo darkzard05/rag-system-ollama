@@ -242,8 +242,11 @@ async def grade_documents(
         # 관련성은 LLM grade가 보던 상위 grade_top_n 문서 기준으로만 판정한다.
         # (전체 docs는 상위 3 밖의 노이즈 문서가 포함될 수 있어 긍정 오판 여지)
         # 단어 경계 매칭으로 서브스트링 오탐("cm3"가 "ACM3" 등에 걸림)을 방지한다.
+        # ASCII 영숫자 경계로 판정한다 (round-2 interrogate pin): \b는 "C++"의
+        # 뒤쪽 '+'와 "CM3는"/"모델은"처럼 조사가 붙은 한국어 토큰에서 성립하지
+        # 않아 실재 토큰을 무존재로 오판했다.
         _top_n = int(GRADING_CONFIG.get("grade_top_n", 3))
-        _pat = re.compile(rf"\b{re.escape(_q)}\b")
+        _pat = re.compile(rf"(?<![a-z0-9]){re.escape(_q)}(?![a-z0-9])")
         _hit = _q and any(
             _pat.search((d.page_content or "").lower()) for d in docs[:_top_n]
         )
