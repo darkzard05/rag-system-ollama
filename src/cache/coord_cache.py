@@ -1076,10 +1076,19 @@ class CoordCacheManager:
         """어노테이션 메모 저장 (비동기, Task3 prefetch 경로용)."""
         if not file_hash or not normtext_hash:
             return False
+        # Snapshot the write generation at submit time (round-2 interrogate
+        # pin): the impl rechecks it at insert time so a clear landing
+        # between submit and insert cannot be undone by this save — the
+        # same guard the coords async path and the sync memo path carry.
+        generation = self._write_generation_snapshot(file_hash)
         try:
             await self._submit(
                 self._save_annotation_memo_impl(
-                    file_hash, page_num, normtext_hash, annotations
+                    file_hash,
+                    page_num,
+                    normtext_hash,
+                    annotations,
+                    generation=generation,
                 )
             )
             return True
@@ -1093,6 +1102,7 @@ class CoordCacheManager:
         page_num: int,
         normtext_hash: str,
         annotations: list[dict[str, Any]],
+        generation: tuple[int, int] | None = None,
     ) -> None:
         valid = _valid_annotation_boxes(annotations, page_num)
         if valid is None or (annotations and not valid):
@@ -1104,6 +1114,13 @@ class CoordCacheManager:
             return
         try:
             async with self._db_operation() as db:
+                if self._generation_stale(file_hash, generation):
+                    logger.debug(
+                        "메모 쓰기 세대 불일치로 건너뜀 (clear 이후 항목): %s p%s",
+                        file_hash,
+                        page_num,
+                    )
+                    return
                 await db.execute(_ANNOTATION_MEMO_DDL)
                 await db.execute(
                     "INSERT OR REPLACE INTO annotation_memo "
