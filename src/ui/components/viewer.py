@@ -35,6 +35,25 @@ from ui.widget_keys import (
 logger = logging.getLogger(__name__)
 
 _TOKEN_ABSENT = object()
+_PDF_VIEWER_WARMED = False
+
+
+def _warm_pdf_viewer_component() -> None:
+    """Register ``streamlit_pdf_viewer`` on the script thread, once.
+
+    Called at the top of ``render_pdf_area()`` so the one-time import cost
+    is paid on the first (empty-state) render at boot instead of in the
+    upload frame. Must stay on the script thread: ``declare_component``
+    needs a ScriptRunContext, which background threads lack.
+    """
+    global _PDF_VIEWER_WARMED
+    if _PDF_VIEWER_WARMED:
+        return
+    _PDF_VIEWER_WARMED = True
+    try:
+        __import__("streamlit_pdf_viewer")
+    except ImportError as exc:
+        logger.warning(f"[PDF] streamlit_pdf_viewer warmup skipped: {exc}")
 
 
 def _safe_ts(value: object) -> float:
@@ -551,6 +570,7 @@ def render_pdf_area():
     격리하여 렌더링한다. 어떤 예외도 이 함수 밖으로 새어나가지 않는다.
     """
     try:
+        _warm_pdf_viewer_component()
         state = _resolve_pdf_state()
         _render_coord_cache_warnings()
         if state is None:

@@ -332,6 +332,10 @@ def _warm_heavy_imports() -> None:
     먼저 예열하고, faiss / torch 는 유휴 시간까지 미룬다. 지연 ML 임포트 도중
     업로드·빌드가 시작되면 각 항목 직전에 양보해 Import Lock/GIL 경합을 막는다.
 
+    ``numpy``/``pandas``/``cloudpickle`` are warmed here because Streamlit
+    widget hashing imports them lazily on the first custom-component
+    (``pdf_viewer``) call, which would otherwise land in the upload frame.
+
     ``streamlit_pdf_viewer`` 는 백그라운드 스레드에서 임포트하면
     ``declare_component`` 가 ScriptRunContext 부재로 등록을 건너뛰어 뷰어가
     404 가 되므로 여기서 예열하지 않는다. PDF가 실제로 렌더되는 첫 뷰어
@@ -341,7 +345,7 @@ def _warm_heavy_imports() -> None:
     from core.session import SessionManager
 
     time.sleep(_UI_IMPORT_WARMUP_DELAY_S)
-    for mod_name in ("pymupdf",):
+    for mod_name in ("pymupdf", "numpy", "pandas", "cloudpickle"):
         try:
             __import__(mod_name)
         except Exception as exc:
