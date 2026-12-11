@@ -755,9 +755,14 @@ def _merge_citations_add_payload(
     # truncation), mirroring common.citations_add.normalize_citations_add.
     # Repairing it to len(incr)+len(items) here used to convert a malformed
     # batch into a valid one and let its items overwrite existing citations.
+    # Pass items through raw (round-2 interrogate pin): `items_raw or []`
+    # turned falsey malformed values ("", {}, False, None) into a valid
+    # empty list, so an arr_len=0 batch became an authoritative shrink
+    # that wiped existing citations. merge_citations_add itself treats
+    # non-list items as malformed (drop batch, skip truncation).
     merged = merge_citations_add(
         incr_citations,
-        items=items_raw or [],
+        items=items_raw,
         base_index=payload.get("base_index", 0),
         arr_len=payload.get("arr_len"),
         valid_ids=valid_ids,
