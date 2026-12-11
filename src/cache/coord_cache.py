@@ -271,6 +271,16 @@ class CoordCacheManager:
         self._schema_ready = True
         self._schema_ready_db = str(COORD_CACHE_DB)
 
+    def _invalidate_schema_ready(self) -> None:
+        """Drop the ready flag so the next ensure recreates the schema.
+
+        External schema loss (dropped tables) otherwise leaves the flag
+        stale-True for this DB path and every sync save/read keeps
+        failing with "no such table" until restart (round-5 pin).
+        """
+        self._schema_ready = False
+        self._schema_ready_db = None
+
     def _ensure_schema_sync(self) -> None:
         """Create the schema once per DB path (sync write paths).
 
@@ -285,6 +295,7 @@ class CoordCacheManager:
 
     def _create_schema_quietly(self, context: str) -> None:
         """``no such table`` recovery shared by the sync read paths."""
+        self._invalidate_schema_ready()
         try:
             self._ensure_schema_sync()
         except (OSError, sqlite3.Error) as schema_e:
@@ -921,6 +932,8 @@ class CoordCacheManager:
             conn.commit()
         except (sqlite3.Error, OSError) as e:
             self._rollback_sync_write()
+            if isinstance(e, sqlite3.Error) and "no such table" in str(e):
+                self._invalidate_schema_ready()
             logger.debug(f"좌표 캐시 저장 실패 ({file_hash}, p{page_num}): {e}")
             return False
         return True
@@ -1024,6 +1037,8 @@ class CoordCacheManager:
             conn.commit()
         except (sqlite3.Error, OSError) as e:
             self._rollback_sync_write()
+            if isinstance(e, sqlite3.Error) and "no such table" in str(e):
+                self._invalidate_schema_ready()
             logger.debug(f"메모 저장 실패 ({file_hash}, p{page_num}): {e}")
             return False
         return True
