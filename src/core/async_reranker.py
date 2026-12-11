@@ -14,6 +14,7 @@ from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 
 from common.config import RERANKER_ENGINE, RERANKER_MAX_LENGTH, RERANKER_MODEL_NAME
+from common.ranking import top_k_indices as rank_top_k_indices
 from common.similarity import cosine_similarity_batch
 
 logger = logging.getLogger(__name__)
@@ -167,7 +168,7 @@ class AsyncSemanticReranker:
 
         # Stable descending sort (round-10 pin): argsort()[::-1] reverses
         # ties, evicting head candidates from top_k on equal scores.
-        ranked_indices = np.argsort(-np.asarray(similarities), kind="stable")[:top_k]
+        ranked_indices = rank_top_k_indices(similarities, top_k)
         ranked_docs = [documents[i] for i in ranked_indices]
         ranked_scores = [float(similarities[i]) for i in ranked_indices]
 

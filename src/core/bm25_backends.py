@@ -19,6 +19,7 @@ from typing import Any
 
 from langchain_core.documents import Document
 
+from common.ranking import top_k_indices as rank_top_k_indices
 from common.text_utils import bm25_tokenizer
 
 logger = logging.getLogger(__name__)
@@ -99,7 +100,7 @@ class Bm25sAdapter:
         get_scores = getattr(self._bm25_index, "get_scores", None)
         if callable(get_scores):
             scores = np.asarray(get_scores(tokenized))
-            top_k_indices = np.argsort(-scores, kind="stable")[:k]
+            top_k_indices = rank_top_k_indices(scores, k)
             results = []
             for idx in top_k_indices:
                 src = self.docs[int(idx)]
