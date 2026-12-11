@@ -27,6 +27,7 @@ from api._deps import (
     _authorize_session,
     _bind_session_owner,
     _doc_to_source,
+    _is_source_document,
     _owners_lock,
     _reject_foreign_session_owner,
     _reject_session_mismatch,
@@ -75,10 +76,14 @@ def chunk_to_sse_entries(
     entries: list[tuple[str | None, dict[str, Any], int | None]] = []
     for event in chunk_to_stream_events(chunk):
         if event.type == "sources":
-            payload: dict[str, Any] = {
+            _raw_docs = event.payload.get("documents", [])
+            if not isinstance(_raw_docs, (list, tuple)):
+                _raw_docs = []
+            payload = {
                 "documents": [
                     _doc_to_source(d, max_chars=100, suffix="...")
-                    for d in event.payload.get("documents", [])
+                    for d in _raw_docs
+                    if _is_source_document(d)
                 ],
             }
         else:
@@ -132,8 +137,12 @@ async def query_rag(
         execution_time = (time.time() - start_time) * 1000
 
         sources = []
-        for doc in result.get("relevant_docs", result.get("documents", [])):
-            sources.append(_doc_to_source(doc, max_chars=200, suffix="..."))
+        _raw_docs = result.get("relevant_docs", result.get("documents", []))
+        if not isinstance(_raw_docs, (list, tuple)):
+            _raw_docs = []
+        for doc in _raw_docs:
+            if _is_source_document(doc):
+                sources.append(_doc_to_source(doc, max_chars=200, suffix="..."))
 
         return QueryResponse(
             answer=result["response"], sources=sources, execution_time_ms=execution_time

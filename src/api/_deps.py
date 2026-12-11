@@ -463,6 +463,18 @@ def _resolve_pdf_path(file_hash: str) -> Path | None:
     return None
 
 
+def _is_source_document(doc: Any) -> bool:
+    """True only for Document-shaped values (round-15 pin).
+
+    A scalar/None/empty item in a sources list is not a document and must
+    be dropped by callers instead of being fabricated into an empty
+    zero-id source by ``_doc_to_source``.
+    """
+    if isinstance(doc, dict):
+        return "page_content" in doc
+    return hasattr(doc, "page_content")
+
+
 def _doc_to_source(doc: Any, max_chars: int = 200, suffix: str = "") -> dict[str, Any]:
     """검색 결과 Document를 API 소스 딕셔너리로 직렬화합니다.
 
