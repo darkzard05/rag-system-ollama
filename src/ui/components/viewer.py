@@ -506,10 +506,17 @@ def _resolve_pdf_state() -> dict | None:
     pdf_path = os.path.abspath(pdf_path_raw)
     file_hash = SessionManager.get("file_hash", "none", session_id=sid)
 
-    # [최적화] 1. 세션에 캐시된 total_pages 확인
+    # [최적화] 1. 세션에 캐시된 total_pages 확인 — 캐시는 캐싱 시점의
+    # file_hash와 함께 있어야 한다 (round-6 interrogate pin): 문서가
+    # 교체되면 이전 문서의 페이지 수를 물려받지 않도록 지문을 대조한다.
     cached_total = SessionManager.get("total_pages", session_id=sid)
+    cached_total_hash = SessionManager.get("total_pages_file_hash", None, sid)
     total_pages = (
-        cached_total if isinstance(cached_total, int) and cached_total > 0 else None
+        cached_total
+        if isinstance(cached_total, int)
+        and cached_total > 0
+        and cached_total_hash == file_hash
+        else None
     )
 
     # [FAST-PATH 우선순위 보장] 1페이지 미리보기가 유효하면 디스크 I/O를 기다리지 않고 우선 1페이지 허용
@@ -526,6 +533,7 @@ def _resolve_pdf_state() -> dict | None:
             total_pages = _get_pdf_total_pages(pdf_path)
             if total_pages:
                 SessionManager.set("total_pages", total_pages, session_id=sid)
+                SessionManager.set("total_pages_file_hash", file_hash, session_id=sid)
         except Exception as e:
             logger.error(f"PDF 페이지 수 조회 중 오류: {e}", exc_info=True)
             total_pages = None

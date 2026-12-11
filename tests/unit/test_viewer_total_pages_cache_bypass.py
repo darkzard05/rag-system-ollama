@@ -38,6 +38,7 @@ def test_resolve_pdf_state_bypasses_disk_io_when_total_pages_in_session(
 ) -> None:
     """세션에 total_pages가 있으면 디스크 파일 오픈이 0회여야 한다."""
     SessionManager.set("total_pages", 42, SID)
+    SessionManager.set("total_pages_file_hash", "test_hash_val", SID)
 
     mock_disk_get = MagicMock()
     monkeypatch.setattr(viewer_module, "_get_pdf_total_pages", mock_disk_get)
