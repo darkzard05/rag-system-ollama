@@ -7,6 +7,7 @@ import json
 import logging
 import math
 import os
+import sys
 import time
 
 import streamlit as st
@@ -36,6 +37,17 @@ logger = logging.getLogger(__name__)
 
 _TOKEN_ABSENT = object()
 _PDF_VIEWER_WARMED = False
+# ``declare_component`` registers under f"{module_name}.{name}" where the
+# module is ``streamlit_pdf_viewer`` and the declared name is the same.
+_PDF_VIEWER_COMPONENT_NAME = "streamlit_pdf_viewer.streamlit_pdf_viewer"
+
+
+def _pdf_viewer_component_registered() -> bool:
+    """Whether the runtime registry already holds the pdf viewer component."""
+    from streamlit.components.v1.component_registry import ComponentRegistry
+
+    registry = ComponentRegistry.instance()
+    return registry.get_component(_PDF_VIEWER_COMPONENT_NAME) is not None
 
 
 def _warm_pdf_viewer_component() -> None:
@@ -57,6 +69,22 @@ def _warm_pdf_viewer_component() -> None:
     if get_script_run_ctx(suppress_warning=True) is None:
         return
     try:
+        if (
+            "streamlit_pdf_viewer" in sys.modules
+            and not _pdf_viewer_component_registered()
+        ):
+            # A ctx-less import already cached the module without ever
+            # registering it; ``__import__`` would return the cached copy
+            # and ``declare_component`` would never re-run. Evict the
+            # poisoned entries so the import below re-executes the module
+            # on this script thread and registers for real.
+            for mod_name in [
+                name
+                for name in sys.modules
+                if name == "streamlit_pdf_viewer"
+                or name.startswith("streamlit_pdf_viewer.")
+            ]:
+                del sys.modules[mod_name]
         __import__("streamlit_pdf_viewer")
     except Exception as exc:
         logger.warning(f"[PDF] streamlit_pdf_viewer warmup skipped: {exc}")

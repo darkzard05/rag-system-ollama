@@ -108,6 +108,42 @@ def test_warmup_noops_without_script_run_ctx(
     assert viewer._PDF_VIEWER_WARMED is True
 
 
+def test_warmup_reimports_cached_unregistered_module(
+    warmup_state, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ctx-less cached import: warmup must evict it so registration re-runs."""
+    attempts: list[str] = []
+    monkeypatch.setattr("builtins.__import__", _fake_import_factory(attempts, []))
+    monkeypatch.setattr(viewer, "_pdf_viewer_component_registered", lambda: False)
+    poisoned = ModuleType("streamlit_pdf_viewer")
+    poisoned_sub = ModuleType("streamlit_pdf_viewer.sub")
+    monkeypatch.setitem(sys.modules, "streamlit_pdf_viewer", poisoned)
+    monkeypatch.setitem(sys.modules, "streamlit_pdf_viewer.sub", poisoned_sub)
+
+    viewer._warm_pdf_viewer_component()
+
+    assert attempts == ["streamlit_pdf_viewer"]
+    assert sys.modules.get("streamlit_pdf_viewer") is not poisoned
+    assert sys.modules.get("streamlit_pdf_viewer.sub") is not poisoned_sub
+    assert viewer._PDF_VIEWER_WARMED is True
+
+
+def test_warmup_keeps_registered_cached_module(
+    warmup_state, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Already-registered cached import: warmup must not evict/re-register."""
+    attempts: list[str] = []
+    monkeypatch.setattr("builtins.__import__", _fake_import_factory(attempts, []))
+    monkeypatch.setattr(viewer, "_pdf_viewer_component_registered", lambda: True)
+    cached = ModuleType("streamlit_pdf_viewer")
+    monkeypatch.setitem(sys.modules, "streamlit_pdf_viewer", cached)
+
+    viewer._warm_pdf_viewer_component()
+
+    assert sys.modules.get("streamlit_pdf_viewer") is cached
+    assert viewer._PDF_VIEWER_WARMED is True
+
+
 def test_warmup_latches_only_after_success(
     warmup_state, monkeypatch: pytest.MonkeyPatch
 ) -> None:
