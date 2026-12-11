@@ -136,6 +136,26 @@ async def hydrate_documents(docs: list[Document]) -> None:
         miss_pages = [p for p in page_nums if not coords_map.get(p)]
         fresh_coords: dict[int, list[Any]] = {}
         if miss_pages:
+            # Verify the on-disk file still matches the build hash
+            # (round-11 interrogate pin): after replacement, extraction
+            # would save the NEW file's coordinates under the OLD hash.
+            from core.document_processor import compute_file_hash
+
+            try:
+                _on_disk_hash = compute_file_hash(path)
+            except (OSError, ValueError) as e:
+                logger.warning(
+                    f"[HYDRATE] 파일 해시 확인 실패 ({os.path.basename(path)}): {e}"
+                )
+                _on_disk_hash = None
+            if _on_disk_hash != file_hash:
+                logger.warning(
+                    f"[HYDRATE] 파일 교체 감지 — 추출 건너뜀 "
+                    f"({os.path.basename(path)}, build={file_hash}, disk={_on_disk_hash})"
+                )
+                for doc in docs_in_file:
+                    doc.metadata["coord_cache_error"] = True
+                return
             collapsed = [(p, None) for p in miss_pages]
             logger.info(
                 f"[HYDRATE] 정밀 좌표 추출: {os.path.basename(path)} {len(collapsed)}개 (단일 open)"
