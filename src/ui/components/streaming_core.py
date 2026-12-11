@@ -1057,10 +1057,15 @@ def _content_generator(
                 # 않았다. content 토큰은 thought 길이를 바꾸지 않으므로
                 # 호출 횟수는 그대로다.
                 thought_len = len(thought) if thought else 0
+                # Identity-aware snapshot (round-12 pin): length-only
+                # comparison missed same-length document/citation swaps.
                 snapshot = (
                     len(process_steps),
-                    len(documents),
-                    len(citations),
+                    tuple(doc_stable_id(_d) for _d in documents),
+                    tuple(
+                        str(_c.get("doc_id")) if isinstance(_c, dict) else ""
+                        for _c in citations
+                    ),
                     thought_len,
                 )
                 if snapshot != _last_on_aux_snapshot:
