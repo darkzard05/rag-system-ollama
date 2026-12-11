@@ -420,7 +420,14 @@ class SessionManager:
         eviction_mirror_keys: MutableSet[str] = set()
         with cls._map_lock:
             if sid not in cls._fallback_sessions:
-                if len(cls._fallback_sessions) >= MAX_ACTIVE_SESSIONS:
+                # A delete in flight wins over creation (round-15 pin):
+                # _get_state must not resurrect a mid-delete session into
+                # the registry; the transient state below is never stored.
+                _is_deleting = sid in cls._deleting_sessions
+                if (
+                    not _is_deleting
+                    and len(cls._fallback_sessions) >= MAX_ACTIVE_SESSIONS
+                ):
                     pdf_path_to_remove, eviction_mirror_keys = (
                         cls._evict_oldest_session_locked()
                     )
@@ -443,10 +450,14 @@ class SessionManager:
                 # 해소한다 (버전 불일치 = 전달되지 않은 V2 존재 → 잔류).
                 new_state["_dirty_versions"] = dict.fromkeys(initial_keys, 1)
                 new_state["last_accessed"] = time.time()
-                cls._fallback_sessions[sid] = new_state
-                logger.debug(f"[SESSION] 신규 세션 저장소 생성: {sid}")
-
-            state = cls._fallback_sessions[sid]
+                if _is_deleting:
+                    state = new_state
+                else:
+                    cls._fallback_sessions[sid] = new_state
+                    logger.debug(f"[SESSION] 신규 세션 저장소 생성: {sid}")
+                    state = new_state
+            else:
+                state = cls._fallback_sessions[sid]
             state["last_accessed"] = time.time()
 
         # Mirror cleanup calls the UI adapter — only after _map_lock is
