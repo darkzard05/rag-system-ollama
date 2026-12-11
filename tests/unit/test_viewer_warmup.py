@@ -44,6 +44,10 @@ def warmup_state(monkeypatch: pytest.MonkeyPatch):
         "streamlit.runtime.scriptrunner.get_script_run_ctx",
         lambda suppress_warning=False: object(),
     )
+    # The fake __import__ below simulates a successful import, which in the
+    # real world registers the component; mirror that in the registry
+    # lookup. Tests for unregistered states override this per-test.
+    monkeypatch.setattr(viewer, "_pdf_viewer_component_registered", lambda: True)
     return viewer
 
 
@@ -114,7 +118,10 @@ def test_warmup_reimports_cached_unregistered_module(
     """Ctx-less cached import: warmup must evict it so registration re-runs."""
     attempts: list[str] = []
     monkeypatch.setattr("builtins.__import__", _fake_import_factory(attempts, []))
-    monkeypatch.setattr(viewer, "_pdf_viewer_component_registered", lambda: False)
+    answers = iter([False, True])  # pre-import: unregistered; post-import: healed
+    monkeypatch.setattr(
+        viewer, "_pdf_viewer_component_registered", lambda: next(answers)
+    )
     poisoned = ModuleType("streamlit_pdf_viewer")
     poisoned_sub = ModuleType("streamlit_pdf_viewer.sub")
     monkeypatch.setitem(sys.modules, "streamlit_pdf_viewer", poisoned)
@@ -155,3 +162,98 @@ def test_warmup_latches_only_after_success(
 
     assert attempts == ["streamlit_pdf_viewer"]
     assert viewer._PDF_VIEWER_WARMED is True
+
+
+def test_warmup_heals_ctx_less_import_racing_the_cache_check(
+    warmup_state, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A ctx-less import landing between the cache check and ``__import__``
+    must not latch: the post-import registration check catches it and the
+    retry evicts the poisoned entry."""
+    # setitem (not delitem): the fake import below assigns into sys.modules
+    # directly, and only a recorded setitem guarantees teardown removes it.
+    monkeypatch.setitem(
+        sys.modules, "streamlit_pdf_viewer", ModuleType("streamlit_pdf_viewer")
+    )
+    state = {"registered": False}
+    attempts: list[str] = []
+
+    def racy_import(name, *args, **kwargs):
+        if name != "streamlit_pdf_viewer":
+            return _REAL_IMPORT(name, *args, **kwargs)
+        attempts.append(name)
+        module = ModuleType(name)
+        sys.modules[name] = module
+        if len(attempts) > 1:
+            state["registered"] = True
+        return module
+
+    monkeypatch.setattr("builtins.__import__", racy_import)
+    monkeypatch.setattr(
+        viewer, "_pdf_viewer_component_registered", lambda: state["registered"]
+    )
+
+    viewer._warm_pdf_viewer_component()
+
+    assert attempts == ["streamlit_pdf_viewer", "streamlit_pdf_viewer"]
+    assert state["registered"] is True
+    assert viewer._PDF_VIEWER_WARMED is True
+
+
+def test_warmup_rechecks_latched_flag_against_registry(
+    warmup_state, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Latched flag, but the runtime registry is fresh/empty: heal, don't trust."""
+    monkeypatch.setattr(viewer, "_PDF_VIEWER_WARMED", True)
+    monkeypatch.delitem(sys.modules, "streamlit_pdf_viewer", raising=False)
+    attempts: list[str] = []
+    monkeypatch.setattr("builtins.__import__", _fake_import_factory(attempts, []))
+    answers = iter([False, True])  # latched check: empty registry; post: healed
+    monkeypatch.setattr(
+        viewer, "_pdf_viewer_component_registered", lambda: next(answers)
+    )
+
+    viewer._warm_pdf_viewer_component()
+
+    assert attempts == ["streamlit_pdf_viewer"]
+    assert viewer._PDF_VIEWER_WARMED is True
+
+
+def test_warmup_still_imports_when_registry_lookup_raises(
+    warmup_state, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No Runtime yet: registry lookup raises — must fall through to import,
+    not abort the warmup before the attempt (test-order regression)."""
+    attempts: list[str] = []
+    monkeypatch.setattr("builtins.__import__", _fake_import_factory(attempts, []))
+    calls = {"n": 0}
+
+    def flaky_registered() -> bool:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("Runtime hasn't been created!")
+        return True
+
+    monkeypatch.setattr(viewer, "_pdf_viewer_component_registered", flaky_registered)
+    cached = ModuleType("streamlit_pdf_viewer")
+    monkeypatch.setitem(sys.modules, "streamlit_pdf_viewer", cached)
+
+    viewer._warm_pdf_viewer_component()
+
+    assert attempts == ["streamlit_pdf_viewer"]
+    assert sys.modules.get("streamlit_pdf_viewer") is not cached
+    assert viewer._PDF_VIEWER_WARMED is True
+
+
+def test_warmup_does_not_latch_when_registration_never_happens(
+    warmup_state, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    attempts: list[str] = []
+    monkeypatch.setattr("builtins.__import__", _fake_import_factory(attempts, []))
+    monkeypatch.setattr(viewer, "_pdf_viewer_component_registered", lambda: False)
+    monkeypatch.delitem(sys.modules, "streamlit_pdf_viewer", raising=False)
+
+    viewer._warm_pdf_viewer_component()
+
+    assert attempts == ["streamlit_pdf_viewer", "streamlit_pdf_viewer"]
+    assert viewer._PDF_VIEWER_WARMED is False

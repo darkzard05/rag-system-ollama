@@ -50,6 +50,19 @@ def _pdf_viewer_component_registered() -> bool:
     return registry.get_component(_PDF_VIEWER_COMPONENT_NAME) is not None
 
 
+def _pdf_viewer_registered_lenient() -> bool:
+    """Registered check where an unavailable registry counts as unregistered.
+
+    ``ComponentRegistry.instance()`` raises when no Runtime exists yet, but
+    that must not abort the warmup before the import is even attempted:
+    treat the lookup failure as "not registered" and fall through.
+    """
+    try:
+        return _pdf_viewer_component_registered()
+    except Exception:
+        return False
+
+
 def _warm_pdf_viewer_component() -> None:
     """Register ``streamlit_pdf_viewer`` on the script thread, once.
 
@@ -60,32 +73,50 @@ def _warm_pdf_viewer_component() -> None:
     the registration is skipped while the module stays cached in
     ``sys.modules``, which poisons every later import (viewer 404) — so
     bail out before importing and leave the flag unset for a later retry.
+
+    The flag latches only once the registry confirms the component is
+    registered, and a latched flag is re-checked on every call: a runtime
+    replaced under a latched flag (fresh empty registry) falls through to
+    the heal path instead of trusting the stale latch forever.
     """
     global _PDF_VIEWER_WARMED
     if _PDF_VIEWER_WARMED:
-        return
+        try:
+            if _pdf_viewer_component_registered():
+                return
+        except Exception:
+            return
     from streamlit.runtime.scriptrunner import get_script_run_ctx
 
     if get_script_run_ctx(suppress_warning=True) is None:
         return
     try:
-        if (
-            "streamlit_pdf_viewer" in sys.modules
-            and not _pdf_viewer_component_registered()
-        ):
-            # A ctx-less import already cached the module without ever
-            # registering it; ``__import__`` would return the cached copy
-            # and ``declare_component`` would never re-run. Evict the
-            # poisoned entries so the import below re-executes the module
-            # on this script thread and registers for real.
-            for mod_name in [
-                name
-                for name in sys.modules
-                if name == "streamlit_pdf_viewer"
-                or name.startswith("streamlit_pdf_viewer.")
-            ]:
-                del sys.modules[mod_name]
-        __import__("streamlit_pdf_viewer")
+        for _attempt in range(2):
+            if (
+                "streamlit_pdf_viewer" in sys.modules
+                and not _pdf_viewer_registered_lenient()
+            ):
+                # A ctx-less import already cached the module without ever
+                # registering it; ``__import__`` would return the cached
+                # copy and ``declare_component`` would never re-run. Evict
+                # the poisoned entries so the import below re-executes the
+                # module on this script thread and registers for real.
+                for mod_name in [
+                    name
+                    for name in sys.modules
+                    if name == "streamlit_pdf_viewer"
+                    or name.startswith("streamlit_pdf_viewer.")
+                ]:
+                    del sys.modules[mod_name]
+            __import__("streamlit_pdf_viewer")
+            if _pdf_viewer_component_registered():
+                break
+        else:
+            logger.warning(
+                "[PDF] streamlit_pdf_viewer warmup did not register the "
+                "component; will retry on a later render"
+            )
+            return
     except Exception as exc:
         logger.warning(f"[PDF] streamlit_pdf_viewer warmup skipped: {exc}")
         return
