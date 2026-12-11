@@ -935,6 +935,13 @@ def _render_streaming_with_write_stream(
                 # 완료/예외/■ 중지(StopException — BaseException) 모두에서 실행되어
                 # 잘못된 "생성 중" 잔상이 남지 않는다. 플레이스홀더는 매 run의 일시 요소.
                 aux_state = SessionManager.get(_AUX_STATE_KEY, {}, current_sid) or {}
+                if _is_stale_ghost(aux_state, msg_id):
+                    # Generator never ran this turn (e.g. StopException
+                    # before first pull): the slot still holds the previous
+                    # turn's ghost snapshot. Persist nothing from it —
+                    # _on_aux already applies this guard live; the final
+                    # read must too (round-1 interrogate pin).
+                    aux_state = {}
                 # Tail 확정: 정상 완료 시에만 답변 위 1줄 자막을 완료형으로 유지 + 하단 참조 목록.
                 # 본문은 write_stream이 이미 그렸고, 완료 메시지와 동일 슬롯
                 # 순서(상태 1줄 → 본문 → 목록)에 목록을 확정한다.
