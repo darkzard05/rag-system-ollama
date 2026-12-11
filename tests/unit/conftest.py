@@ -16,7 +16,6 @@ NOTE: ``src.core.session.manager`` and ``core.session.manager`` can resolve to
 two distinct module objects at runtime, so we reset both aliases.
 """
 
-
 import pytest
 
 from core.session import SessionManager  # noqa: E402
@@ -41,6 +40,38 @@ def _reset_session_manager_per_test():
     if _src_mgr is not None:
         _src_mgr.SessionManager.reset()
         _src_mgr.SessionManager.set_ui_sync(None)
+
+
+def _clear_prewarm_registries() -> None:
+    """Clear every module-global prewarm registry (turn tombstones included)."""
+    try:
+        from ui.components import reference_plan as _rp
+    except Exception:  # pragma: no cover - import-light tests stay light
+        return
+    with _rp._registry_lock:
+        _rp._ACTIVE_PLANS.clear()
+        _rp._PREWARM_FUTURES.clear()
+        _rp._PREWARM_FILE_HASH.clear()
+        _rp._PREWARM_PLAN_HASH.clear()
+        _rp._PREWARM_TURN_HASH.clear()
+        _rp._PREWARM_TURN_PDF_PATH.clear()
+        _rp._PREWARM_TURN_FUTURE.clear()
+        _rp._PREWARM_TURN_SEQ.clear()
+        _rp._PREWARM_SESSION_SEQ.clear()
+        _rp._PREWARM_CALLBACK_ATTACHED.clear()
+
+
+@pytest.fixture(autouse=True)
+def _clear_prewarm_registries_per_test():
+    """격리: 테스트 간 prewarm 레지스트리(턴 툼스톤 포함) 누수 차단.
+
+    Helpers in individual test files cleared only some registries; a
+    tombstone left by one test (same sid/msg_id constants reused) leaked
+    into the next. Clearing all registries here makes isolation uniform.
+    """
+    _clear_prewarm_registries()
+    yield
+    _clear_prewarm_registries()
 
 
 @pytest.fixture(autouse=True)
