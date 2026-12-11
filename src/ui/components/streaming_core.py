@@ -625,6 +625,22 @@ def _clear_aux_state(sid: str) -> None:
     SessionManager.set(_AUX_STATE_KEY, None, session_id=sid)
 
 
+def _safe_session_generation(sid: str) -> int | None:
+    """세대 캡처 (세대 API가 없는 테스트 페이크에서는 None → 검사 생략)."""
+    try:
+        return SessionManager.get_session_generation(sid)
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+def _generation_unchanged(sid: str, captured: int | None) -> bool:
+    """캡처 세대와 현재 세대가 같은지 (캡처 불가 시 True = 기존 동작 유지)."""
+    if captured is None:
+        return True
+    current = _safe_session_generation(sid)
+    return current is None or current == captured
+
+
 def _note_reference_prewarm(
     sid: str,
     msg_id: str,
@@ -840,7 +856,7 @@ def _content_generator(
         on_status(text, _clock() - _t_status_start)
 
     # 스트림 시작 세대: 이 턴의 prewarm 하이드레이션을 이 생명주기 구간에 묶는다.
-    _stream_generation = SessionManager.get_session_generation(sid)
+    _stream_generation = _safe_session_generation(sid)
 
     # 초기 aux state 기록 — 첫 청크 전 중단 시 빈 expander 방지
     _write_aux_state(
@@ -930,7 +946,11 @@ def _content_generator(
                         len(documents),
                     )
                 _note_reference_prewarm(
-                    sid, msg_id, documents, citations, _stream_generation
+                    sid,
+                    msg_id,
+                    documents,
+                    citations,
+                    turn_generation=_stream_generation,
                 )
             if chunk.performance:
                 metrics = chunk.performance
@@ -954,7 +974,11 @@ def _content_generator(
                     _prewarm_first_add_done = True
                     logger.info("[PREWARM] submit reason=first_add msg_id=%s", msg_id)
                     _note_reference_prewarm(
-                        sid, msg_id, documents, citations, _stream_generation
+                        sid,
+                        msg_id,
+                        documents,
+                        citations,
+                        turn_generation=_stream_generation,
                     )
                     if (_clock() - _t_status_start) > 5.0:
                         _prewarm_elapsed_done = True
@@ -962,7 +986,11 @@ def _content_generator(
                     _prewarm_elapsed_done = True
                     logger.info("[PREWARM] submit reason=elapsed_5s msg_id=%s", msg_id)
                     _note_reference_prewarm(
-                        sid, msg_id, documents, citations, _stream_generation
+                        sid,
+                        msg_id,
+                        documents,
+                        citations,
+                        turn_generation=_stream_generation,
                     )
                 else:
                     logger.debug("[PREWARM] skip middle increment msg_id=%s", msg_id)
@@ -978,7 +1006,11 @@ def _content_generator(
                 )
                 logger.info("[PREWARM] submit reason=final msg_id=%s", msg_id)
                 _note_reference_prewarm(
-                    sid, msg_id, documents, citations, _stream_generation
+                    sid,
+                    msg_id,
+                    documents,
+                    citations,
+                    turn_generation=_stream_generation,
                 )
             if on_aux is not None:
                 # [최적화] 스냅샷을 길이 비교로 저렴하게 구성하고, _aux_state는

@@ -41,6 +41,8 @@ from ui.components.streaming import (
     _clear_aux_state,
     _content_generator,
     _finalize_pdf_side_effects,
+    _generation_unchanged,
+    _safe_session_generation,
 )
 from ui.strings import PHASE_KEYWORDS, get_phase_labels, get_short_phase_labels, t
 from ui.widget_keys import MAIN_CHAT_INPUT_KEY
@@ -848,6 +850,10 @@ def _render_streaming_with_write_stream(
     """
     msg_id = msg.get("msg_id", "")
     model_name = SessionManager.get("last_selected_model", session_id=current_sid) or ""
+    # Bind this render's persist to the generation at stream start
+    # (round-3 interrogate pin): a conversation reset landing mid-stream
+    # must not let the stale turn re-add itself afterwards.
+    render_generation = _safe_session_generation(current_sid)
 
     aux_state: dict[str, Any] = {}
     stop_hit = False
@@ -1002,21 +1008,26 @@ def _render_streaming_with_write_stream(
             body_ph.markdown(cached_processed, unsafe_allow_html=True)
 
     _t_persist = time.perf_counter()
-    SessionManager.add_message(
-        "assistant",
-        final_text,
-        msg_type="general",
-        msg_id=msg_id,
-        thought=aux_state.get("thought", ""),
-        documents=aux_state.get("documents", []),
-        metrics=aux_state.get("metrics", {}),
-        citations=aux_state.get("citations", []),
-        process_steps=aux_state.get("process_steps", [])[-10:],
-        processed_content=cached_processed,
-        cancelled=cancelled,
-        error=final_error,
-        session_id=current_sid,
-    )
+    if not _generation_unchanged(current_sid, render_generation):
+        logger.info(
+            "[CHAT] 세대 변경 감지 — 리셋된 턴의 메시지 영속화 생략 msg_id=%s", msg_id
+        )
+    else:
+        SessionManager.add_message(
+            "assistant",
+            final_text,
+            msg_type="general",
+            msg_id=msg_id,
+            thought=aux_state.get("thought", ""),
+            documents=aux_state.get("documents", []),
+            metrics=aux_state.get("metrics", {}),
+            citations=aux_state.get("citations", []),
+            process_steps=aux_state.get("process_steps", [])[-10:],
+            processed_content=cached_processed,
+            cancelled=cancelled,
+            error=final_error,
+            session_id=current_sid,
+        )
     logger.info(
         "[PERF] live persist took %.3fs (%d docs, %d citations)",
         time.perf_counter() - _t_persist,

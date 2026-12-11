@@ -45,8 +45,10 @@ from ui.components.streaming_core import (
     _content_generator,
     _extract_final_answer_delta,
     _FinalAnswerExtractor,
+    _generation_unchanged,
     _merge_citations_add_payload,
     _recover_final_answer,
+    _safe_session_generation,
     _target_message_dict,
     _write_aux_state,
     stream_chunks,
@@ -345,7 +347,7 @@ def consume_stream_into_message(
     # Bind this turn's prewarm hydration to the generation at consume
     # start: late events from this worker after a conversation reset must
     # not re-capture the post-reset generation (round-2 interrogate pin).
-    stream_generation = SessionManager.get_session_generation(sid)
+    stream_generation = _safe_session_generation(sid)
 
     # 플레이스홀더 타입 결정: 호출자가 전달한 기존 메시지가 streaming이면
     # streaming을 유지한다(타임라인 스트리밍 브랜치 일관성). 그 외에는
@@ -483,19 +485,20 @@ def consume_stream_into_message(
     except Exception as exc:
         logger.exception("[CHAT] 스트리밍 소비 오류: %s", exc)
         SessionManager.set("is_generating_answer", False, session_id=sid)
-        SessionManager.add_message(
-            "assistant",
-            accumulated.strip(),
-            msg_type="general",
-            msg_id=resolved_id,
-            thought=thought,
-            documents=documents,
-            metrics=metrics,
-            citations=citations,
-            process_steps=process_steps[-10:],
-            error=friendly_error_message(exc),
-            session_id=sid,
-        )
+        if _generation_unchanged(sid, stream_generation):
+            SessionManager.add_message(
+                "assistant",
+                accumulated.strip(),
+                msg_type="general",
+                msg_id=resolved_id,
+                thought=thought,
+                documents=documents,
+                metrics=metrics,
+                citations=citations,
+                process_steps=process_steps[-10:],
+                error=friendly_error_message(exc),
+                session_id=sid,
+            )
         _emit(False)
         result = _target_message_dict(sid, resolved_id)
         if result is not None and not result.get("content") and accumulated.strip():
@@ -532,20 +535,23 @@ def consume_stream_into_message(
         else None
     )
 
-    SessionManager.add_message(
-        "assistant",
-        accumulated,
-        msg_type="general",
-        msg_id=resolved_id,
-        thought=thought,
-        documents=documents,
-        metrics=metrics,
-        citations=citations,
-        process_steps=process_steps[-10:],
-        processed_content=cached_processed,
-        cancelled=cancelled,
-        session_id=sid,
-    )
+    # A reset landing mid-consume advances the generation: the stale
+    # worker must not resurrect its turn afterwards (round-3 pin).
+    if _generation_unchanged(sid, stream_generation):
+        SessionManager.add_message(
+            "assistant",
+            accumulated,
+            msg_type="general",
+            msg_id=resolved_id,
+            thought=thought,
+            documents=documents,
+            metrics=metrics,
+            citations=citations,
+            process_steps=process_steps[-10:],
+            processed_content=cached_processed,
+            cancelled=cancelled,
+            session_id=sid,
+        )
     logger.info(
         "[PERF] consume persist took %.3fs (%d docs, %d citations)",
         time.perf_counter() - _t_persist,

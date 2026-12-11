@@ -78,7 +78,7 @@ def test_prewarm_submits_first_elapsed_final_only() -> None:
     times = [1000.0, 1001.0, 1002.0, 1006.0, 1007.0, 1008.0]
     prewarm_calls: list[tuple] = []
 
-    def _fake_prewarm(sid, msg_id, documents, citations):
+    def _fake_prewarm(sid, msg_id, documents, citations, **_kwargs):
         prewarm_calls.append((sid, msg_id, list(documents), list(citations)))
 
     with (
@@ -119,7 +119,7 @@ def test_prewarm_first_add_after_5s_consumes_elapsed_flag() -> None:
     times = [1000.0, 1006.0, 1008.0]
     prewarm_calls: list[tuple] = []
 
-    def _fake_prewarm(sid, msg_id, documents, citations):
+    def _fake_prewarm(sid, msg_id, documents, citations, **_kwargs):
         prewarm_calls.append((sid, msg_id))
 
     with (
