@@ -323,8 +323,8 @@ def _bm25_results_with_scores(retriever: Any, query: str, k: int) -> list[Docume
     # 1) 전체 문서 대상 BM25 점수 1회만 계산
     scores = np.asarray(retriever.vectorizer.get_scores(tokenized_query))
 
-    # 2) 상위 k개 문서의 인덱스 추출 (내림차순)
-    top_k_indices = np.argsort(scores)[::-1][:k]
+    # 2) 상위 k개 문서의 인덱스 추출 (내림차순, 동점 시 코퍼스 순서 유지)
+    top_k_indices = np.argsort(-np.asarray(scores), kind="stable")[:k]
 
     # 3) O(k)로 직접 문서와 점수 주입 (중간 딕셔너리 할당 제거)
     # D2: 풀 공유 Document를 직접 변이하지 않는다. retriever.docs[idx]는

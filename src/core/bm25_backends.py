@@ -99,7 +99,7 @@ class Bm25sAdapter:
         get_scores = getattr(self._bm25_index, "get_scores", None)
         if callable(get_scores):
             scores = np.asarray(get_scores(tokenized))
-            top_k_indices = np.argsort(scores)[::-1][:k]
+            top_k_indices = np.argsort(-scores, kind="stable")[:k]
             results = []
             for idx in top_k_indices:
                 src = self.docs[int(idx)]
