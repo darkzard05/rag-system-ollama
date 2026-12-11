@@ -749,22 +749,17 @@ def _merge_citations_add_payload(
     if attempt != incr_attempt:
         incr_citations = []
         incr_attempt = attempt
-    arr_len_raw = payload.get("arr_len")
     items_raw = payload.get("items")
-    items_list = items_raw if isinstance(items_raw, (list, tuple)) else []
-    if isinstance(arr_len_raw, int) and not isinstance(arr_len_raw, bool):
-        arr_len_value = arr_len_raw
-    elif isinstance(arr_len_raw, float) and arr_len_raw.is_integer():
-        arr_len_value = int(arr_len_raw)
-    else:
-        # Missing/non-int arr_len keeps the current length: omission must
-        # never become a shrink-to-zero at this boundary either.
-        arr_len_value = len(incr_citations) + len(items_list)
+    # Pass arr_len through raw (round-1 interrogate pin): merge_citations_add
+    # treats missing/malformed arr_len as a malformed batch (drop, no
+    # truncation), mirroring common.citations_add.normalize_citations_add.
+    # Repairing it to len(incr)+len(items) here used to convert a malformed
+    # batch into a valid one and let its items overwrite existing citations.
     merged = merge_citations_add(
         incr_citations,
         items=items_raw or [],
         base_index=payload.get("base_index", 0),
-        arr_len=arr_len_value,
+        arr_len=payload.get("arr_len"),
         valid_ids=valid_ids,
     )
     return merged, incr_attempt
