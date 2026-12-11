@@ -803,10 +803,10 @@ async def prepare_query_config_or_build(
 
     session_model = SessionManager.get("last_selected_model", session_id=session_id)
     target_model = model_name or session_model or DEFAULT_OLLAMA_MODEL
-    selected_embedding = (
-        SessionManager.get("last_selected_embedding_model", session_id=session_id)
-        or DEFAULT_EMBEDDING_MODEL
+    session_embedding_model = SessionManager.get(
+        "last_selected_embedding_model", session_id=session_id
     )
+    selected_embedding = session_embedding_model or DEFAULT_EMBEDDING_MODEL
 
     llm = SessionManager.get("llm", session_id=session_id)
     cached_llm_model = SessionManager.get("llm_model_name", session_id=session_id)
@@ -816,7 +816,15 @@ async def prepare_query_config_or_build(
     need_llm = llm is None or (
         cached_llm_model is not None and cached_llm_model != target_model
     )
-    if not need_llm and model_name is not None and cached_llm_model is None:
+    # Unnamed-cache detection (round-1 interrogate pin): when the caller or
+    # the session expressed a model selection but no cached name key exists,
+    # compare against the loaded object's own identity. Without an expressed
+    # selection a manually injected object stays untouched (compat pin).
+    if (
+        not need_llm
+        and cached_llm_model is None
+        and (model_name is not None or session_model is not None)
+    ):
         actual_llm_model = getattr(llm, "model", None) or getattr(
             llm, "model_name", None
         )
@@ -826,6 +834,19 @@ async def prepare_query_config_or_build(
     need_embedder = embedder is None or (
         cached_emb_model is not None and cached_emb_model != selected_embedding
     )
+    if (
+        not need_embedder
+        and cached_emb_model is None
+        and session_embedding_model is not None
+    ):
+        actual_emb_model = getattr(embedder, "model", None) or getattr(
+            embedder, "model_name", None
+        )
+        if (
+            not isinstance(actual_emb_model, str)
+            or actual_emb_model != selected_embedding
+        ):
+            need_embedder = True
 
     if need_llm and need_embedder:
         llm, embedder = await asyncio.gather(
