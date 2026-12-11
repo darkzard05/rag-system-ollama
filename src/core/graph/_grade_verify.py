@@ -74,18 +74,20 @@ _GRADE_MEMO_KEY = GRADE_MEMO_KEY
 
 
 def _grade_memo_key(state: Any, docs: list) -> str:
-    """안정 해시로 메모 키를 생성합니다 (query + 정렬된 doc_id 집합).
+    """안정 해시로 메모 키를 생성합니다 (query + 순서 보존 doc_id 목록).
 
-    동일 (query, doc-set) 조합이면 항상 동일 키 → 같은 세션 내 반복 질의 시
-    LLM 호출을 건너뛰고 이전 판단을 재사용한다. doc_id가 하나라도 바뀌면
-    해시가 달라져(staleness miss) 오래된 메모가 재사용되지 않는다.
+    동일 (query, doc-list) 조합이면 항상 동일 키 → 같은 세션 내 반복 질의 시
+    LLM 호출을 건너뛰고 이전 판단을 재사용한다. doc_id가 하나라도 바뀌거나
+    순서가 달라지면 해시가 달라져(staleness miss) 오래된 메모가 재사용되지
+    않는다 — 채점은 상위 문서 선택에 순서가 영향을 주므로 순서 무시는
+    다른 문서 집합의 판단을 재사용하게 한다 (round-3 interrogate pin).
     """
     query = get_state_attr(state, "input") or ""
     # 재구성된 쿼리(search_queries[-1])가 실제 평가에 쓰인 경우 그걸 사용.
     search_queries = get_state_attr(state, "search_queries")
     if search_queries:
         query = search_queries[-1]
-    doc_ids = sorted(_doc_stable_id(d) for d in docs)
+    doc_ids = [_doc_stable_id(d) for d in docs]
     return fast_hash(f"GRADE|{query}|" + "|".join(doc_ids))
 
 
