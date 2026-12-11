@@ -686,6 +686,10 @@ class PipelineBuilder:
                 cache.save, doc_splits, vector_store, bm25_retriever
             )
 
+        # A cancel landing during the cache save must not be reported as
+        # success either (round-1 interrogate pin).
+        _check()
+
         duration = time.time() - start_time
         logger.info(
             f"[RAG] [INDEX] 파이프라인 구축 완료: {file_name} ({duration:.2f}s)"
