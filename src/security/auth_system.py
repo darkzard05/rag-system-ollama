@@ -697,6 +697,12 @@ class AuthenticationManager:
 
     def create_api_key(self, user_id: str, expires_in: int | None = None) -> str:
         """API 키 생성"""
+        if expires_in is not None and (
+            isinstance(expires_in, bool)
+            or not isinstance(expires_in, (int, float))
+            or expires_in < 0
+        ):
+            return ""
         with self._lock:
             if user_id not in self._users:
                 return ""
@@ -721,6 +727,12 @@ class AuthenticationManager:
         self, user_id: str, api_key_str: str, expires_in: int | None = None
     ) -> bool:
         """[보안] 고정된 API 키 등록 (CI/Test 용)"""
+        if expires_in is not None and (
+            isinstance(expires_in, bool)
+            or not isinstance(expires_in, (int, float))
+            or expires_in < 0
+        ):
+            return False
         with self._lock:
             if user_id not in self._users:
                 return False
