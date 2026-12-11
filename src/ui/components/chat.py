@@ -11,6 +11,7 @@
 """
 
 import html
+import itertools
 import logging
 import sys
 import time
@@ -48,6 +49,9 @@ from ui.strings import PHASE_KEYWORDS, get_phase_labels, get_short_phase_labels,
 from ui.widget_keys import MAIN_CHAT_INPUT_KEY
 
 logger = logging.getLogger(__name__)
+
+# Per-call unique key owner sequence for id-less legacy retry buttons.
+_IDLESS_KEY_SEQ = itertools.count()
 
 
 def render_message(
@@ -459,7 +463,7 @@ def _render_error_retry(
         return
     st.button(
         t("action_retry_answer"),
-        key=f"retry_error_{msg_id or sid}",
+        key=f"retry_error_{msg_id or f'{sid}-{next(_IDLESS_KEY_SEQ)}'}",
         on_click=_retry_stopped_answer,
         args=(sid, query),
         help=t("action_retry_answer_help"),
@@ -496,7 +500,7 @@ def _draw_streaming_message(msg: dict[str, Any], current_sid: str) -> None:
         query = msg.get("query", "") or ""
         st.button(
             actions["cta"][0],
-            key=f"retry_stopped_{msg.get('msg_id', '') or current_sid}",
+            key=f"retry_stopped_{msg.get('msg_id', '') or f'{current_sid}-{next(_IDLESS_KEY_SEQ)}'}",
             on_click=_retry_stopped_answer,
             args=(current_sid, query),
             disabled=not query.strip(),

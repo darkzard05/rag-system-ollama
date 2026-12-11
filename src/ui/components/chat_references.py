@@ -482,6 +482,10 @@ def _render_references_content(
         _log_recompute()
         return False
 
+    # Id-less messages get a per-call unique key owner (round-5 pin):
+    # pop_doc keys otherwise collide across identical legacy messages.
+    key_owner = msg_id or f"noid-{next(_NOID_KEY_SEQ)}"
+
     # 5. UI 렌더링 (단일 페이지당 1개의 정제된 버튼 배치)
     for idx, entry in enumerate(entries):
         page_num = entry["page"]
@@ -510,7 +514,7 @@ def _render_references_content(
             base_help = t("ref_jump_help").format(page=page_num)
             st.button(
                 f"{label}",
-                key=f"pop_doc_{msg_id}_{page_num}_{idx}",
+                key=f"pop_doc_{key_owner}_{page_num}_{idx}",
                 width="stretch",
                 on_click=_handle_page_jump,
                 args=(page_num,),
