@@ -564,6 +564,23 @@ class EmbeddingBasedSemanticChunker:
 
                     for batch_text, vec in zip(batch, batch_vecs, strict=False):
                         vec_np = np.array(vec, dtype="float32")
+                        if vec_np.ndim != 1 or not np.all(np.isfinite(vec_np)):
+                            # Non-finite embedder output must not poison
+                            # results or the cache (round-9 pin): zero-fill
+                            # the row and skip caching it.
+                            logger.warning(
+                                "[Chunker] 비유한 임베딩 벡터 수신 — 0벡터 대체: %s",
+                                batch_text[:80],
+                            )
+                            vec_np = np.zeros(
+                                vec_np.shape if vec_np.ndim == 1 else (0,),
+                                dtype="float32",
+                            )
+                            for output_idx in text_to_output_indices.get(
+                                batch_text, []
+                            ):
+                                all_results[output_idx] = vec_np
+                            continue
                         for output_idx in text_to_output_indices.get(batch_text, []):
                             all_results[output_idx] = vec_np
                             newly_embedded.append(
@@ -684,6 +701,10 @@ class EmbeddingBasedSemanticChunker:
             return None
         if vec_np.ndim != 1 or vec_np.shape[0] == 0:
             return None
+        # Non-finite vectors are corrupt cache entries, not embeddings
+        # (round-9 interrogate pin): reject so the caller re-embeds.
+        if not np.all(np.isfinite(vec_np)):
+            return None
         return vec_np
 
     async def _reembed_single(self, text: str, expected_dim: int) -> np.ndarray:
@@ -704,6 +725,10 @@ class EmbeddingBasedSemanticChunker:
                 f"[Chunker] 캐시 벡터 복구 재임베딩 결과가 비어 있습니다: {norm_text[:80]!r}"
             )
         vec_np = np.asarray(vecs[0], dtype="float32")
+        if vec_np.ndim == 1 and not np.all(np.isfinite(vec_np)):
+            raise ValueError(
+                f"[Chunker] 캐시 벡터 복구 재임베딩 비유한 벡터 반환: {norm_text[:80]!r}"
+            )
         if vec_np.ndim != 1 or vec_np.shape[0] != expected_dim:
             raise ValueError(
                 f"[Chunker] 캐시 벡터 복구 재임베딩 후에도 차원 불일치 "
