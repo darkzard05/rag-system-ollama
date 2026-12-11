@@ -839,9 +839,23 @@ class EmbeddingBasedSemanticChunker:
                 "current_section"
             )
 
-            is_at_hard_boundary = current_chunk.get("end") != chunk.get(
-                "start"
-            ) or current_chunk.get("is_hard_split", False)
+            # Adjacency is a sentence-index property, not a char-offset one
+            # (round-1 interrogate pin): sentence offsets carry stripped
+            # separator whitespace (prev.end + 1 == next.start) and overlap
+            # pullbacks, so char equality never holds for real chunks and
+            # the merge below was dead code. Overlapping chunks
+            # (_sentence_start < current _sentence_end) stay unmerged —
+            # concatenating them would duplicate the shared sentences.
+            cur_sent_end = current_chunk.get("_sentence_end")
+            next_sent_start = chunk.get("_sentence_start")
+            if cur_sent_end is not None and next_sent_start is not None:
+                is_at_hard_boundary = cur_sent_end != next_sent_start or (
+                    current_chunk.get("is_hard_split", False)
+                )
+            else:
+                is_at_hard_boundary = current_chunk.get("end") != chunk.get(
+                    "start"
+                ) or current_chunk.get("is_hard_split", False)
 
             token_fits = True
             merged_tokens = None
