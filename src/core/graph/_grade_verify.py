@@ -95,11 +95,10 @@ def _grade_memo_key(state: Any, docs: list, model: str = "") -> str:
     miss) 오래된 메모가 재사용되지 않는다 — 채점은 상위 문서 선택에 순서가
     영향을 주고, 판단은 모델·본문에 종속된다 (round-3/4 interrogate pin).
     """
+    # Key on the ORIGINAL question: grading prompts judge relevance to the
+    # original input, and two different originals whose rewrites converge
+    # must not share a memo entry (round-5 interrogate pin).
     query = get_state_attr(state, "input") or ""
-    # 재구성된 쿼리(search_queries[-1])가 실제 평가에 쓰인 경우 그걸 사용.
-    search_queries = get_state_attr(state, "search_queries")
-    if search_queries:
-        query = search_queries[-1]
     doc_parts = []
     for d in docs:
         content = (
