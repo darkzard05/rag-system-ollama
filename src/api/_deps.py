@@ -200,6 +200,16 @@ def _reject_foreign_session_owner(session_id: str, user_id: str) -> None:
     """
     with _owners_lock:
         entry = _session_owners.get(session_id)
+        if (
+            entry is not None
+            and entry[0] != user_id
+            and _owner_entry_is_stale(session_id, entry)
+        ):
+            # Stale reservation for a dead session: dropping it here keeps
+            # a deleted id indistinguishable from a never-bound one
+            # (round-13 pin — no 403/404 existence oracle).
+            del _session_owners[session_id]
+            entry = None
     if entry is not None and entry[0] != user_id:
         raise HTTPException(
             status_code=403, detail="다른 사용자의 세션에 접근할 수 없습니다."
