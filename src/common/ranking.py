@@ -11,12 +11,11 @@ keeps corpus/input order on ties.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
 
 import numpy as np
 
 
-def top_k_indices(scores: Sequence[float] | np.ndarray | Any, k: int) -> np.ndarray:
+def top_k_indices(scores: Sequence[float] | np.ndarray, k: int) -> np.ndarray:
     """Return indices of the ``k`` highest scores, stable on ties.
 
     Ties keep their original index order (corpus order for retrieval, input

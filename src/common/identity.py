@@ -44,8 +44,12 @@ def stable_instance_identity(obj: Any, *, prefix: str = "instance") -> str:
             if ref is None or ref() is obj:
                 return identity
         identity = f"{prefix}-{next(_COUNTER)}"
+
+        def _forget(_ref: weakref.ReferenceType[Any], _oid: int = oid) -> None:
+            _IDENTITIES.pop(_oid, None)
+
         try:
-            ref = weakref.ref(obj, lambda _ref, _oid=oid: _IDENTITIES.pop(_oid, None))
+            ref = weakref.ref(obj, _forget)
         except TypeError:
             # Not weakref-able: the stamp below still keeps this object
             # stable. Without a stamp an address can only be reused after

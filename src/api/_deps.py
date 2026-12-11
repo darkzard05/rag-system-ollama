@@ -289,7 +289,7 @@ def _reject_session_mismatch(header_sid: str, body_sid: str) -> None:
         )
 
 
-def _session_owner_entry(session_id: str) -> tuple[str, float] | None:
+def _session_owner_entry(session_id: str) -> tuple[str, float, int] | None:
     """소유권 항목 스냅샷 (없으면 None). 읽기 전용."""
     with _owners_lock:
         return _session_owners.get(session_id)
