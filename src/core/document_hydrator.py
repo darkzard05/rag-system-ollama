@@ -40,6 +40,13 @@ def _extract_pages_words_sync(
     try:
         with open_pdf_document(path) as doc_obj:
             for i, (page_num, chunk_bbox) in enumerate(requests):
+                # Validate range before indexing (round-6 interrogate
+                # pin): page 0 would wrap to doc_obj[-1] (the last page)
+                # and poison the coord cache under page 0.
+                _page_count = getattr(doc_obj, "page_count", None)
+                if isinstance(_page_count, int) and not (1 <= page_num <= _page_count):
+                    logger.warning(f"[HYDRATE] 유효하지 않은 페이지: P{page_num}")
+                    continue
                 try:
                     page_obj = doc_obj[page_num - 1]
                 except IndexError:
