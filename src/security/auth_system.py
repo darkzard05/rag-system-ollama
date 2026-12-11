@@ -443,6 +443,8 @@ class AuthenticationManager:
             session: Session | None = None
             with suppress(TypeError):
                 session = Session(**s)
+            if session is not None and not isinstance(session.token_string, str):
+                session.token_string = ""
             if session is not None and session.is_valid():
                 restored_sessions[sid] = session
         self._sessions = restored_sessions
@@ -828,7 +830,10 @@ class AuthenticationManager:
             token_string = (
                 linked.token_string if linked is not None else ""
             ) or session.token_string
-            if token_string:
+            # Only real strings may enter the persisted deny-list
+            # (round-12 pin): a malformed persisted token_string (e.g. an
+            # int) would poison the file and fail the next startup load.
+            if isinstance(token_string, str) and token_string:
                 self._deny_list.add(token_string)
 
             return self._save_state()
