@@ -167,7 +167,10 @@ async def upload_document(
     claimed_by_me = _entry_before is None or _owner_entry_is_stale(
         session_id, _entry_before
     )
-    session_existed_before = srv.SessionManager.session_exists(session_id)
+    _exists_fn = getattr(srv.SessionManager, "session_exists", None)
+    session_existed_before = (
+        bool(_exists_fn(session_id)) if callable(_exists_fn) else not claimed_by_me
+    )
 
     file_hash: str | None = None
     persisted_path: Path | None = None
