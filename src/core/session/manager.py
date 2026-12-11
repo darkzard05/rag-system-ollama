@@ -627,7 +627,11 @@ class SessionManager:
                     # Only consult the live UI store on fallback miss. Without
                     # an adapter the global fallback store remains the
                     # authoritative source (e.g. in tests or headless consumers).
-                    return cls._ui_sync.read(key, default)
+                    # Copy on the way out (round-1 interrogate pin): the SSoT
+                    # path above copies via _copy_value, and the UI store
+                    # must get the same isolation or caller mutation rewrites
+                    # the live UI session state.
+                    return cls._copy_value(cls._ui_sync.read(key, default))
 
             except (ImportError, RuntimeError, AttributeError) as exc:
                 logger.debug(
