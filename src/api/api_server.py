@@ -42,7 +42,6 @@ from api._deps import (
     _session_owners,
     _sweep_expired_library_files,
     _sweep_stale_owners,
-    _unbind_session_owner,
     _validate_session_id,
     auth_manager,
     auth_scheme,
@@ -298,7 +297,12 @@ async def logout(
         # expiry. A core-only reservation (no auth session) is releasable
         # by its owner even when auth logout had nothing to deactivate.
         if logged_out or (entry is not None and entry[0] == user_id):
-            _unbind_session_owner(session_id, user_id)
+            # Pop only the exact reservation snapshot above (round-13
+            # pin): a concurrent same-user rebind refreshed the entry
+            # (new bound_at) during logout and must survive.
+            with _owners_lock:
+                if _session_owners.get(session_id) == entry:
+                    _session_owners.pop(session_id, None)
     return {"message": "로그아웃되었습니다."}
 
 
