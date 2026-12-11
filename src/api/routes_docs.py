@@ -26,6 +26,7 @@ from api._deps import (
     _bind_session_owner,
     _file_owner_entry,
     _FileOwnerEntry,
+    _owner_entry_is_stale,
     _require_file_owner,
     _resolve_pdf_path,
     _session_owner_entry,
@@ -157,11 +158,16 @@ async def upload_document(
     _authorize_session(session_id, user_id)
     # Snapshot pre-upload ownership so a build-stage rejection below can
     # undo exactly what this request created (claim, session state,
-    # persisted file) without touching pre-existing state. Reaching here
-    # with no owner entry implies no live session state either (the
-    # orphan-live case was rejected by _authorize_session above).
-    claimed_by_me = _session_owner_entry(session_id) is None
-    session_existed_before = not claimed_by_me
+    # persisted file) without touching pre-existing state. A stale
+    # (generation-moved) reservation counts as no claim: this request's
+    # bind will replace it, so rollback must undo that replacement
+    # (round-6 interrogate pin). Session existence is checked directly —
+    # a stale entry can exist with no live session behind it.
+    _entry_before = _session_owner_entry(session_id)
+    claimed_by_me = _entry_before is None or _owner_entry_is_stale(
+        session_id, _entry_before
+    )
+    session_existed_before = srv.SessionManager.session_exists(session_id)
 
     file_hash: str | None = None
     persisted_path: Path | None = None
