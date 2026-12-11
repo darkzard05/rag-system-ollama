@@ -10,6 +10,7 @@
 """
 
 import html
+import itertools
 import logging
 import re
 import time
@@ -30,6 +31,9 @@ from ui.components.common import (
 from ui.strings import t
 
 logger = logging.getLogger(__name__)
+
+# Per-call unique key owner sequence for id-less legacy messages.
+_NOID_KEY_SEQ = itertools.count()
 
 __all__ = [
     "_handle_page_jump",
@@ -226,10 +230,13 @@ def render_reference_list(
     if not rows:
         return False
     # Legacy/id-less messages must not collide on the widget key
-    # (round-3 interrogate pin): two msg_id=None messages with a page-1
-    # first row raised StreamlitDuplicateElementKey and broke rendering.
-    # Fall back to a content fingerprint owner for id-less messages.
-    key_owner = msg_id or f"noid-{fast_hash(repr((doc_sigs, cit_sigs)))}"
+    # (round-3/4 interrogate pins): two msg_id=None messages — even with
+    # identical references — raised StreamlitDuplicateElementKey. Id-less
+    # messages get a per-call unique owner (buttons are stateless
+    # callbacks, so key churn across reruns is harmless there).
+    key_owner = (
+        msg_id or f"noid-{next(_NOID_KEY_SEQ)}-{fast_hash(repr((doc_sigs, cit_sigs)))}"
+    )
     st.markdown(f"**{t('ref_section_title')}**")
     for idx, (excerpt, page) in enumerate(rows, start=1):
         # 단일 버튼 라벨을 flex로 렌더한다(좌측 발췌 + 우측 페이지, R2 CSS).
