@@ -760,6 +760,18 @@ class PipelineBuilder:
 
         EngineCacheManager.set_engine(self.session_id, workflow, file_hash)
 
+        # The pool entry was just replaced: session-cached retrievers from
+        # a previous build of the same hash/embedder are stale (round-7
+        # interrogate pin). Drop them so prepare re-derives from the pool.
+        for _key in (
+            "active_faiss_retriever",
+            "active_bm25_retriever",
+            "active_retriever_hash",
+            "active_retriever_embedder_key",
+            "active_retriever_store_id",
+        ):
+            SessionManager.delete(_key, session_id=self.session_id)
+
         _report(BuildPhase.REGISTERING, 95, "Graph workflow ready")
 
         _report(BuildPhase.REGISTERING, 100, "Complete")
@@ -944,6 +956,9 @@ async def prepare_query_config_or_build(
         stored_embedder_key = SessionManager.get(
             "active_retriever_embedder_key", session_id=session_id
         )
+        stored_store_id = SessionManager.get(
+            "active_retriever_store_id", session_id=session_id
+        )
         cached_retrievers = faiss_ret or bm25_ret
         if (
             stored_retriever_hash is not None and stored_retriever_hash != file_hash
@@ -952,6 +967,11 @@ async def prepare_query_config_or_build(
             and (
                 stored_retriever_hash != file_hash
                 or stored_embedder_key != embedder_key
+                # Same hash+embedder rebuild replaces the pool entry; a
+                # session retriever derived from a different store object
+                # is stale (round-7 interrogate pin). Legacy caches with
+                # no recorded store id are re-derived once.
+                or stored_store_id != id(vector_store)
             )
         ):
             SessionManager.set("active_faiss_retriever", None, session_id=session_id)
@@ -960,6 +980,7 @@ async def prepare_query_config_or_build(
             SessionManager.delete(
                 "active_retriever_embedder_key", session_id=session_id
             )
+            SessionManager.delete("active_retriever_store_id", session_id=session_id)
             faiss_ret = None
             bm25_ret = None
         if not faiss_ret and vector_store:
@@ -982,6 +1003,11 @@ async def prepare_query_config_or_build(
             SessionManager.set(
                 "active_retriever_embedder_key",
                 embedder_key,
+                session_id=session_id,
+            )
+            SessionManager.set(
+                "active_retriever_store_id",
+                id(vector_store) if vector_store is not None else None,
                 session_id=session_id,
             )
 
