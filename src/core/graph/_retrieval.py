@@ -105,21 +105,28 @@ async def preprocess(
     # stem; Latin markers require word boundaries. A greeting followed by
     # real content ("hi CM3?", "안녕 CM3?") or preceded by a subject
     # ("저자는 누구야?") is a question, not a greeting.
-    _greet_match = re.search(
+    _greet_ko = (
         r"(?:안녕(?:하세요|합니다|해요|야|요|!|\?|\.|$|\s)"
         r"|반가워(?:요|해요|!|\?|\.|$|\s)"
-        r"|누구(?:세요|입니까|이에요|예요|입니다|야|요|!|\?|\.|$|\s))",
-        query,
-    ) or re.search(r"\b(?:hi|hello)(?![\w-])", query.lower())
+        r"|누구(?:세요|입니까|이에요|예요|입니다|야|요|!|\?|\.|$|\s))"
+    )
+    _greet_match = re.search(_greet_ko, query) or re.search(
+        r"\b(?:hi|hello)(?![\w-])", query.lower()
+    )
     _is_greeting_only = False
     if _greet_match is not None:
-        _rest = (query[: _greet_match.start()] + query[_greet_match.end() :]).strip(
-            " ?!.~"
-        )
+        # Remove EVERY greeting marker plus content-free fillers, then
+        # require no letters to remain (round-14 pin): removing only the
+        # first match left "there"/"오랜만이에요" as phantom content, and
+        # the old len<10 gate misrouted long pure greetings to RAG.
+        _rest = re.sub(_greet_ko, " ", query)
+        _rest = re.sub(r"\b(?:hi|hello)(?![\w-])", " ", _rest, flags=re.IGNORECASE)
+        _rest = re.sub(r"\bthere\b", " ", _rest, flags=re.IGNORECASE)
+        _rest = re.sub(r"오랜만(?:이에요|입니다|예요|야|요|!|\?|\.|$|\s)?", " ", _rest)
         _is_greeting_only = not re.search(
             r"[A-Za-z0-9\uac00-\ud7a3\u4e00-\u9fff]", _rest
         )
-    if len(query) < 10 and _is_greeting_only:
+    if _is_greeting_only:
         intent = "general"
         logger.info("[RAG] [PREPROCESS] 일상 대화(General) 의도 감지")
 
