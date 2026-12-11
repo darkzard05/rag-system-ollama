@@ -43,7 +43,13 @@ def _docs_with_vectors(n: int = 5, dim: int = 4) -> list[Document]:
     return [
         Document(
             page_content=f"doc content {i}",
-            metadata={"embedding_vector": [float(i + 1)] * dim},
+            metadata={
+                "embedding_vector": [float(i + 1)] * dim,
+                # Metadata reuse now requires the embedder namespace stamp
+                # (round-5 interrogate pin); _FakeEmbedder.model defaults
+                # to "test-model".
+                "embedding_namespace": "test-model",
+            },
         )
         for i in range(n)
     ]

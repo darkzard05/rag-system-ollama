@@ -222,9 +222,16 @@ class AsyncSemanticReranker:
             meta_vec = doc.metadata.get("embedding_vector")
             meta_hash = doc.metadata.get("embedding_text_hash", content_hash)
 
-            # 1. Metadata FIRST: 정규화 해시 일치 + dim 일치 시 재사용
-            # (스칼라/비수치 등 정규화 불가 메타데이터는 캐시 미스로 취급해 재계산한다)
-            if meta_hash == content_hash:
+            # 1. Metadata FIRST: 정규화 해시 일치 + dim 일치 + 임베더 신원 일치 시
+            # 재사용 (스칼라/비수치 등 정규화 불가 메타데이터는 캐시 미스로 취급해
+            # 재계산한다). 신원 없는(무명) 임베더는 메타데이터 벡터도 재사용하지
+            # 않는다 — 다른 임베더가 스탬프한 벡터를 빌려오는 교차 오염 방지
+            # (round-5 interrogate pin).
+            if (
+                meta_hash == content_hash
+                and model
+                and doc.metadata.get("embedding_namespace") == model
+            ):
                 meta_np = _normalize_embedding(meta_vec, dim)
                 if meta_np is not None:
                     vecs[i] = meta_np
@@ -243,6 +250,7 @@ class AsyncSemanticReranker:
                     vecs[i] = cached_np
                     doc.metadata["embedding_vector"] = cached_vec
                     doc.metadata["embedding_text_hash"] = content_hash
+                    doc.metadata["embedding_namespace"] = model
                     continue
 
             # 3. Need to compute
@@ -309,6 +317,7 @@ class AsyncSemanticReranker:
                 vec_list = vec_np.tolist()
                 documents[idx].metadata["embedding_vector"] = vec_list
                 documents[idx].metadata["embedding_text_hash"] = c_hash
+                documents[idx].metadata["embedding_namespace"] = model
                 if model:
                     _set_cached_emb(
                         documents[idx].page_content, vec_list, model, text_hash=c_hash
