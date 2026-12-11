@@ -728,6 +728,20 @@ class SessionManager:
             state = cls._get_state(sid)
             written: set[str] = set()
             for k, v in updates.items():
+                if (
+                    k == "build_state"
+                    and v is not None
+                    and not isinstance(v, BuildState)
+                ):
+                    # Only BuildState payloads (or an explicit None clear)
+                    # may touch the slot via the generic path (round-8
+                    # interrogate pin): a plain dict used to bypass the
+                    # terminal guard and replace the SSoT with an untyped
+                    # payload.
+                    logger.debug(
+                        "[SESSION] non-BuildState build_state write ignored: %s", sid
+                    )
+                    continue
                 if k == "build_state" and isinstance(v, BuildState):
                     # The generic write path must not resurrect or overwrite a
                     # terminal build, nor overwrite a live build with a
