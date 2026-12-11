@@ -411,6 +411,7 @@ def note_stream_references(
             future is None
             or _PREWARM_PLAN_HASH.get(plan.docs_signature) != plan.plan_hash
             or plan.docs_signature not in _PREWARM_FILE_HASH
+            or own_file_hash is None
             or _PREWARM_FILE_HASH.get(plan.docs_signature) != own_file_hash
         ):
             snapshot = _snapshot_documents(documents, citations)
