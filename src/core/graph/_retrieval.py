@@ -253,7 +253,7 @@ _MIN_CONTEXT_SECTION_LEN = 50
 _RE_SHORT_HEADER = re.compile(r"^\s*#{1,6}\s+")
 _RE_ONLY_NUMBERING = re.compile(r"^\s*(?:\d+(?:\.\d+)*\.?|[-*+])\s*$")
 _RE_LOW_INFO = re.compile(r"^[\W_]+$", re.UNICODE)
-_RE_MEANINGFUL_WORD = re.compile(r"[A-Za-z]{2,}|[\uac00-\ud7a3]{2,}|[\u4e00-\u9fff]")
+_RE_MEANINGFUL_WORD = re.compile(r"[A-Za-z]{2,}|[\uac00-\ud7a3]+|[\u4e00-\u9fff]")
 
 # 참고문헌/부록 청크는 본문 질의를 밀어낸다 (CM3 논문 p14-20이 실측 사례).
 # section_path 자체가 references/bibliography일 때만 판정한다
@@ -281,7 +281,15 @@ def _is_informative_short(content: str) -> bool:
             break
         newline_at = body.find("\n", header_match.start())
         if newline_at == -1:
-            body = ""
+            # Same-line header+answer ("# Results 671B" — the chunker joins
+            # sentences with spaces): drop the marker and leading title
+            # words (alpha-only tokens) and judge the remainder
+            # (round-5 interrogate pin).
+            tokens = body[header_match.end() :].split(" ")
+            idx = 0
+            while idx < len(tokens) and re.fullmatch(r"[A-Za-z]+", tokens[idx] or ""):
+                idx += 1
+            body = " ".join(tokens[idx:]).strip()
             break
         body = body[newline_at + 1 :].lstrip()
         if not body:
