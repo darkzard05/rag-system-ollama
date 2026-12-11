@@ -750,7 +750,12 @@ def _enrich_citations(
         ]
     if not docs:
         return []
-    doc_lookup = {_doc_stable_id(d): d for d in docs}
+    # First duplicate wins (round-11 pin): format_context dedupes by
+    # stable id keeping the first chunk, so enrichment must resolve to
+    # that same chunk's section/score, not the last duplicate's.
+    doc_lookup: dict[str, Document] = {}
+    for _d in docs:
+        doc_lookup.setdefault(_doc_stable_id(_d), _d)
     enriched: list[dict[str, Any]] = []
     for cit in raw_citations:
         cid = str(get_state_attr(cit, "doc_id", "") or "")

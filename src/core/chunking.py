@@ -476,16 +476,6 @@ def _postprocess_metadata(split_docs: list[Document]) -> None:
     ref_start_idx = None
     prev_section_lower = ""
     noise_keywords = ["index", "references", "bibliography", "doi:", "isbn"]
-    # [Phase2] 단일 `#` 헤더 포함 ("# REFERENCES" 미검출 수정 — 베이스라인 ref 0건).
-    ref_keywords = [
-        "## references",
-        "# references",
-        "# reference",
-        "# bibliography",
-        "references\n---",
-        "## 참고문헌",
-        "참고문헌\n---",
-    ]
 
     for i, doc in enumerate(split_docs):
         content_lower = doc.page_content.lower()
@@ -514,13 +504,10 @@ def _postprocess_metadata(split_docs: list[Document]) -> None:
             # reference region so its body chunks stay retrievable.
             heading = re.match(r"^\s*#{1,6}\s+([^\n]+)", doc.page_content)
             heading_text = heading.group(1).lower() if heading else ""
-            # ref_keywords are #-prefixed; heading_text has '#' stripped, so
-            # compare against the restored form (round-8 interrogate pin):
-            # "# Bibliography" used to close the reference region.
-            _heading_candidate = f"# {heading_text}" if heading_text else ""
-            new_section = bool(heading_text) and not any(
-                kw in _heading_candidate[:50] for kw in ref_keywords
-            )
+            # Close check mirrors the open check (round-8/11 pins): only a
+            # whole reference title keeps the region open; a body heading
+            # merely starting with "Reference" closes it.
+            new_section = bool(heading_text) and not is_reference_section(heading_text)
             section_changed = (
                 bool(section_lower)
                 and section_lower != prev_section_lower

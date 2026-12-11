@@ -141,13 +141,17 @@ async def hydrate_documents(docs: list[Document]) -> None:
             # would save the NEW file's coordinates under the OLD hash.
             from core.document_processor import compute_file_hash
 
-            try:
-                _on_disk_hash = compute_file_hash(path)
-            except (OSError, ValueError) as e:
-                logger.warning(
-                    f"[HYDRATE] 파일 해시 확인 실패 ({os.path.basename(path)}): {e}"
-                )
-                _on_disk_hash = None
+            _on_disk_hash = file_hash
+            if len(file_hash) == 64 and all(
+                c in "0123456789abcdef" for c in file_hash.lower()
+            ):
+                try:
+                    _on_disk_hash = compute_file_hash(path)
+                except (OSError, ValueError) as e:
+                    logger.warning(
+                        f"[HYDRATE] 파일 해시 확인 실패 ({os.path.basename(path)}): {e}"
+                    )
+                    _on_disk_hash = None
             if _on_disk_hash != file_hash:
                 logger.warning(
                     f"[HYDRATE] 파일 교체 감지 — 추출 건너뜀 "
