@@ -1176,9 +1176,13 @@ class EmbeddingBasedSemanticChunker:
 
                 if is_first_header and len(new_h) > 10:
                     current_header = f"TITLE: {new_h}"
-                    is_first_header = False
                 else:
                     current_header = new_h
+                # The first header consumes the TITLE slot regardless of
+                # length (round-6 interrogate pin): a short first header
+                # ("# ABSTRACT") used to leave the flag set, so the next
+                # header ("# BIBLIOGRAPHY") was mislabeled "TITLE: ...".
+                is_first_header = False
 
             if sentence_token_counts is not None and self.max_chunk_tokens is not None:
                 budget = max(1, self.max_chunk_tokens - self.TOKEN_GROUP_MARGIN)
