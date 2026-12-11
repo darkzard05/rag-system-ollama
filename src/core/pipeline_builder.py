@@ -969,9 +969,11 @@ async def prepare_query_config_or_build(
                 or stored_embedder_key != embedder_key
                 # Same hash+embedder rebuild replaces the pool entry; a
                 # session retriever derived from a different store object
-                # is stale (round-7 interrogate pin). Legacy caches with
-                # no recorded store id are re-derived once.
-                or stored_store_id != id(vector_store)
+                # is stale (round-7 interrogate pin). Only apply when the
+                # pool actually has an entry — a pool miss must not discard
+                # still-usable session retrievers (round-8 pin). Legacy
+                # caches with no recorded store id are re-derived once.
+                or (vector_store is not None and stored_store_id != id(vector_store))
             )
         ):
             SessionManager.set("active_faiss_retriever", None, session_id=session_id)
