@@ -666,6 +666,7 @@ def _rollback_pending_upload(
     SessionManager.set("pdf_file_path", None, session_id=session_id)
     SessionManager.delete("first_page_preview", session_id)
     SessionManager.delete("total_pages", session_id)
+    SessionManager.delete("total_pages_file_hash", session_id)
     SessionManager.delete("file_hash", session_id)
     SessionManager.delete("last_uploaded_file_name", session_id)
     SessionManager.set("new_file_uploaded", False, session_id=session_id)
@@ -882,6 +883,7 @@ def _process_uploaded_file(uploaded_file) -> None:
         # 통과하도록 보장하며, 세션 락 획득/해제를 1회로 묶는다.
         fast_path_updates: dict[str, Any] = {
             "total_pages": page_count,
+            "total_pages_file_hash": uploaded_hash,
             "file_hash": uploaded_hash,
             "last_uploaded_file_name": uploaded_file.name,
         }
