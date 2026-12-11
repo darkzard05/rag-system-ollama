@@ -158,6 +158,10 @@ class SessionManager:
     # reset_all_state recreates state under the same sid, and the
     # in-state tombstone would be lost with it, resurrecting stale builds.
     _cleared_build_tokens: dict[str, str] = {}
+    # In-flight generation turn refcounts (round-12 pin): concurrent turns
+    # in one session must not clear is_generating_answer while another
+    # turn is still running.
+    _active_turn_counts: dict[str, int] = {}
     # Sids with an in-flight delete_session (round-11 pin): generic set()
     # writers arriving in the delete window must not resurrect the session.
     _deleting_sessions: set[str] = set()
@@ -189,6 +193,7 @@ class SessionManager:
             cls._session_locks.clear()
             cls._session_generations.clear()
             cls._cleared_build_tokens.clear()
+            cls._active_turn_counts.clear()
         # Detach any UI-sync adapter installed via set_ui_sync (e.g. by main.py
         # at import time). Leaving it attached makes `get()` prefer the live UI
         # store over the global fallback, which breaks test isolation and any
@@ -250,6 +255,30 @@ class SessionManager:
     def _canonical_sid(sid: Any) -> str:
         """Session id identity is its string form (round-7/8 pins)."""
         return sid if isinstance(sid, str) else str(sid)
+
+    @classmethod
+    def _acquire_generation_turn(cls, sid: str) -> None:
+        """Register one in-flight generation turn for the session."""
+        sid = cls._canonical_sid(sid)
+        with cls._map_lock:
+            cls._active_turn_counts[sid] = cls._active_turn_counts.get(sid, 0) + 1
+
+    @classmethod
+    def _release_generation_turn(cls, sid: str) -> None:
+        """Release one in-flight generation turn (floor at zero)."""
+        sid = cls._canonical_sid(sid)
+        with cls._map_lock:
+            remaining = cls._active_turn_counts.get(sid, 0) - 1
+            if remaining > 0:
+                cls._active_turn_counts[sid] = remaining
+            else:
+                cls._active_turn_counts.pop(sid, None)
+
+    @classmethod
+    def generation_turn_active(cls, sid: str) -> bool:
+        """True while any generation turn is in flight for the session."""
+        with cls._map_lock:
+            return cls._active_turn_counts.get(cls._canonical_sid(sid), 0) > 0
 
     @classmethod
     def _remember_cleared_build_token(cls, sid: str, token: str) -> None:
