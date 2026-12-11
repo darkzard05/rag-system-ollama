@@ -804,13 +804,20 @@ def _merge_citations_add_payload(
     normalized = normalize_citations_add(payload)
     if normalized is None:
         return incr_citations, incr_attempt
-    # Attempt reset compares the RAW attempt (missing attempt stays None
-    # and does not reset a None cursor); normalized fields drive the merge.
-    attempt = payload.get("attempt")
+    # Attempt reset compares NORMALIZED attempts (round-13 pin): a
+    # missing/bogus raw attempt normalizes to 0 and must not wipe existing
+    # citations when the cursor is already 0. The cursor returned is the
+    # normalized attempt so the next comparison stays consistent.
     payload = normalized
-    if attempt != incr_attempt:
+    attempt = payload.get("attempt")
+    _cursor = (
+        incr_attempt
+        if isinstance(incr_attempt, int) and not isinstance(incr_attempt, bool)
+        else 0
+    )
+    if attempt != _cursor:
         incr_citations = []
-        incr_attempt = attempt
+    incr_attempt = attempt
     items_raw = payload.get("items")
     # Pass arr_len through raw (round-1 interrogate pin): merge_citations_add
     # treats missing/malformed arr_len as a malformed batch (drop, no
