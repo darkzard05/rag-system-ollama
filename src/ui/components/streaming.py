@@ -484,7 +484,10 @@ def consume_stream_into_message(
             _emit(False)
     except Exception as exc:
         logger.exception("[CHAT] 스트리밍 소비 오류: %s", exc)
-        SessionManager.set("is_generating_answer", False, session_id=sid)
+        # A stale (pre-reset) worker must not clear the new turn's flags
+        # (round-5 interrogate pin).
+        if _generation_unchanged(sid, stream_generation):
+            SessionManager.set("is_generating_answer", False, session_id=sid)
         if _generation_unchanged(sid, stream_generation):
             SessionManager.add_message(
                 "assistant",
@@ -526,7 +529,8 @@ def consume_stream_into_message(
         return result
 
     cancelled = bool(SessionManager.get("generation_cancel", False, session_id=sid))
-    SessionManager.set("is_generating_answer", False, session_id=sid)
+    if _generation_unchanged(sid, stream_generation):
+        SessionManager.set("is_generating_answer", False, session_id=sid)
     _t_persist = time.perf_counter()
 
     cached_processed = (
@@ -559,7 +563,8 @@ def consume_stream_into_message(
         len(citations),
     )
     # 확정 상태 저장이 클리어보다 먼저 수행되어야 한다 (G4 순서 함정 회귀 방지).
-    SessionManager.set("generation_cancel", False, session_id=sid)
+    if _generation_unchanged(sid, stream_generation):
+        SessionManager.set("generation_cancel", False, session_id=sid)
     # 스트림 종료 스냅샷을 1회 더 전달 (최종 누적 메타데이터를 라이브 렌더에 반영).
     _emit(cancelled)
     # 완료 턴의 PDF 주석 반영 (기존 백그라운드 스레드 finally 역할을 동기 수행).
