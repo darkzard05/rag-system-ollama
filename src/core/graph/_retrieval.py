@@ -363,14 +363,24 @@ def _is_reference_chunk(doc: Document) -> bool:
     return bool(metadata.get("is_reference")) or is_reference_section(section)
 
 
+_RE_REFERENCE_QUERY = re.compile(
+    r"참고문헌|레퍼런스|bibliograph|references?\b|인용된\s+\S+\s+논문",
+    re.IGNORECASE,
+)
+
+
 def _drop_reference_results(
     results: dict[str, list[Document]],
+    query: str = "",
 ) -> tuple[dict[str, list[Document]], int]:
     """본문 후보가 충분할 때만 참고문헌/부록 결과를 검색 풀에서 제거한다.
 
     부록 전용 질의(예: 하이퍼파라미터 표)를 위해 본문 후보가 부족하면 원본을
-    유지한다. 반환값은 ``(결과, 제거된 문서 수)``.
+    유지한다. 참고문헌을 명시적으로 묻는 질의에서는 제거하지 않는다
+    (round-12 pin). 반환값은 ``(결과, 제거된 문서 수)``.
     """
+    if query and _RE_REFERENCE_QUERY.search(query):
+        return results, 0
     kept = {
         source: [doc for doc in docs if not _is_reference_chunk(doc)]
         for source, docs in results.items()
@@ -605,7 +615,7 @@ async def retrieve_and_rerank(
 
     search_ms = (time.perf_counter() - t0) * 1000
 
-    results, dropped_refs = _drop_reference_results(results)
+    results, dropped_refs = _drop_reference_results(results, query)
     if dropped_refs:
         logger.info("[RAG] [RETRIEVE] 참고문헌/부록 청크 %d건 제외", dropped_refs)
 
