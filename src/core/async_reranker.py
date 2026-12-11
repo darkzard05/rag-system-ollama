@@ -141,7 +141,10 @@ class AsyncSemanticReranker:
             )
             for doc in documents:
                 doc.metadata["rerank_score"] = 0.0
-            return documents, [0.0] * len(documents)
+            # The failure fallback must still honor top_k (round-1
+            # interrogate pin): returning every document here inflates
+            # the context the caller asked to bound.
+            return documents[:top_k], [0.0] * min(top_k, len(documents))
 
         ranked_indices = np.argsort(similarities)[::-1][:top_k]
         ranked_docs = [documents[i] for i in ranked_indices]
