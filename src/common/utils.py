@@ -76,10 +76,12 @@ def doc_stable_id(
     if doc_id is not None:
         return str(doc_id)
     # Identical wording on two pages is two different chunks. Hashing only the
-    # text merges them into one retrieved document, so include the location
-    # fields that chunking already carries.
+    # text merges them into one retrieved document, so include the page.
+    # The source FILENAME is deliberately excluded (round-10 pin): the same
+    # bytes uploaded under a different name (other session) must keep the
+    # same stable id, or query-cache replay serves foreign citation ids.
     location = "|".join(
-        str(meta[key]) for key in ("source", "page") if meta.get(key) is not None
+        str(meta[key]) for key in ("page",) if meta.get(key) is not None
     )
     return fast_hash(f"{location}|{content}" if location else str(content))
 
