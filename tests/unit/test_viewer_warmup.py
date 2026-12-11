@@ -38,6 +38,12 @@ def _fake_import_factory(attempts: list[str], failures: list[BaseException]):
 @pytest.fixture
 def warmup_state(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(viewer, "_PDF_VIEWER_WARMED", False)
+    # Tests run bare (no ScriptRunContext); pretend a script thread exists
+    # so the import path is exercised. The ctx-absent case overrides this.
+    monkeypatch.setattr(
+        "streamlit.runtime.scriptrunner.get_script_run_ctx",
+        lambda suppress_warning=False: object(),
+    )
     return viewer
 
 
@@ -74,6 +80,31 @@ def test_warmup_absorbs_non_import_error_and_retries(
 
     viewer._warm_pdf_viewer_component()
     assert attempts == ["streamlit_pdf_viewer", "streamlit_pdf_viewer"]
+    assert viewer._PDF_VIEWER_WARMED is True
+
+
+def test_warmup_noops_without_script_run_ctx(
+    warmup_state, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No ScriptRunContext: import must not run (registration would be lost)."""
+    attempts: list[str] = []
+    monkeypatch.setattr("builtins.__import__", _fake_import_factory(attempts, []))
+    monkeypatch.setattr(
+        "streamlit.runtime.scriptrunner.get_script_run_ctx",
+        lambda suppress_warning=False: None,
+    )
+
+    viewer._warm_pdf_viewer_component()
+    assert attempts == []
+    assert viewer._PDF_VIEWER_WARMED is False
+
+    # Once a script context exists the same call warms and latches.
+    monkeypatch.setattr(
+        "streamlit.runtime.scriptrunner.get_script_run_ctx",
+        lambda suppress_warning=False: object(),
+    )
+    viewer._warm_pdf_viewer_component()
+    assert attempts == ["streamlit_pdf_viewer"]
     assert viewer._PDF_VIEWER_WARMED is True
 
 

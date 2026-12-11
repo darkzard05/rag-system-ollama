@@ -44,10 +44,17 @@ def _warm_pdf_viewer_component() -> None:
     Called at the top of ``render_pdf_area()`` so the one-time import cost
     is paid on the first (empty-state) render at boot instead of in the
     upload frame. Must stay on the script thread: ``declare_component``
-    needs a ScriptRunContext, which background threads lack.
+    needs a ScriptRunContext, which background threads lack. Without one
+    the registration is skipped while the module stays cached in
+    ``sys.modules``, which poisons every later import (viewer 404) — so
+    bail out before importing and leave the flag unset for a later retry.
     """
     global _PDF_VIEWER_WARMED
     if _PDF_VIEWER_WARMED:
+        return
+    from streamlit.runtime.scriptrunner import get_script_run_ctx
+
+    if get_script_run_ctx(suppress_warning=True) is None:
         return
     try:
         __import__("streamlit_pdf_viewer")
