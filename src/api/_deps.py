@@ -232,7 +232,15 @@ def _authorize_session(session_id: str, user_id: str) -> None:
 
 
 def _validate_session_id(session_id: str) -> None:
-    """세션 ID 입력 경계 검증 (과도한 길이의 입력 거부)."""
+    """세션 ID 입력 경계 검증 (빈 값·과도한 길이 거부).
+
+    Empty ids fall through SessionManager's falsy-sid handling to the
+    "default" session while the owner registry tracks "" — a phantom
+    reservation decoupled from the session the upload actually writes
+    (round-4 interrogate pin).
+    """
+    if not session_id:
+        raise HTTPException(status_code=400, detail="세션 ID가 비어 있습니다.")
     if len(session_id) > MAX_SESSION_ID_LENGTH:
         raise HTTPException(
             status_code=400,
