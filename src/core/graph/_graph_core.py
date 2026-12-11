@@ -974,24 +974,42 @@ def _extract_partial_answer(blob: str, *, allow_eof: bool = False) -> str | None
     # An echoed "final_answer" inside an earlier string value (raw prose
     # or after a comma) must not be promoted over the real root key. Use
     # the shared root-object-key locator — same prefix-state rules the
-    # citations locator applies — and take the first candidate that is
-    # actually a root key. No valid candidate means no recovery.
-    key_m = None
+    # citations locator applies. Duplicate root keys resolve LAST-wins
+    # (round-14 pin, matching json.loads and the citations locator), and
+    # \\u-escaped key tokens are candidates too (their decoded form is
+    # "final_answer"), so a broken blob does not lose its answer while
+    # its citations recover. No valid candidate means no recovery.
+    candidates: list[tuple[int, int]] = []
     for candidate in re.finditer(r'"final_answer"\s*:', blob):
-        if _is_root_object_key(blob, candidate.start()):
-            key_m = candidate
-            break
-    if not key_m:
-        return None
-    val_m = re.search(r'"(.*)', blob[key_m.end() :], re.DOTALL)
-    if not val_m:
-        return None
-    # val_m.start() 는 blob[key_m.end():] 에서 첫 큰따옴표의 위치(0-based).
-    # +1 하면 큰따옴표 바로 다음 문자가 되어 _extract_json_string 이 값을
-    # 건너뛰므로, 값 시작 큰따옴표 위치 그대로 전달한다.
-    val_start = key_m.end() + val_m.start()
-    value, _ = _extract_json_string(blob, val_start, allow_eof=allow_eof)
-    return value
+        candidates.append((candidate.start(), candidate.end()))
+    for tok in re.finditer(r'"(?:\\[\s\S]|[^"\\]){0,80}"', blob):
+        token = tok.group(0)
+        if "\\u" not in token:
+            continue
+        try:
+            decoded = json.loads(token)
+        except (json.JSONDecodeError, ValueError):
+            decoded = None
+        if decoded != "final_answer":
+            continue
+        colon = re.match(r"\s*:", blob[tok.end() :])
+        if colon:
+            candidates.append((tok.start(), tok.end() + colon.end()))
+    recovered: str | None = None
+    for key_start, search_from in sorted(candidates):
+        if not _is_root_object_key(blob, key_start):
+            continue
+        val_m = re.search(r'"(.*)', blob[search_from:], re.DOTALL)
+        if not val_m:
+            continue
+        # val_m.start() 는 blob[search_from:] 에서 첫 큰따옴표의 위치다.
+        # 값 시작 큰따옴표 위치 그대로 _extract_json_string 에 전달한다.
+        value, _ = _extract_json_string(
+            blob, search_from + val_m.start(), allow_eof=allow_eof
+        )
+        if value is not None:
+            recovered = value
+    return recovered
 
 
 def _repair_json(blob: str) -> str | None:
