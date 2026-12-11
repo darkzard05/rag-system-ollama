@@ -640,6 +640,8 @@ class AuthenticationManager:
 
     def verify_token(self, token_string: str) -> str | None:  # user_id
         """토큰 검증 (지속된 deny-list 를 무효화의 근거로 사용)"""
+        if not isinstance(token_string, str):
+            return None
         with self._lock:
             if token_string in self._deny_list:
                 return None
@@ -663,6 +665,8 @@ class AuthenticationManager:
         in-memory deny still applies in this process, but reporting
         success would resurrect the token on restart.
         """
+        if not isinstance(token_string, str):
+            return False
         with self._lock:
             if token_string in self._deny_list:
                 return self._save_state()
@@ -716,6 +720,8 @@ class AuthenticationManager:
 
     def verify_api_key(self, api_key: str) -> str | None:  # user_id
         """API 키 검증 (만료 확인 포함)"""
+        if not isinstance(api_key, str):
+            return None
         with self._lock:
             token_obj = self._api_keys.get(api_key)
             if not token_obj:
@@ -734,6 +740,8 @@ class AuthenticationManager:
 
     def revoke_api_key(self, api_key: str) -> bool:
         """API 키 취소 (영속화 실패 시 False)"""
+        if not isinstance(api_key, str):
+            return False
         with self._lock:
             if api_key in self._api_keys:
                 del self._api_keys[api_key]
@@ -747,12 +755,16 @@ class AuthenticationManager:
         세션까지 되살릴 수 있다. Session 필드는 전부 스칼라라 얕은 복사로
         소유권 경계가 끊긴다.
         """
+        if not isinstance(session_id, str):
+            return None
         with self._lock:
             session = self._sessions.get(session_id)
             return copy.copy(session) if session is not None else None
 
     def logout(self, session_id: str) -> bool:
         """로그아웃 (세션 비활성화 + 연결된 접근 토큰 무효화)"""
+        if not isinstance(session_id, str):
+            return False
         with self._lock:
             session = self._sessions.get(session_id)
             if not session:
