@@ -770,6 +770,11 @@ def merge_citations_add(
     seen: set[tuple[str, Any, Any, str]] = set()
     deduped: list[dict[str, Any]] = []
     for cit in merged:
+        # Placeholder slots ({} from skipped items) are never deduped
+        # (round-13 pin): collapsing them renumbers later citations.
+        if not isinstance(cit, dict) or cit.get("doc_id") is None:
+            deduped.append(cit)
+            continue
         key = _citation_dedupe_key(cit)
         if key in seen:
             continue
