@@ -99,11 +99,15 @@ async def preprocess(
     weights = {"bm25": ENSEMBLE_WEIGHTS[0], "faiss": ENSEMBLE_WEIGHTS[1]}
     intent = "rag"
 
-    # Latin greetings match on word boundaries (round-2 interrogate pin):
-    # bare substring "hi" also fires inside "which"/"this". Korean greeting
-    # markers have no word-internal false positives, keep substring match.
+    # Greetings match on boundaries (round-2/7 interrogate pins): bare
+    # substrings fire inside "which"/"this", "누구나" (anyone), "반가워하는"
+    # (welcoming). Korean markers require a greeting ending or separator
+    # right after the stem; Latin markers require word boundaries.
     if len(query) < 10 and (
-        any(g in query for g in ["안녕", "반가워", "누구"])
+        re.search(
+            r"(안녕|반가워|누구)(?:하세요|입니다|이에요|예요|세요|해요|이야|해|야|요|!|\.|$|\s)",
+            query,
+        )
         or re.search(r"\b(?:hi|hello)\b", query.lower())
     ):
         intent = "general"
