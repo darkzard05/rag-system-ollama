@@ -511,8 +511,12 @@ def _postprocess_metadata(split_docs: list[Document]) -> None:
             # reference region so its body chunks stay retrievable.
             heading = re.match(r"^\s*#{1,6}\s+([^\n]+)", doc.page_content)
             heading_text = heading.group(1).lower() if heading else ""
+            # ref_keywords are #-prefixed; heading_text has '#' stripped, so
+            # compare against the restored form (round-8 interrogate pin):
+            # "# Bibliography" used to close the reference region.
+            _heading_candidate = f"# {heading_text}" if heading_text else ""
             new_section = bool(heading_text) and not any(
-                kw in heading_text[:50] for kw in ref_keywords
+                kw in _heading_candidate[:50] for kw in ref_keywords
             )
             section_changed = (
                 bool(section_lower)
