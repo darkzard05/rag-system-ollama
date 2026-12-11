@@ -42,6 +42,7 @@ from api._deps import (
     _session_owners,
     _sweep_expired_library_files,
     _sweep_stale_owners,
+    _unbind_session_owner,
     _validate_session_id,
     auth_manager,
     auth_scheme,
@@ -286,11 +287,17 @@ async def logout(
         # end this session". The persisted auth session's own user_id is
         # the ownership truth when it exists.
         auth_session = auth_manager.get_session(session_id)
+        logged_out = False
         if auth_session is not None:
             if auth_session.user_id == user_id:
-                auth_manager.logout(session_id)
+                logged_out = auth_manager.logout(session_id)
         elif entry is None or entry[0] == user_id:
-            auth_manager.logout(session_id)
+            logged_out = auth_manager.logout(session_id)
+        # Release the core-session reservation too (round-7 interrogate
+        # pin): without this, the logged-out user's sid stays claimed
+        # until TTL expiry and nobody else can ever claim it.
+        if logged_out:
+            _unbind_session_owner(session_id, user_id)
     return {"message": "로그아웃되었습니다."}
 
 
