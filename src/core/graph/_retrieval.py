@@ -99,19 +99,27 @@ async def preprocess(
     weights = {"bm25": ENSEMBLE_WEIGHTS[0], "faiss": ENSEMBLE_WEIGHTS[1]}
     intent = "rag"
 
-    # Greetings match on boundaries (round-2/7 interrogate pins): bare
+    # Greetings match on boundaries (round-2/7/10 interrogate pins): bare
     # substrings fire inside "which"/"this", "누구나" (anyone), "반가워하는"
-    # (welcoming). Korean markers require a greeting ending or separator
-    # right after the stem; Latin markers require word boundaries.
-    if len(query) < 10 and (
-        re.search(
-            r"(?:안녕(?:하세요|합니다|해요|야|요|!|\.|$|\s)"
-            r"|반가워(?:요|해요|!|\.|$|\s)"
-            r"|누구(?:세요|입니까|이에요|예요|입니다|요|!|\.|$|\s))",
-            query,
+    # (welcoming). Korean markers require a greeting ending right after the
+    # stem; Latin markers require word boundaries. A greeting followed by
+    # real content ("hi CM3?", "안녕 CM3?") or preceded by a subject
+    # ("저자는 누구야?") is a question, not a greeting.
+    _greet_match = re.search(
+        r"(?:안녕(?:하세요|합니다|해요|야|요|!|\?|\.|$|\s)"
+        r"|반가워(?:요|해요|!|\?|\.|$|\s)"
+        r"|누구(?:세요|입니까|이에요|예요|입니다|야|요|!|\?|\.|$|\s))",
+        query,
+    ) or re.search(r"\b(?:hi|hello)(?![\w-])", query.lower())
+    _is_greeting_only = False
+    if _greet_match is not None:
+        _rest = (query[: _greet_match.start()] + query[_greet_match.end() :]).strip(
+            " ?!.~"
         )
-        or re.search(r"\b(?:hi|hello)(?![\w-])", query.lower())
-    ):
+        _is_greeting_only = not re.search(
+            r"[A-Za-z0-9\uac00-\ud7a3\u4e00-\u9fff]", _rest
+        )
+    if len(query) < 10 and _is_greeting_only:
         intent = "general"
         logger.info("[RAG] [PREPROCESS] 일상 대화(General) 의도 감지")
 
