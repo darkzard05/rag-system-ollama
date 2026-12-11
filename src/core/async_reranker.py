@@ -63,6 +63,21 @@ def _text_hash(text: str) -> str:
     ).hexdigest()
 
 
+def _embedder_cache_namespace(embedder: Any) -> str:
+    """캐시 키 모델 네임스페이스 — present-but-None인 ``.model``은 누락 취급.
+
+    HF 래퍼 체인은 ``model_name``만 노출하고 ``.model`` 속성이 ``None``으로
+    존재하므로 ``getattr(..., "model", fallback)`` 기본값으로는 폴백이 닿지
+    않아 전 모델이 ``"None:"`` 슬롯을 공유했다 (round-2 interrogate pin).
+    ``pipeline_builder._embedder_identity``와 같은 규칙이다.
+    """
+    for attr in ("model", "model_name"):
+        value = getattr(embedder, attr, None)
+        if isinstance(value, str) and value:
+            return value
+    return ""
+
+
 def _get_cached_emb(
     text: str, model: str = "", text_hash: str | None = None
 ) -> list[float] | None:
@@ -162,9 +177,7 @@ class AsyncSemanticReranker:
         공백 정규화를 키에 포함한다. 기존에는 원문 쿼리만 키라 임베더 교체 시
         차원 불일치 벡터가 재사용될 수 있었다.
         """
-        model = str(
-            getattr(self.embedder, "model", getattr(self.embedder, "model_name", ""))
-        )
+        model = _embedder_cache_namespace(self.embedder)
         key = f"{model}:{_text_hash(query)}"
         cached = self._query_emb_cache.get(key)
         if cached is not None:
@@ -193,9 +206,7 @@ class AsyncSemanticReranker:
         text_hashes: list[str] = []
         indices_needing_emb: list[int] = []
         vecs: list[np.ndarray | None] = [None] * len(documents)
-        model = str(
-            getattr(self.embedder, "model", getattr(self.embedder, "model_name", ""))
-        )
+        model = _embedder_cache_namespace(self.embedder)
 
         for i, doc in enumerate(documents):
             content = doc.page_content
