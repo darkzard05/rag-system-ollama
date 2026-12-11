@@ -158,6 +158,9 @@ class SessionManager:
     # reset_all_state recreates state under the same sid, and the
     # in-state tombstone would be lost with it, resurrecting stale builds.
     _cleared_build_tokens: dict[str, str] = {}
+    # Sids with an in-flight delete_session (round-11 pin): generic set()
+    # writers arriving in the delete window must not resurrect the session.
+    _deleting_sessions: set[str] = set()
     _map_lock = threading.Lock()
 
     # 생성 중인 세션을 퇴출 대상에서 제외할 최대 시간(초).
@@ -309,6 +312,25 @@ class SessionManager:
         return _ctx()
 
     @classmethod
+    def _drop_session_lock(cls, session_id: str, lock_obj: Any) -> None:
+        """Drop a dead session's lock registry entry after release.
+
+        briefly re-acquires the old lock so any current holder finishes
+        first; fetchers that grabbed the old lock meanwhile revalidate
+        against the registry and retry onto a fresh lock (round-11 pin).
+        """
+        if lock_obj is None or not hasattr(lock_obj, "acquire"):
+            return
+        session_id = cls._canonical_sid(session_id)
+        lock_obj.acquire()
+        try:
+            with cls._map_lock:
+                if cls._session_locks.get(session_id) is lock_obj:
+                    cls._session_locks.pop(session_id, None)
+        finally:
+            lock_obj.release()
+
+    @classmethod
     def get_session_id(cls) -> str:
         """현재 컨텍스트의 세션 ID를 결정합니다.
 
@@ -354,10 +376,13 @@ class SessionManager:
             sid = str(sid)
 
         pdf_path_to_remove: str | None = None
+        eviction_mirror_keys: MutableSet[str] = set()
         with cls._map_lock:
             if sid not in cls._fallback_sessions:
                 if len(cls._fallback_sessions) >= MAX_ACTIVE_SESSIONS:
-                    pdf_path_to_remove = cls._evict_oldest_session_locked()
+                    pdf_path_to_remove, eviction_mirror_keys = (
+                        cls._evict_oldest_session_locked()
+                    )
                 new_state = cls.DEFAULT_SESSION_STATE.copy()
                 new_state["messages"] = []
                 new_state["status_logs"] = []
@@ -383,13 +408,17 @@ class SessionManager:
             state = cls._fallback_sessions[sid]
             state["last_accessed"] = time.time()
 
+        # Mirror cleanup calls the UI adapter — only after _map_lock is
+        # released (module contract: adapter calls outside lock sections).
+        if eviction_mirror_keys:
+            cls._clear_ui_mirror(eviction_mirror_keys)
         if pdf_path_to_remove:
             cls.safe_remove_file(pdf_path_to_remove)
 
         return state
 
     @classmethod
-    def _evict_oldest_session_locked(cls) -> str | None:
+    def _evict_oldest_session_locked(cls) -> tuple[str | None, MutableSet[str]]:
         """가장 오래 사용되지 않은 세션을 퇴출합니다 (_map_lock 보유 중 호출).
 
         - 답변 생성/스트리밍 중인 세션(is_generating_answer)은 퇴출 대상에서
@@ -424,12 +453,12 @@ class SessionManager:
                 oldest_ts = ts
                 oldest_sid = candidate
         if oldest_sid is None:
-            return None
+            return None, set()
 
         lock = cls._session_locks.get(oldest_sid)
         if lock is not None and not lock.acquire(blocking=False):
             # 후보 선정 이후 작성자가 락을 잡았다. 이번 퇴출만 포기한다.
-            return None
+            return None, set()
         mirror_keys: MutableSet[str] = set()
         try:
             pdf_path = cls._delete_session_locked(
@@ -442,8 +471,13 @@ class SessionManager:
         finally:
             if lock is not None:
                 lock.release()
-        cls._clear_ui_mirror(mirror_keys)
-        return pdf_path
+        # Drop the registry entry only after releasing the victim lock
+        # (round-11 pin): waiters holding the old lock revalidate against
+        # the registry and retry onto a fresh lock. Mirror cleanup is
+        # deferred to the caller (_get_state clears it outside _map_lock).
+        if lock is not None and cls._session_locks.get(oldest_sid) is lock:
+            cls._session_locks.pop(oldest_sid, None)
+        return pdf_path, mirror_keys
 
     @classmethod
     def init_session(cls, session_id: str | None = None):
@@ -735,15 +769,32 @@ class SessionManager:
     ):
         """단일 또는 다중 세션 데이터를 업데이트합니다."""
         session_id = session_id or kwargs.pop("current_sid", None)
-        sid = session_id or cls.get_session_id()
+        sid = cls._canonical_sid(session_id or cls.get_session_id())
 
         updates = kwargs.copy()
         if key is not None:
             updates[key] = value
 
+        # A delete in flight for this sid wins over a concurrent writer:
+        # writing now would resurrect the session mid-delete (round-11).
+        with cls._map_lock:
+            if sid in cls._deleting_sessions:
+                return
+
         # Hold the per-session lock before reading state (mirrors add_message)
         # to prevent TOCTOU races with concurrent delete_session/reset_all_state.
+        _entry_generation = cls.get_session_generation(sid)
         with cls._session_lock_ctx(sid):
+            # A delete/reset that landed while this writer waited for the
+            # lock must not be undone by recreating the session
+            # (round-11 interrogate pin): if the state vanished and the
+            # generation moved since entry, this write is stale.
+            with cls._map_lock:
+                _existed = sid in cls._fallback_sessions
+                _gen_now = cls._session_generations.get(sid, 0)
+            if not _existed and _gen_now != _entry_generation:
+                logger.debug("[SESSION] stale set() after delete ignored: %s", sid)
+                return
             state = cls._get_state(sid)
             written: set[str] = set()
             for k, v in updates.items():
@@ -1330,10 +1381,10 @@ class SessionManager:
         # 통과하지 못하도록 세대를 전진시킨다 (_map_lock 보유 중).
         cls._bump_session_generation_locked(session_id)
 
-        # 호출자는 세션 락과 _map_lock을 함께 보유한다 (delete_session/퇴출
-        # 경로 모두). 락 보유 중 항목을 제거해도 _session_lock_ctx의 검증
-        # 재시도가 고아 락 획득을 걸러내므로 상호배제가 깨지지 않는다.
-        cls._session_locks.pop(session_id, None)
+        # The lock registry entry is dropped by the CALLER after it
+        # releases the session lock (round-11 pin): popping it here, while
+        # this thread still holds the lock, let a concurrent writer fetch
+        # a fresh lock and resurrect the session mid-delete.
 
         logger.info(f"[SESSION] 세션 삭제 완료: {session_id}")
 
@@ -1411,49 +1462,57 @@ class SessionManager:
         with cls._map_lock:
             if session_id not in cls._fallback_sessions:
                 return False
+            # Mark in-flight deletion (round-11 pin): generic set() writers
+            # arriving during the delete window must not resurrect it.
+            cls._deleting_sessions.add(session_id)
         # 세션별 락을 먼저 잡아 진행 중인 기록이 상태 해체와 경합하지 않게 한다.
         # 락 순서는 항상 세션별 락 -> _map_lock 이다 (모듈 독스트링 계약).
         mirror_keys: MutableSet[str] = set()
         pdf_path: str | None = None
         deleted = False
-        with cls._session_lock_ctx(session_id), cls._map_lock:
-            if (
-                max_idle_seconds is not None
-                and session_id in cls._fallback_sessions
-                and time.time()
-                - cls._fallback_sessions[session_id].get("last_accessed", 0)
-                <= max_idle_seconds
-            ):
-                # Became active after the cleanup snapshot: keep the session.
-                pass
-            elif session_id in cls._fallback_sessions:
-                deleted = True
-                state = cls._fallback_sessions[session_id]
-                # Remember the cleared build token outside the state dict
-                # (round-9 pin): reset_all_state recreates state under the
-                # same sid, and a late stale set() must not resurrect it.
-                # (_map_lock already held here — assign directly.)
-                _build = state.get("build_state")
-                if isinstance(_build, BuildState):
-                    cls._cleared_build_tokens[session_id] = _build.build_token
-                    while len(cls._cleared_build_tokens) > MAX_ACTIVE_SESSIONS * 4:
-                        cls._cleared_build_tokens.pop(
-                            next(iter(cls._cleared_build_tokens))
-                        )
+        try:
+            with cls._session_lock_ctx(session_id) as _held_lock, cls._map_lock:
+                if (
+                    max_idle_seconds is not None
+                    and session_id in cls._fallback_sessions
+                    and time.time()
+                    - cls._fallback_sessions[session_id].get("last_accessed", 0)
+                    <= max_idle_seconds
+                ):
+                    # Became active after the cleanup snapshot: keep the session.
+                    pass
+                elif session_id in cls._fallback_sessions:
+                    deleted = True
+                    state = cls._fallback_sessions[session_id]
+                    # Remember the cleared build token outside the state dict
+                    # (round-9 pin): reset_all_state recreates state under the
+                    # same sid, and a late stale set() must not resurrect it.
+                    # (_map_lock already held here — assign directly.)
+                    _build = state.get("build_state")
+                    if isinstance(_build, BuildState):
+                        cls._cleared_build_tokens[session_id] = _build.build_token
+                        while len(cls._cleared_build_tokens) > MAX_ACTIVE_SESSIONS * 4:
+                            cls._cleared_build_tokens.pop(
+                                next(iter(cls._cleared_build_tokens))
+                            )
 
-                # 물리적 파일 경로만 수집 (실제 삭제는 락 해제 후)
-                pdf_path = state.get("pdf_file_path")
-                if pdf_path and state.get("pdf_library_path") == pdf_path:
-                    pdf_path = None  # PDF 라이브러리 파일은 보존 정책으로 관리 (세션 정리와 분리)
+                    # 물리적 파일 경로만 수집 (실제 삭제는 락 해제 후)
+                    pdf_path = state.get("pdf_file_path")
+                    if pdf_path and state.get("pdf_library_path") == pdf_path:
+                        pdf_path = None  # PDF 라이브러리 파일은 보존 정책으로 관리 (세션 정리와 분리)
 
-                # 락 보유 상태에서 무거운 참조/그래프 thread 정리 위임.
-                # _delete_session_locked이 세션 락 항목도 함께 제거한다.
-                pdf_path = cls._delete_session_locked(
-                    session_id, pdf_path, mirror_keys_out=mirror_keys
-                )
-            else:
-                # 동시 삭제됨: 검증 락 항목만 정리한다.
-                cls._session_locks.pop(session_id, None)
+                    # 락 보유 상태에서 무거운 참조/그래프 thread 정리 위임.
+                    # _delete_session_locked이 세션 락 항목도 함께 제거한다.
+                    pdf_path = cls._delete_session_locked(
+                        session_id, pdf_path, mirror_keys_out=mirror_keys
+                    )
+                else:
+                    # 동시 삭제됨: 락 항목 정리는 락 해제 후 아래에서 수행한다.
+                    pass
+            cls._drop_session_lock(session_id, _held_lock)
+        finally:
+            with cls._map_lock:
+                cls._deleting_sessions.discard(session_id)
         cls._clear_ui_mirror(mirror_keys)
         # 물리적 PDF 삭제는 _map_lock 밖에서 수행하여, Windows 파일 락
         # 백오프(sleep) 동안 전역 세션 접근이 블로킹되지 않도록 합니다.
