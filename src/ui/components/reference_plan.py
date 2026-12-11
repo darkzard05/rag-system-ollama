@@ -342,6 +342,10 @@ def note_stream_references(
         # re-notes after a document replacement are gated separately in
         # _finalize_pdf_side_effects (round-6 pin).
         own_file_hash = peek_file_hash
+        # Read the pdf path BEFORE taking _registry_lock (round-11 pin):
+        # calling SessionManager inside the registry lock inverts the
+        # session→registry order the hydration callback uses — deadlock.
+        own_pdf_path = SessionManager.get("pdf_file_path", None, sid)
         if not own_file_hash:
             for doc in documents:
                 meta = (
@@ -401,9 +405,7 @@ def note_stream_references(
         _PREWARM_TURN_HASH[(sid, msg_id)] = own_file_hash
         if effective_generation is not None:
             _PREWARM_TURN_GEN[(sid, msg_id)] = effective_generation
-        _PREWARM_TURN_PDF_PATH[(sid, msg_id)] = SessionManager.get(
-            "pdf_file_path", None, sid
-        )
+        _PREWARM_TURN_PDF_PATH[(sid, msg_id)] = own_pdf_path
         future = _PREWARM_FUTURES.get(plan.docs_signature)
         if (
             future is None
