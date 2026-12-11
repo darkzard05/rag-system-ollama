@@ -439,6 +439,14 @@ class CoordCacheManager:
             self._write_generations.get(file_hash, 0),
         )
 
+    def _generation_stale(
+        self, file_hash: str, generation: tuple[int, int] | None
+    ) -> bool:
+        """snapshot 이후 clear가 세대를 올렸는지 (sync 저장의 진입+직전 재확인 공용)."""
+        return generation is not None and generation != (
+            self._write_generation_snapshot(file_hash)
+        )
+
     async def _insert_coords_impl(
         self,
         file_hash: str,
@@ -874,9 +882,7 @@ class CoordCacheManager:
         """
         if not file_hash or not coords:
             return False
-        if generation is not None and generation != self._write_generation_snapshot(
-            file_hash
-        ):
+        if self._generation_stale(file_hash, generation):
             logger.debug(
                 "좌표 쓰기 세대 불일치로 건너뜀 (clear 이후 항목): %s p%s",
                 file_hash,
@@ -897,6 +903,16 @@ class CoordCacheManager:
         try:
             if not COORD_CACHE_DIR.exists():
                 COORD_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            # Recheck at insert time (round-1 interrogate pin): the entry
+            # check alone leaves a schema/serialize window in which a clear
+            # commits on the owner loop and this insert resurrects the row.
+            if self._generation_stale(file_hash, generation):
+                logger.debug(
+                    "좌표 쓰기 세대 불일치로 건너뜀 (clear 이후 항목): %s p%s",
+                    file_hash,
+                    page_num,
+                )
+                return False
             conn = self._sync_write_conn()
             _ = conn.execute(
                 "INSERT OR REPLACE INTO coords (file_hash, page_num, coords, created_at) VALUES (?, ?, ?, ?)",
@@ -969,9 +985,7 @@ class CoordCacheManager:
         """
         if not file_hash or not normtext_hash:
             return False
-        if generation is not None and generation != self._write_generation_snapshot(
-            file_hash
-        ):
+        if self._generation_stale(file_hash, generation):
             logger.debug(
                 "메모 쓰기 세대 불일치로 건너뜀 (clear 이후 항목): %s p%s",
                 file_hash,
@@ -992,6 +1006,14 @@ class CoordCacheManager:
             logger.debug(f"메모 직렬화 실패 ({file_hash}, p{page_num}): {e}")
             return False
         try:
+            # Recheck at insert time — same TOCTOU window as save_coords_sync.
+            if self._generation_stale(file_hash, generation):
+                logger.debug(
+                    "메모 쓰기 세대 불일치로 건너뜀 (clear 이후 항목): %s p%s",
+                    file_hash,
+                    page_num,
+                )
+                return False
             conn = self._sync_write_conn()
             _ = conn.execute(
                 "INSERT OR REPLACE INTO annotation_memo "
