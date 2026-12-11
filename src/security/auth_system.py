@@ -135,6 +135,8 @@ class PasswordHasher:
     @staticmethod
     def hash_password(password: str, salt: str | None = None) -> tuple[str, str]:
         """비밀번호 해싱"""
+        if not isinstance(password, str):
+            raise TypeError("password must be str")
         if not salt:
             salt = secrets.token_hex(32)
 
@@ -159,6 +161,8 @@ class PasswordHasher:
         프로덕션에서 생성된 해시(예: 모듈 import 시점 부트스트랩)가 서로
         호환되도록 하기 위함이다.
         """
+        if not isinstance(password, str):
+            return False
         computed_hash, _ = PasswordHasher.hash_password(password, salt)
 
         # 시간 공격 방지 (constant-time comparison)
@@ -477,6 +481,8 @@ class AuthenticationManager:
         role: str = "user",
     ) -> bool:
         """사용자 등록"""
+        if not isinstance(password, str):
+            return False
         with self._lock:
             if user_id in self._users:
                 return False
