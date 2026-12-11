@@ -435,12 +435,11 @@ class AuthenticationManager:
             raise corrupt("sessions is not an object")
         restored_sessions: dict[str, Session] = {}
         for sid, s in sessions.items():
-            if (
-                isinstance(s, dict)
-                and "expires_at" in s
-                and not is_number(s["expires_at"])
-            ):
-                raise corrupt(f"session {sid!r} expires_at is not a number")
+            # Missing expires_at must fail closed (round-11 pin): the
+            # dataclass default would resurrect a partial/corrupt record
+            # as a freshly-valid session.
+            if not isinstance(s, dict) or not is_number(s.get("expires_at")):
+                raise corrupt(f"session {sid!r} expires_at missing or not a number")
             session: Session | None = None
             with suppress(TypeError):
                 session = Session(**s)
