@@ -117,7 +117,7 @@ async def upload_document(
     srv = _app_server_module()
     _validate_session_id(session_id)
 
-    if not file.filename or not file.filename.endswith(".pdf"):
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="PDF 파일만 업로드 가능합니다.")
 
     # Validate the body before claiming the session. A rejected upload must not
