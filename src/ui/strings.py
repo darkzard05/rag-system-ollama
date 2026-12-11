@@ -8,6 +8,8 @@ to support additional locales.
 from __future__ import annotations
 
 import ast
+import sys
+import types
 from contextvars import ContextVar
 from pathlib import Path
 
@@ -29,6 +31,21 @@ def get_lang() -> str:
 def set_lang(lang: str) -> None:
     """Switch the active UI language (current context only)."""
     _LANG_VAR.set(lang)
+
+
+class _StringsModule(types.ModuleType):
+    """Module shim: ``strings.LANG`` reads/writes route to the ContextVar."""
+
+    @property
+    def LANG(self) -> str:
+        return _LANG_VAR.get()
+
+    @LANG.setter
+    def LANG(self, value: str) -> None:
+        _LANG_VAR.set(value)
+
+
+sys.modules[__name__].__class__ = _StringsModule
 
 
 # ---------------------------------------------------------------------------
