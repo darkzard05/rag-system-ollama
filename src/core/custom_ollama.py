@@ -29,9 +29,10 @@ class DeepThinkingChatOllama(ChatOllama):
         if reasoning is None:
             reasoning = True
         model_name = str(kwargs.get("model", "")).lower()
-        if reasoning is True and any(
-            prefix in model_name for prefix in _THINKING_PREFIXES
-        ):
+        # Pass an explicit False too (round-7 interrogate pin): omitting it
+        # sent think=None and silently re-enabled the model's thinking
+        # default despite reasoning=False in config.
+        if any(prefix in model_name for prefix in _THINKING_PREFIXES):
             kwargs["reasoning"] = reasoning
         # [R1b-01] timeout을 별도 kwargs로 받아 ollama httpx 클라이언트에 주입한다.
         # ChatOllama의 최상위 'timeout' 필드는 존재하지 않아 무시되므로, Client/AsyncClient
