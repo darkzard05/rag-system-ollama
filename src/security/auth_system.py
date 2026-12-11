@@ -4,6 +4,7 @@ Task 22-2: Authentication System
 """
 
 import base64
+import copy
 import hashlib
 import hmac
 import json
@@ -734,9 +735,15 @@ class AuthenticationManager:
             return False
 
     def get_session(self, session_id: str) -> Session | None:
-        """세션 조회"""
+        """세션 조회 — 복사본 반환 (round-3 interrogate pin).
+
+        Live 객체를 그대로 돌려주면 호출자가 보유 참조를 변이해 로그아웃된
+        세션까지 되살릴 수 있다. Session 필드는 전부 스칼라라 얕은 복사로
+        소유권 경계가 끊긴다.
+        """
         with self._lock:
-            return self._sessions.get(session_id)
+            session = self._sessions.get(session_id)
+            return copy.copy(session) if session is not None else None
 
     def logout(self, session_id: str) -> bool:
         """로그아웃 (세션 비활성화 + 연결된 접근 토큰 무효화)"""
