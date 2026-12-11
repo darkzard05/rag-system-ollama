@@ -8,12 +8,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import copy
-import itertools
 import logging
-import threading
 import time
 import uuid
-import weakref
 from collections.abc import Callable
 from typing import Any, NamedTuple
 
@@ -30,6 +27,7 @@ from common.config import (
 )
 from common.constants import GRADE_MEMO_KEY
 from common.exceptions import EmptyPDFError, InsufficientChunksError, VectorStoreError
+from common.identity import stable_instance_identity
 from core.build_state import PHASE_DETAIL_KEY, BuildEvent, BuildPhase
 from core.chunking import split_documents, warm_embedding_tokenizer_async
 from core.document_processor import compute_file_hash, emit_progress, load_pdf_docs
@@ -60,40 +58,6 @@ class _CommittedFile(NamedTuple):
     file_name: str | None
 
 
-# Nameless embedder identities (round-14 pin): id() is reused when a dead
-# embedder's address is recycled by a different one, colliding pool/cache
-# namespaces. A monotonic counter (never reused) keyed by a weakref-verified
-# id() keeps one identity per live object forever.
-_NAMELESS_EMBEDDER_COUNTER = itertools.count(1)
-_NAMELESS_EMBEDDER_IDS: dict[int, tuple[str, weakref.ReferenceType[Any] | None]] = {}
-_NAMELESS_EMBEDDER_LOCK = threading.Lock()
-
-
-def _nameless_embedder_identity(embedder: Any) -> str:
-    stamped = getattr(embedder, "_nameless_pool_identity", None)
-    if isinstance(stamped, str) and stamped:
-        return stamped
-    oid = id(embedder)
-    with _NAMELESS_EMBEDDER_LOCK:
-        entry = _NAMELESS_EMBEDDER_IDS.get(oid)
-        if entry is not None:
-            identity, ref = entry
-            if ref is None or ref() is embedder:
-                return identity
-        identity = f"instance-{next(_NAMELESS_EMBEDDER_COUNTER)}"
-        try:
-            ref = weakref.ref(
-                embedder,
-                lambda _r, _oid=oid: _NAMELESS_EMBEDDER_IDS.pop(_oid, None),
-            )
-        except TypeError:
-            ref = None
-        _NAMELESS_EMBEDDER_IDS[oid] = (identity, ref)
-    with contextlib.suppress(AttributeError, TypeError):
-        embedder._nameless_pool_identity = identity  # type: ignore[attr-defined]
-    return identity
-
-
 def _embedder_identity(embedder: Any) -> str:
     """Embedder 신원 문자열 — 리트리버 풀 키의 임베더 구분자.
 
@@ -101,13 +65,13 @@ def _embedder_identity(embedder: Any) -> str:
     만나므로 한 곳에서만 파생한다. 이름이 없는 임베더는 인스턴스별 고유
     키를 쓴다 (round-9 interrogate pin): 공유 ``unknown`` 버킷은 서로 다른
     무명 임베더의 리트리버를 같은 풀 항목으로 취급하게 했다. 동일 임베더
-    객체(세션 캐시)는 동일 id로 안정적이다.
+    객체(세션 캐시)는 동일 신원으로 안정적이다.
     """
     for attr in ("model", "model_name"):
         value = getattr(embedder, attr, None)
         if isinstance(value, str) and value:
             return value
-    return _nameless_embedder_identity(embedder)
+    return stable_instance_identity(embedder)
 
 
 def _warmup_faiss_import() -> None:

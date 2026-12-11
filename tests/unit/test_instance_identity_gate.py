@@ -1,0 +1,108 @@
+"""Never derive a durable identity from ``id()``.
+
+``id(obj)`` is an address that CPython reuses after the object dies. Three
+fixes chased identities built from it: the chunker's embedding-cache namespace
+(``e76571d``), the embedder retriever-pool key (``8adf53d``), and the
+reuse-proof replacement for both (``0b70191``). A recycled address made a new
+embedder inherit a dead one's pool/cache entries.
+
+Every nameless identity now comes from ``common.identity
+.stable_instance_identity`` (monotonic token + weakref check). This gate fails
+an f-string that formats ``id()`` and pins both production call sites.
+"""
+
+from __future__ import annotations
+
+import ast
+import pathlib
+import textwrap
+import weakref
+
+import common.identity as identity_mod
+from common.identity import stable_instance_identity
+
+_SRC_ROOT = pathlib.Path(__file__).resolve().parents[2] / "src"
+_HELPER = pathlib.Path("common") / "identity.py"
+
+
+class _Embedder:
+    """Minimal weakref-able object with an instance dict (like an embedder)."""
+
+
+def _calls_builtin_id(node: ast.AST) -> bool:
+    return any(
+        isinstance(child, ast.Call)
+        and isinstance(child.func, ast.Name)
+        and child.func.id == "id"
+        for child in ast.walk(node)
+    )
+
+
+def _id_identity_violations(source: str) -> list[str]:
+    """Return one message per f-string that formats a call to ``id()``."""
+    problems: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.JoinedStr):
+            continue
+        if any(
+            isinstance(value, ast.FormattedValue) and _calls_builtin_id(value.value)
+            for value in node.values
+        ):
+            problems.append(f"line {node.lineno}: id()-derived f-string")
+    return problems
+
+
+def test_no_src_identity_is_formatted_from_id() -> None:
+    problems: list[str] = []
+    for path in _SRC_ROOT.rglob("*.py"):
+        rel = path.relative_to(_SRC_ROOT)
+        if rel == _HELPER:
+            continue
+        for problem in _id_identity_violations(path.read_text(encoding="utf-8")):
+            problems.append(f"{rel}: {problem}")
+    assert not problems, (
+        "Use common.identity.stable_instance_identity(obj) instead of "
+        f"formatting id(); id() is recycled: {problems}"
+    )
+
+
+def test_nameless_sites_use_the_shared_identity() -> None:
+    pipeline = (_SRC_ROOT / "core" / "pipeline_builder.py").read_text(encoding="utf-8")
+    chunker = (_SRC_ROOT / "core" / "semantic_chunker.py").read_text(encoding="utf-8")
+    assert "stable_instance_identity(embedder)" in pipeline
+    assert "stable_instance_identity(self)" in chunker
+
+
+def test_same_object_gets_a_stable_identity() -> None:
+    obj = _Embedder()
+    assert stable_instance_identity(obj) == stable_instance_identity(obj)
+
+
+def test_distinct_objects_get_distinct_identities() -> None:
+    assert stable_instance_identity(_Embedder()) != stable_instance_identity(
+        _Embedder()
+    )
+
+
+def test_recycled_address_gets_a_new_identity() -> None:
+    """A registry entry pointing at a different object is not reused."""
+    first = _Embedder()
+    first_identity = stable_instance_identity(first)
+    second = _Embedder()
+    # Simulate the address of ``second`` still carrying ``first``'s entry.
+    identity_mod._IDENTITIES[id(second)] = (
+        first_identity,
+        weakref.ref(first),
+    )
+    assert stable_instance_identity(second) != first_identity
+
+
+def test_gate_rejects_the_pre_fix_implementations() -> None:
+    old_pipeline = textwrap.dedent(
+        """
+        return f"instance-{id(embedder)}"
+        """
+    )
+    old_chunker = 'self.model_name = f"instance-{id(self)}"'
+    assert _id_identity_violations(old_pipeline)
+    assert _id_identity_violations(old_chunker)
