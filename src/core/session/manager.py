@@ -237,8 +237,14 @@ class SessionManager:
         with cls._map_lock:
             return cls._session_locks.get(session_id)
 
+    @staticmethod
+    def _canonical_sid(sid: Any) -> str:
+        """Session id identity is its string form (round-7/8 pins)."""
+        return sid if isinstance(sid, str) else str(sid)
+
     @classmethod
     def _session_lock_ctx(cls, sid: str, create: bool = True):
+        sid = cls._canonical_sid(sid)
         """삭제-후-재생성 경합에도 상호배제가 깨지지 않는 세션 락 컨텍스트.
 
         락 객체를 페치한 뒤 획득할 수 있는데, 그 사이에 삭제가 항목을
@@ -293,7 +299,7 @@ class SessionManager:
         """
         sid = _session_id_var.get()
         if sid and sid != "default":
-            return sid
+            return cls._canonical_sid(sid)
 
         if cls._is_streamlit_running():
             try:
@@ -610,7 +616,7 @@ class SessionManager:
         유지하여 concurrent set()/add_message() 등으로부터 원자적 읽기를 보장합니다.
         잠금 순서: _acquire_lock(sid) → _map_lock (add_message/add_status_log과 일관).
         """
-        sid = session_id or cls.get_session_id()
+        sid = cls._canonical_sid(session_id or cls.get_session_id())
 
         with cls._session_lock_ctx(sid, create=create) as lock:
             if lock is None:
@@ -655,7 +661,7 @@ class SessionManager:
         반환하며 값은 get()와 동일하게 복사한다. 폴백 저장소만 읽는다
         (엔진 등 SSoT 전용 키의 원자 스냅샷이 목적).
         """
-        sid = session_id or cls.get_session_id()
+        sid = cls._canonical_sid(session_id or cls.get_session_id())
         result: dict[str, Any] = {}
         with cls._session_lock_ctx(sid, create=False) as lock:
             if lock is None:
