@@ -207,9 +207,13 @@ def create_vector_store(
 
     # [수정] IVF/SQ 기법은 데이터 분포 학습(Train)이 필수이므로 조건부로 호출
     # [일관성] 중복 호출을 피하고 한 번만 확실하게 훈련
+    # Train on the same (normalized) vectors that get added below
+    # (round-3 interrogate pin): training SQ8 on raw vectors while adding
+    # normalized ones fit the codebook to the wrong scale and silently
+    # killed recall for small-norm clusters.
     if any(x in index_type for x in ["IVF", "SQ"]):
         logger.info(f"[FAISS] 인덱스 분포 학습 중... ({index_type})")
-        index.train(vectors)
+        index.train(index_vectors)
 
     # [R3a-02] IVF 검색 파라미터 nprobe 설정 — FAISS 기본값 1은 전체 nlist 중
     # 단 1개 셀만 탐색해 리콜 붕괴. nprobe=min(config, nlist) 상한으로 가드.
