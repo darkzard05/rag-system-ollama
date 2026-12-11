@@ -987,19 +987,51 @@ class EmbeddingBasedSemanticChunker:
         clean_title = re.sub(r"[#\*_]", "", clean_title)
         return clean_title[:150]
 
+    @staticmethod
+    def _normalized_chunk_text(text: Any) -> str:
+        return " ".join(str(text).split()).casefold()
+
+    @staticmethod
+    def _chunk_spans_overlap(a: dict, b: dict) -> bool:
+        try:
+            return float(a["start"]) < float(b["end"]) and float(b["start"]) < float(
+                a["end"]
+            )
+        except (KeyError, TypeError, ValueError):
+            return False
+
     def _prune_duplicates(
         self, chunks: list[dict], threshold: float = 0.98
     ) -> list[dict]:
-        """임베딩 벡터 기반으로 유사도가 높은 중복 청크를 제거합니다."""
+        """임베딩 벡터 기반으로 유사도가 높은 중복 청크를 제거합니다.
+
+        Vector similarity alone is not duplication (round-14 pin): a chunk
+        with different text (a permuted passage, a different table row) can
+        exceed 0.98 cosine and must keep its own section/span in the index.
+        A duplicate also requires shared provenance: identical/contained
+        normalized text, or the same section with overlapping spans (the
+        boundary-shift duplicate the normalized-cosine test pins, whose
+        sentence ranges overlap even though word order differs).
+        """
         if not chunks:
             return []
 
         pruned = [chunks[0]]
         for i in range(1, len(chunks)):
             current_vec = chunks[i]["vector"]
+            current_text = self._normalized_chunk_text(chunks[i].get("text", ""))
             is_dup = False
 
             for prev in pruned[-3:]:
+                prev_text = self._normalized_chunk_text(prev.get("text", ""))
+                contained = bool(current_text) and (
+                    current_text in prev_text or prev_text in current_text
+                )
+                same_section_overlap = prev.get("current_section") == chunks[i].get(
+                    "current_section"
+                ) and self._chunk_spans_overlap(prev, chunks[i])
+                if not (contained or same_section_overlap):
+                    continue
                 sim = cosine_similarity(current_vec, prev["vector"])
                 if sim > threshold:
                     is_dup = True
