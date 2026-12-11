@@ -25,7 +25,7 @@ GRADE_MEMO_KEY = "grade_decision_memo"
 # 때만 본문 섹션("Reference Frame Transformation" 등)을 참고문헌으로
 # 오인하지 않는다 (round-5 interrogate pin).
 REFERENCE_SECTION_PATTERN = re.compile(
-    r"^\s*(?:\d+\s*[.)]\s*)?(?:references?|bibliography)\s*[:.\-]?\s*$",
+    r"^\s*(?:\d+\s*[.)]\s*)?(?:references?|bibliography)[\s.:–—-]*\d*[\s.:–—-]*$",
     re.IGNORECASE,
 )
 

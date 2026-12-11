@@ -496,11 +496,14 @@ def _postprocess_metadata(split_docs: list[Document]) -> None:
             or doc.metadata.get("current_section", "")
         ).lower()
 
+        # Tier1 P0-3a + round-9 pin: substring heading matches ("# reference"
+        # inside "# Reference Frame Transformation") must not open the
+        # reference region — the first heading line itself must BE a
+        # reference section title (single source is_reference_section).
+        _first_line = content_lower.split("\n", 1)[0].strip().lstrip("#").strip()
         is_ref_marker = (
-            any(kw in content_lower[:50] for kw in ref_keywords)
-            # Tier1 P0-3a: 부분문자열 매칭("refer" in section)은 "Preferred Methods",
-            # "Referred" 등을 오탐한다. 섹션명 자체가 참고문헌일 때만 판정한다
-            # (단일 진원 common.constants.is_reference_section).
+            is_reference_section(_first_line)
+            or _first_line == "참고문헌"
             or is_reference_section(section_lower)
         )
         if ref_start_idx is None and is_ref_marker:
