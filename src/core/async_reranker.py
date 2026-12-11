@@ -182,10 +182,14 @@ class AsyncSemanticReranker:
         """
         model = _embedder_cache_namespace(self.embedder)
         key = f"{model}:{_text_hash(query)}"
-        cached = self._query_emb_cache.get(key)
-        if cached is not None:
-            self._query_emb_cache.move_to_end(key)
-            return cached
+        # Nameless embedders bypass the shared caches entirely
+        # (round-4 interrogate pin): the "" namespace would otherwise be
+        # shared by every nameless embedder, poisoning cross-embedder reuse.
+        if model:
+            cached = self._query_emb_cache.get(key)
+            if cached is not None:
+                self._query_emb_cache.move_to_end(key)
+                return cached
 
         from core.resource_manager import get_resource_manager
 
@@ -195,10 +199,11 @@ class AsyncSemanticReranker:
         vec_np = _normalize_embedding(vec, 0)
         if vec_np is None:
             raise ValueError("invalid query embedding")
-        self._query_emb_cache[key] = vec_np
-        self._query_emb_cache.move_to_end(key)
-        if len(self._query_emb_cache) > _QUERY_EMB_CACHE_MAX:
-            self._query_emb_cache.popitem(last=False)
+        if model:
+            self._query_emb_cache[key] = vec_np
+            self._query_emb_cache.move_to_end(key)
+            if len(self._query_emb_cache) > _QUERY_EMB_CACHE_MAX:
+                self._query_emb_cache.popitem(last=False)
         return vec_np
 
     async def _get_doc_embeddings(
@@ -225,8 +230,13 @@ class AsyncSemanticReranker:
                     vecs[i] = meta_np
                     continue
 
-            # 2. Module-level persistent cache
-            cached_vec = _get_cached_emb(content, model, text_hash=content_hash)
+            # 2. Module-level persistent cache (skipped for nameless
+            # embedders — see _get_query_embedding).
+            cached_vec = (
+                _get_cached_emb(content, model, text_hash=content_hash)
+                if model
+                else None
+            )
             if cached_vec is not None:
                 cached_np = _normalize_embedding(cached_vec, dim)
                 if cached_np is not None:
@@ -299,9 +309,10 @@ class AsyncSemanticReranker:
                 vec_list = vec_np.tolist()
                 documents[idx].metadata["embedding_vector"] = vec_list
                 documents[idx].metadata["embedding_text_hash"] = c_hash
-                _set_cached_emb(
-                    documents[idx].page_content, vec_list, model, text_hash=c_hash
-                )
+                if model:
+                    _set_cached_emb(
+                        documents[idx].page_content, vec_list, model, text_hash=c_hash
+                    )
 
         # 모든 벡터가 None이 아닌지 확인 (vecs[0]이 None일 수 있어 like 금지)
         fill_dim = dim
