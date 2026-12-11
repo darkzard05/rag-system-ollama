@@ -29,7 +29,9 @@ auth_scheme = HTTPBearer()
 auth_manager = AuthenticationManager()
 
 # --- 세션/파일 소유권 레지스트리 ---
-# session_id -> (소유 user_id, 바인딩 시각 epoch).
+# session_id -> (소유 user_id, 바인딩 시각 epoch, 바인딩 시점 세션 세대).
+# 세대는 퇴출/삭제 시 전진하므로, 세션이 사라진 낡은 예약을 새 세대와
+# 구분할 수 있다 (round-2 interrogate pin).
 # file_hash -> (첫 업로더, 바인딩 시각 epoch, 동일 바이트를 업로드한 사용자 집합).
 # 파일은 내용 주소이므로 같은 해시를 올린 모든 사용자가 같은 파일을 볼 수 있다.
 _OWNER_TTL_SECONDS = 7 * 24 * 3600
@@ -42,7 +44,7 @@ MAX_SESSION_ID_LENGTH = 64
 # 스캔 폴백 상한: 캐시 미스 요청당 전수 해시 연산(DoS 앰프) 방지
 _PDF_SCAN_FALLBACK_LIMIT = 200
 
-_session_owners: dict[str, tuple[str, float]] = {}
+_session_owners: dict[str, tuple[str, float, int]] = {}
 _FileOwnerEntry = tuple[str, float, frozenset[str]]
 _file_owners: dict[str, _FileOwnerEntry] = {}
 _owners_lock = threading.RLock()
@@ -118,22 +120,65 @@ async def get_session_context(x_session_id: str | None = Header(None)) -> str:
     return sid
 
 
+def _current_session_generation(session_id: str) -> int:
+    """Session lifecycle generation now (0 when the session never existed)."""
+    try:
+        from core.session import SessionManager
+
+        return int(SessionManager.get_session_generation(session_id))
+    except (AttributeError, TypeError, ValueError):
+        return 0
+
+
+def _owner_entry_is_stale(session_id: str, entry: tuple[Any, ...]) -> bool:
+    """True when the reservation's session generation has moved on.
+
+    Eviction/deletion bumps the SessionManager generation; a reservation
+    stamped with an older generation (and no live session) no longer
+    guards anything and must not block a fresh claim forever
+    (round-2 interrogate pin). A just-bound entry whose session init is
+    still pending carries the *current* generation, so concurrent claims
+    keep losing there.
+    """
+    if len(entry) <= 2:
+        return False
+    stored_generation = entry[2]
+    if not isinstance(stored_generation, int):
+        return False
+    if stored_generation == _current_session_generation(session_id):
+        return False
+    try:
+        from core.session import SessionManager
+
+        return not SessionManager.session_exists(session_id)
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+
 def _bind_session_owner(session_id: str, user_id: str) -> None:
     """Claim an unbound session for ``user_id`` (the only claim site).
 
     A concurrent claim by another user that lands between this handler's
     ``_authorize_session`` and this bind must lose here (round-1
     interrogate pin): silently keeping the first owner let the loser build
-    into the winner's session. Same-user re-bind stays a no-op.
+    into the winner's session. Same-user re-bind stays a no-op. A foreign
+    reservation whose session generation has moved on (evicted/deleted)
+    is reclaimable instead of blocking the id indefinitely.
     """
     with _owners_lock:
         entry = _session_owners.get(session_id)
         if entry is not None and entry[0] != user_id:
-            raise HTTPException(
-                status_code=403, detail="다른 사용자의 세션에 접근할 수 없습니다."
-            )
+            if not _owner_entry_is_stale(session_id, entry):
+                raise HTTPException(
+                    status_code=403, detail="다른 사용자의 세션에 접근할 수 없습니다."
+                )
+            entry = None
         if entry is None:
-            _session_owners[session_id] = (user_id, time.time())
+            _session_owners[session_id] = (
+                user_id,
+                time.time(),
+                _current_session_generation(session_id),
+            )
 
 
 def _reject_foreign_session_owner(session_id: str, user_id: str) -> None:
@@ -166,6 +211,10 @@ def _authorize_session(session_id: str, user_id: str) -> None:
     with _owners_lock:
         entry = _session_owners.get(session_id)
         if entry is not None:
+            if entry[0] != user_id and _owner_entry_is_stale(session_id, entry):
+                # Reservation outlived its session (evicted/deleted): the
+                # id is claimable again at _bind_session_owner.
+                return
             owner = entry[0]
         else:
             # 살아 있는 세션의 소유권이 TTL 스윕으로 사라진 경우, 최초 사용자로
@@ -267,7 +316,9 @@ def _sweep_stale_owners() -> None:
     file_ttl = _PDF_RETENTION_DAYS * 24 * 3600
     with _owners_lock:
         for session_id, entry in list(_session_owners.items()):
-            if now - entry[1] > _OWNER_TTL_SECONDS:
+            if now - entry[1] > _OWNER_TTL_SECONDS or _owner_entry_is_stale(
+                session_id, entry
+            ):
                 del _session_owners[session_id]
         storage = Path(_app_server_module().PDF_STORAGE_DIR)
         for file_hash, file_entry in list(_file_owners.items()):
