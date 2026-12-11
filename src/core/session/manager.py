@@ -863,6 +863,16 @@ class SessionManager:
 
             kwargs["documents"] = to_lean_documents(kwargs["documents"])
 
+        # Copy caller-owned containers on the way in (round-3 interrogate
+        # pin), mirroring get_messages' one-level read copy: without this,
+        # post-call mutation of the caller's citations list/dicts rewrote
+        # the stored SSoT message. Opaque values (Document 등)는 그대로 둔다.
+        for key, value in list(kwargs.items()):
+            if type(value) is list:
+                kwargs[key] = [dict(v) if type(v) is dict else v for v in value]
+            elif type(value) is dict:
+                kwargs[key] = dict(value)
+
         # Hold the per-session lock across the entire read-modify-write cycle
         # to prevent TOCTOU races with concurrent state["messages"] mutations.
         with cls._session_lock_ctx(sid):
