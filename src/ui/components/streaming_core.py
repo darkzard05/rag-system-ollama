@@ -706,7 +706,9 @@ def merge_citations_add(
     items_malformed = not isinstance(items, (list, tuple))
     if items_malformed:
         items = []
-    items = [it for it in items if isinstance(it, dict)]
+    # Items are positional (round-12 pin): non-dict entries keep their
+    # slot and are skipped at write time below — filtering them here
+    # shifts every later item into the wrong citation slot.
     base: int = 0
     base_valid = True
     if isinstance(base_index, bool):
@@ -742,11 +744,19 @@ def merge_citations_add(
     )
     if malformed_batch:
         items = []
-    if valid_ids is not None:
-        items = [it for it in items if str(it.get("doc_id")) in valid_ids]
     merged = list(incr)
     for i, item in enumerate(items):
+        # Slot-preserving skips (round-12 pin): invalid/foreign items
+        # consume their position without writing.
+        if not isinstance(item, dict):
+            continue
+        if valid_ids is not None and str(item.get("doc_id")) not in valid_ids:
+            continue
         idx = base + i
+        # Pad skipped slots with {} placeholders so later items keep their
+        # absolute positions (round-12 pin) instead of appending early.
+        while len(merged) < idx:
+            merged.append({})
         if idx < len(merged):
             merged[idx] = item
         else:

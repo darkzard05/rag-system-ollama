@@ -113,13 +113,15 @@ def test_valid_batches_normalize_to_the_wire_contract() -> None:
     payload = {
         "items": [{"doc_id": "d"}, "oops", {"doc_id": "e"}],
         "base_index": 1.0,
-        "arr_len": 3,
+        "arr_len": 4,
         "attempt": 2,
     }
+    # Non-dict items keep their slot as {} placeholders (round-12 pin):
+    # filtering them would shift later items into wrong citation slots.
     assert normalize_citations_add(payload) == {
-        "items": [{"doc_id": "d"}, {"doc_id": "e"}],
+        "items": [{"doc_id": "d"}, {}, {"doc_id": "e"}],
         "base_index": 1,
-        "arr_len": 3,
+        "arr_len": 4,
         "attempt": 2,
     }
     # Authoritative empty shrink stays valid: items=[], arr_len=0.

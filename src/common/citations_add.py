@@ -33,8 +33,9 @@ def normalize_citations_add(payload: object) -> dict[str, Any] | None:
     ``arr_len`` is missing, a bool, a non-integral float or other non-int,
     or smaller than ``base_index + len(items)`` (the producer invariant).
     A missing ``arr_len`` must never default to ``0``: that would turn an
-    omission into an authoritative shrink-to-zero at the consumer. Non-dict
-    items are filtered, integral-float ``base_index``/``arr_len`` coerce to
+    omission into an authoritative shrink-to-zero at the consumer. Items
+    stay positional (non-dict entries are skipped by consumers without
+    renumbering), integral-float ``base_index``/``arr_len`` coerce to
     int, and a non-int or negative ``attempt`` degrades to ``0`` — mirroring
     the consumer merge.
     """
@@ -43,7 +44,10 @@ def normalize_citations_add(payload: object) -> dict[str, Any] | None:
     items_raw = payload.get("items")
     if not isinstance(items_raw, (list, tuple)):
         return None
-    items = [item for item in items_raw if isinstance(item, dict)]
+    # Keep items positionally intact (round-12 pin): non-dict entries
+    # become {} placeholders so later items keep their slots at the
+    # consumer merge instead of shifting into wrong positions.
+    items = [item if isinstance(item, dict) else {} for item in items_raw]
 
     base_raw = payload.get("base_index", 0)
     if isinstance(base_raw, bool):
