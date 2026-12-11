@@ -165,7 +165,9 @@ class AsyncSemanticReranker:
             # the context the caller asked to bound.
             return documents[:top_k], [0.0] * min(top_k, len(documents))
 
-        ranked_indices = np.argsort(similarities)[::-1][:top_k]
+        # Stable descending sort (round-10 pin): argsort()[::-1] reverses
+        # ties, evicting head candidates from top_k on equal scores.
+        ranked_indices = np.argsort(-np.asarray(similarities), kind="stable")[:top_k]
         ranked_docs = [documents[i] for i in ranked_indices]
         ranked_scores = [float(similarities[i]) for i in ranked_indices]
 
