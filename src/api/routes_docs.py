@@ -255,8 +255,10 @@ async def upload_document(
         )
         # The viewer caches total_pages per document; a replaced document
         # must not inherit the previous file's page count (round-6 pin).
-        srv.SessionManager.delete("total_pages", session_id=session_id)
-        srv.SessionManager.delete("total_pages_file_hash", session_id=session_id)
+        _sm_delete = getattr(srv.SessionManager, "delete", None)
+        if callable(_sm_delete):
+            _sm_delete("total_pages", session_id=session_id)
+            _sm_delete("total_pages_file_hash", session_id=session_id)
         logger.info(
             f"[API] 문서 인덱싱 완료: {file.filename} (Session: {session_id}, Cache: {cache_used})"
         )

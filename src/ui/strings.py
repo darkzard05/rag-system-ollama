@@ -44,6 +44,10 @@ class _StringsModule(types.ModuleType):
     def LANG(self, value: str) -> None:
         _LANG_VAR.set(value)
 
+    @LANG.deleter
+    def LANG(self) -> None:
+        _LANG_VAR.set("en")
+
 
 sys.modules[__name__].__class__ = _StringsModule
 
