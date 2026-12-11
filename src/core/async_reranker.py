@@ -85,7 +85,10 @@ def _get_cached_emb(
     h = f"{model}:{h_val}"
     if h in _doc_emb_cache:
         _doc_emb_cache.move_to_end(h)  # LRU refresh
-        return _doc_emb_cache[h]
+        # Copy on the way out (round-3 interrogate pin): callers write the
+        # returned list into doc.metadata, and mutating that alias used to
+        # poison the shared module cache for every later rerank.
+        return list(_doc_emb_cache[h])
     return None
 
 
@@ -94,7 +97,7 @@ def _set_cached_emb(
 ) -> None:
     h_val = text_hash if text_hash is not None else _text_hash(text)
     h = f"{model}:{h_val}"
-    _doc_emb_cache[h] = vec
+    _doc_emb_cache[h] = list(vec)
     _doc_emb_cache.move_to_end(h)
     if len(_doc_emb_cache) > _DOC_EMB_CACHE_MAX:
         _doc_emb_cache.popitem(last=False)
