@@ -306,8 +306,10 @@ def _evict_if_needed_locked() -> None:
         if not _evictable:
             break
         _PREWARM_SESSION_SEQ.pop(_evictable[0])
-    while len(_PREWARM_SESSION_RESET_GEN) > _MAX_SESSION_SEQS:
-        _PREWARM_SESSION_RESET_GEN.pop(next(iter(_PREWARM_SESSION_RESET_GEN)))
+    # _PREWARM_SESSION_RESET_GEN is deliberately never evicted (round-15
+    # pin): FIFO-evicting a reset seal reopens the stale rebind it exists
+    # to close once per-turn tombstones are also gone. One small int per
+    # ever-reset session is the accepted cost.
 
 
 def _discard_subscriptions_locked(docs_signature: str) -> None:
