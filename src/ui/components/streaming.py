@@ -330,6 +330,10 @@ def consume_stream_into_message(
     반환: 영속화된 어시스턴트 메시지 dict (실패 시 error 필드 포함).
     """
     resolved_id: str = msg_id or str(uuid.uuid4())
+    # Bind this turn's prewarm hydration to the generation at consume
+    # start: late events from this worker after a conversation reset must
+    # not re-capture the post-reset generation (round-2 interrogate pin).
+    stream_generation = SessionManager.get_session_generation(sid)
 
     # 플레이스홀더 타입 결정: 호출자가 전달한 기존 메시지가 streaming이면
     # streaming을 유지한다(타임라인 스트리밍 브랜치 일관성). 그 외에는
@@ -434,6 +438,7 @@ def consume_stream_into_message(
                             documents,
                             citations,
                             extractor=extract_annotations_from_docs,
+                            turn_generation=stream_generation,
                         )
                 elif ev.type == "metrics":
                     metrics = ev.payload["metrics"]
@@ -446,6 +451,7 @@ def consume_stream_into_message(
                         documents,
                         citations,
                         extractor=extract_annotations_from_docs,
+                        turn_generation=stream_generation,
                     )
                 elif ev.type == "citations_add":
                     incr_citations, incr_attempt = _merge_citations_add_payload(
@@ -458,6 +464,7 @@ def consume_stream_into_message(
                         documents,
                         citations,
                         extractor=extract_annotations_from_docs,
+                        turn_generation=stream_generation,
                     )
                 # "message"는 위 content 분기에서 이미 처리됨 (payload 미사용)
             _emit(False)

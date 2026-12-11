@@ -626,11 +626,17 @@ def _clear_aux_state(sid: str) -> None:
 
 
 def _note_reference_prewarm(
-    sid: str, msg_id: str, documents: list[Any], citations: list[Any]
+    sid: str,
+    msg_id: str,
+    documents: list[Any],
+    citations: list[Any],
+    turn_generation: int | None = None,
 ) -> None:
     """Task3 prefetch 훅: 실패해도 스트리밍을 깨지 않는다."""
     try:
-        note_stream_references(sid, msg_id, documents, citations)
+        note_stream_references(
+            sid, msg_id, documents, citations, turn_generation=turn_generation
+        )
     except (RuntimeError, TypeError, ValueError, AttributeError) as exc:
         logger.debug("[PREFETCH] prewarm 훅 생략: %s", exc)
 
@@ -833,6 +839,9 @@ def _content_generator(
         _last_reported_status = text
         on_status(text, _clock() - _t_status_start)
 
+    # 스트림 시작 세대: 이 턴의 prewarm 하이드레이션을 이 생명주기 구간에 묶는다.
+    _stream_generation = SessionManager.get_session_generation(sid)
+
     # 초기 aux state 기록 — 첫 청크 전 중단 시 빈 expander 방지
     _write_aux_state(
         sid,
@@ -920,7 +929,9 @@ def _content_generator(
                         msg_id,
                         len(documents),
                     )
-                _note_reference_prewarm(sid, msg_id, documents, citations)
+                _note_reference_prewarm(
+                    sid, msg_id, documents, citations, _stream_generation
+                )
             if chunk.performance:
                 metrics = chunk.performance
             citations_add = getattr(chunk, "citations_add", None)
@@ -942,13 +953,17 @@ def _content_generator(
                 if not _prewarm_first_add_done:
                     _prewarm_first_add_done = True
                     logger.info("[PREWARM] submit reason=first_add msg_id=%s", msg_id)
-                    _note_reference_prewarm(sid, msg_id, documents, citations)
+                    _note_reference_prewarm(
+                        sid, msg_id, documents, citations, _stream_generation
+                    )
                     if (_clock() - _t_status_start) > 5.0:
                         _prewarm_elapsed_done = True
                 elif not _prewarm_elapsed_done and (_clock() - _t_status_start) > 5.0:
                     _prewarm_elapsed_done = True
                     logger.info("[PREWARM] submit reason=elapsed_5s msg_id=%s", msg_id)
-                    _note_reference_prewarm(sid, msg_id, documents, citations)
+                    _note_reference_prewarm(
+                        sid, msg_id, documents, citations, _stream_generation
+                    )
                 else:
                     logger.debug("[PREWARM] skip middle increment msg_id=%s", msg_id)
             if getattr(chunk, "citations", None) is not None:
@@ -962,7 +977,9 @@ def _content_generator(
                     _t_citations - _t_tok,
                 )
                 logger.info("[PREWARM] submit reason=final msg_id=%s", msg_id)
-                _note_reference_prewarm(sid, msg_id, documents, citations)
+                _note_reference_prewarm(
+                    sid, msg_id, documents, citations, _stream_generation
+                )
             if on_aux is not None:
                 # [최적화] 스냅샷을 길이 비교로 저렴하게 구성하고, _aux_state는
                 # 실제 갱신이 있을 때만 늦게 생성(Lazy)한다. thought는 50자

@@ -292,6 +292,7 @@ def note_stream_references(
     citations: list[dict[str, Any]],
     *,
     extractor: Callable[[list[Any]], list[dict[str, Any]]] | None = None,
+    turn_generation: int | None = None,
 ) -> ReferencePlan | None:
     """sources/citations 이벤트에서 플랜 계산 + prewarm 1회 제출.
 
@@ -312,28 +313,6 @@ def note_stream_references(
 
         # 빠른 검사: 이미 플랜이 등록되어 있고 인용과 문서 수가 동일한 경우 재계산 바이패스
         peek_file_hash = SessionManager.get("file_hash", None, sid)
-        # Discarded turns stay discarded (round-2 interrogate pin): a late
-        # sources/citations event from a pre-reset worker must not re-arm a
-        # tombstoned turn — overwrite of the -1 tombstone re-registered the
-        # stale turn with the post-reset generation/sequence, hydrating
-        # old-document coordinates onto the fresh timeline/document.
-        with _registry_lock:
-            if _PREWARM_TURN_FUTURE.get((sid, msg_id)) == -1:
-                return None
-        # Document binding: documents stamped with a different file_hash
-        # than the session's current document belong to a replaced
-        # document (late event from the previous file's turn); arming them
-        # would stamp the new hash onto old coordinates at hydration.
-        if peek_file_hash:
-            for doc in documents:
-                meta = (
-                    doc.get("metadata")
-                    if isinstance(doc, dict)
-                    else getattr(doc, "metadata", None)
-                )
-                doc_hash = meta.get("file_hash") if isinstance(meta, dict) else None
-                if doc_hash and doc_hash != peek_file_hash:
-                    return None
         with _registry_lock:
             existing_plan = _ACTIVE_PLANS.get((sid, msg_id))
             existing_registry_hash = (
@@ -403,7 +382,13 @@ def note_stream_references(
         file_hash = own_file_hash
 
     _attach_prewarm_done_callback(
-        future, sid, msg_id, plan.docs_signature, plan.plan_hash, file_hash
+        future,
+        sid,
+        msg_id,
+        plan.docs_signature,
+        plan.plan_hash,
+        file_hash,
+        turn_generation=turn_generation,
     )
     return plan
 
@@ -415,6 +400,8 @@ def _attach_prewarm_done_callback(
     docs_signature: str,
     plan_hash: str,
     file_hash: str | None,
+    *,
+    turn_generation: int | None = None,
 ) -> None:
     """공유 future에 턴별 done 콜백을 한 번만 부착한다.
 
@@ -434,7 +421,13 @@ def _attach_prewarm_done_callback(
 
     try:
         pre_persistence = not (SessionManager.get("messages", [], sid) or [])
-        turn_generation = SessionManager.get_session_generation(sid)
+        if turn_generation is None:
+            # Stream-start generation supplied by the streaming consumer
+            # binds the turn to its own lifecycle segment: a late event
+            # from a pre-reset worker re-noting after the reset must not
+            # re-capture the post-reset generation and hydrate stale
+            # coordinates (round-2 interrogate pin, corrected layer).
+            turn_generation = SessionManager.get_session_generation(sid)
     except (AttributeError, TypeError, ValueError):
         pre_persistence = False
         turn_generation = None
