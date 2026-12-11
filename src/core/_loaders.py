@@ -746,9 +746,14 @@ def _keep_alive_seconds() -> int:
     OllamaEmbeddings.keep_alive는 ``int | None`` 타입이므로 문자열을 그대로
     넘기면 pydantic 검증 오류가 발생한다. 파싱 실패 시 600초(10분)로 폴백한다.
     """
-    match = re.fullmatch(r"(\d+)m", OLLAMA_KEEP_ALIVE.strip())
-    if match:
-        return int(match.group(1)) * 60
+    raw = OLLAMA_KEEP_ALIVE.strip()
+    # Ollama durations: 30s / 10m / 1h30m composites (round-13 pin).
+    parts = re.findall(r"(\d+)(h|m|s)", raw)
+    if parts and "".join(n + u for n, u in parts) == raw:
+        multipliers = {"h": 3600, "m": 60, "s": 1}
+        return sum(int(n) * multipliers[u] for n, u in parts)
+    if re.fullmatch(r"\d+", raw):
+        return int(raw)
     return 600
 
 
