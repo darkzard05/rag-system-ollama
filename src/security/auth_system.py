@@ -27,6 +27,27 @@ from security import crypto_utils
 logger = logging.getLogger(__name__)
 
 
+def _is_finite_number(value: Any, *, strictly_positive: bool = False) -> bool:
+    """True only for a finite, non-bool number (optionally > 0).
+
+    Every auth expiry boundary — JWT ``exp``, ``expires_in``, ``Token``,
+    persisted state — uses this one check. Inline ``isinstance`` checks
+    drifted four times (``a026c35``, ``2eae3d9``, ``4b92bd1``, ``61c2075``):
+    a non-finite value compares False against every deadline, so NaN/Infinity
+    tokens never expired, and a huge int raised OverflowError inside
+    ``math.isfinite``.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        finite = math.isfinite(value)
+    except OverflowError:
+        return False
+    if not finite:
+        return False
+    return value > 0 if strictly_positive else True
+
+
 class TokenType(Enum):
     """토큰 타입"""
 
@@ -54,7 +75,7 @@ class Token:
         """만료 여부 (비유한 expires_at는 만료로 취급 — 영구 유효 방지)."""
         if not self.expires_at:
             return False
-        if isinstance(self.expires_at, float) and not math.isfinite(self.expires_at):
+        if not _is_finite_number(self.expires_at):
             return True
         return time.time() > self.expires_at
 
@@ -325,11 +346,7 @@ class SimpleJWT:
             # 만료 확인 — 비유한 exp는 거부한다 (round-13 pin): NaN/Infinity
             # 와의 비교는 항상 False라 영원히 유효한 토큰이 된다.
             exp = payload.get("exp")
-            if (
-                isinstance(exp, bool)
-                or not isinstance(exp, (int, float))
-                or not math.isfinite(exp)
-            ):
+            if not _is_finite_number(exp):
                 return None
             if exp < time.time():
                 return None
@@ -342,11 +359,7 @@ class SimpleJWT:
 
 def _valid_expires_in(expires_in: Any) -> bool:
     """expires_in must be None or a finite positive number (round-10 pin)."""
-    if expires_in is None:
-        return True
-    if isinstance(expires_in, bool) or not isinstance(expires_in, (int, float)):
-        return False
-    return math.isfinite(expires_in) and expires_in > 0
+    return expires_in is None or _is_finite_number(expires_in, strictly_positive=True)
 
 
 class AuthenticationManager:
@@ -416,7 +429,7 @@ class AuthenticationManager:
             )
 
         def is_number(value: Any) -> bool:
-            return isinstance(value, (int, float)) and not isinstance(value, bool)
+            return _is_finite_number(value)
 
         if not isinstance(data, dict):
             raise corrupt("top level is not an object")
