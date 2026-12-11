@@ -77,7 +77,7 @@ def chunk_to_sse_entries(
         if event.type == "sources":
             payload: dict[str, Any] = {
                 "documents": [
-                    _doc_to_source(d, max_chars=100)
+                    _doc_to_source(d, max_chars=100, suffix="...")
                     for d in event.payload.get("documents", [])
                 ],
             }
