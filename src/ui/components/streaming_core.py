@@ -789,8 +789,10 @@ def _merge_citations_add_payload(
     normalized = normalize_citations_add(payload)
     if normalized is None:
         return incr_citations, incr_attempt
-    payload = normalized
+    # Attempt reset compares the RAW attempt (missing attempt stays None
+    # and does not reset a None cursor); normalized fields drive the merge.
     attempt = payload.get("attempt")
+    payload = normalized
     if attempt != incr_attempt:
         incr_citations = []
         incr_attempt = attempt
