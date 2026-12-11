@@ -159,6 +159,7 @@ class AsyncSemanticReranker:
             )
             for doc in documents:
                 doc.metadata["rerank_score"] = 0.0
+                doc.metadata["rerank_engine"] = "semantic"
             # The failure fallback must still honor top_k (round-1
             # interrogate pin): returning every document here inflates
             # the context the caller asked to bound.
@@ -170,6 +171,10 @@ class AsyncSemanticReranker:
 
         for doc, score in zip(ranked_docs, ranked_scores, strict=False):
             doc.metadata["rerank_score"] = score
+            # Tag the producing engine on the document itself (round-6
+            # interrogate pin): the module-global active-engine flag races
+            # under concurrent sessions and mislabels in-flight scores.
+            doc.metadata["rerank_engine"] = "semantic"
 
         return ranked_docs, ranked_scores
 
@@ -401,6 +406,7 @@ class AsyncCrossEncoderReranker:
         ranked_scores = [score for _, score in ranked]
         for doc, score in zip(ranked_docs, ranked_scores, strict=False):
             doc.metadata["rerank_score"] = score
+            doc.metadata["rerank_engine"] = "flashrank"
         return ranked_docs, ranked_scores
 
     async def rerank(
