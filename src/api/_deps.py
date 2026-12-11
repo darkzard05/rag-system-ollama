@@ -119,8 +119,20 @@ async def get_session_context(x_session_id: str | None = Header(None)) -> str:
 
 
 def _bind_session_owner(session_id: str, user_id: str) -> None:
+    """Claim an unbound session for ``user_id`` (the only claim site).
+
+    A concurrent claim by another user that lands between this handler's
+    ``_authorize_session`` and this bind must lose here (round-1
+    interrogate pin): silently keeping the first owner let the loser build
+    into the winner's session. Same-user re-bind stays a no-op.
+    """
     with _owners_lock:
-        if session_id not in _session_owners:
+        entry = _session_owners.get(session_id)
+        if entry is not None and entry[0] != user_id:
+            raise HTTPException(
+                status_code=403, detail="다른 사용자의 세션에 접근할 수 없습니다."
+            )
+        if entry is None:
             _session_owners[session_id] = (user_id, time.time())
 
 
