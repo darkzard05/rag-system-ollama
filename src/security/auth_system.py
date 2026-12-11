@@ -535,6 +535,10 @@ class AuthenticationManager:
         user_agent: str | None = None,
     ) -> tuple[str, str] | None:  # (access_token, session_id)
         """사용자 인증"""
+        if not isinstance(user_id, str) or (
+            ip_address is not None and not isinstance(ip_address, str)
+        ):
+            return None
         with self._lock:
             user_data = self._users.get(user_id)
             if not isinstance(user_data, dict):
