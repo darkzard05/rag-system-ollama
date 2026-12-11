@@ -121,11 +121,17 @@ class EmbeddingBasedSemanticChunker:
 
         # [최적화] 모델 식별을 위한 이름 추출 (Ollama 및 HuggingFace 지원 강화)
         # 모델명은 항상 문자열이어야 하므로 (emb:{model}:{hash} 캐시 키) cast로 보장.
-        self.model_name = cast(
-            str,
-            getattr(embedder, "model", None)
-            or getattr(embedder, "model_name", "default_model"),
-        )
+        # Nameless embedders get a per-instance namespace instead of a
+        # shared "default_model"/None bucket (round-6 interrogate pin):
+        # with a shared CacheManager two distinct nameless embedders would
+        # otherwise serve each other's cached vectors.
+        _identity = ""
+        for _attr in ("model", "model_name"):
+            _value = getattr(embedder, _attr, None)
+            if isinstance(_value, str) and _value:
+                _identity = _value
+                break
+        self.model_name = cast(str, _identity or f"instance-{id(self)}")
 
         # ✅ 정규식 사전 컴파일 (성능 최적화)
         self._sentence_pattern = re.compile(self.sentence_split_regex)
