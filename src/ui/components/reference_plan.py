@@ -334,6 +334,14 @@ def note_stream_references(
                     own_file_hash = doc_hash
                     break
         with _registry_lock:
+            # Session-reset turns stay discarded (round-4 interrogate pin):
+            # a late note from a pre-reset worker must not re-arm a turn
+            # that discard_prewarm_session tombstoned (-2) — re-arming
+            # re-captures the post-reset generation at attach and hydrates
+            # stale coordinates. Single-turn discards (-1) remain
+            # re-armable by a later note (finalize re-note contract).
+            if _PREWARM_TURN_FUTURE.get((sid, msg_id)) == -2:
+                return None
             existing_plan = _ACTIVE_PLANS.get((sid, msg_id))
             existing_registry_hash = (
                 _PREWARM_FILE_HASH.get(existing_plan.docs_signature)
@@ -881,6 +889,8 @@ def discard_prewarm_session(sid: str) -> None:
             _PREWARM_TURN_HASH.pop((sid, msg_id), None)
             _PREWARM_TURN_PDF_PATH.pop((sid, msg_id), None)
             _PREWARM_TURN_SEQ.pop((sid, msg_id), None)
-            _PREWARM_TURN_FUTURE[(sid, msg_id)] = -1
+            # -2 (vs discard_reference_plan's -1): session-reset tombstone
+            # that note_stream_references refuses to re-arm.
+            _PREWARM_TURN_FUTURE[(sid, msg_id)] = -2
         _PREWARM_SUBMIT_SEQ += 1
         _PREWARM_SESSION_SEQ[sid] = _PREWARM_SUBMIT_SEQ
