@@ -515,11 +515,16 @@ class AuthenticationManager:
         with self._lock:
             user_data = self._users.get(user_id)
             if not isinstance(user_data, dict):
+                # Record the failure too (round-5 interrogate pin):
+                # unknown-user spraying otherwise never accumulates on the
+                # per-IP counter, bypassing the IP lockout entirely.
+                self._record_failed_login(user_id, ip_address)
                 _dummy_password_verify(password)
                 return None
 
             # 활성 여부 확인
             if not user_data.get("is_active"):
+                self._record_failed_login(user_id, ip_address)
                 _dummy_password_verify(password)
                 return None
 
