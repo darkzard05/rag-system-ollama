@@ -105,6 +105,20 @@ def _estimate_tokens(text: str) -> int:
     return max(1, len(text) // 2)
 
 
+def _coerce_stream_text(value: Any) -> str:
+    """Producer-side text coercion (round-14 pin).
+
+    ``chunk_to_stream_events`` already coerces non-str scalars on the wire;
+    the producing handler must do the same before concatenating/buffering
+    so a malformed scalar (int reasoning/content) cannot kill the stream.
+    """
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    return str(value)
+
+
 # ---------------------------------------------------------------------------
 # Buffers (구 stream_buffers.py — verbatim)
 # ---------------------------------------------------------------------------
@@ -300,6 +314,8 @@ class StreamingResponseHandler:
                     current_time = time.time()
 
                     if mode == "custom":
+                        if not isinstance(data, dict):
+                            continue
                         status = data.get("status")
                         if status:
                             yield StreamChunk(
@@ -308,7 +324,7 @@ class StreamingResponseHandler:
                                 token_count=0,
                                 chunk_index=self.chunk_index,
                                 is_status_update=True,
-                                status=status,
+                                status=_coerce_stream_text(status),
                             )
                             self.chunk_index += 1
 
@@ -323,8 +339,8 @@ class StreamingResponseHandler:
                             self.chunk_index += 1
 
                         # [최적화] custom 이벤트의 content와 thought도 PriorityStreamBuffer를 통해 버퍼링
-                        content = data.get("content")
-                        thought = data.get("thought")
+                        content = _coerce_stream_text(data.get("content"))
+                        thought = _coerce_stream_text(data.get("thought"))
                         raw_json = bool(data.get("raw_json", False))
 
                         if thought:
@@ -409,13 +425,15 @@ class StreamingResponseHandler:
                                         isinstance(block, dict)
                                         and block.get("type") == "reasoning"
                                     ):
-                                        thought += block.get("reasoning", "")
+                                        thought += _coerce_stream_text(
+                                            block.get("reasoning", "")
+                                        )
 
                             additional_kwargs = getattr(
                                 chunk_obj, "additional_kwargs", {}
                             )
                             if not thought and additional_kwargs:
-                                thought = (
+                                thought = _coerce_stream_text(
                                     additional_kwargs.get("reasoning_content")
                                     or additional_kwargs.get("reasoning")
                                     or additional_kwargs.get("thinking")
@@ -428,14 +446,18 @@ class StreamingResponseHandler:
                                 for item in content:
                                     if isinstance(item, dict):
                                         if item.get("type") == "text":
-                                            actual_content += item.get("text", "")
+                                            actual_content += _coerce_stream_text(
+                                                item.get("text", "")
+                                            )
                                         elif item.get("type") == "reasoning":
-                                            thought += item.get("reasoning", "")
+                                            thought += _coerce_stream_text(
+                                                item.get("reasoning", "")
+                                            )
                                     elif isinstance(item, str):
                                         actual_content += item
                                 content = actual_content
                             else:
-                                content = str(content)
+                                content = _coerce_stream_text(content)
 
                             self._note_adaptive_latency(
                                 current_time, adaptive_controller
@@ -473,7 +495,11 @@ class StreamingResponseHandler:
                                     self.chunk_index += 1
 
                     elif mode == "updates":
-                        for node_name, node_output in data.items():
+                        for node_name, node_output in (
+                            data.items() if isinstance(data, dict) else []
+                        ):
+                            if not isinstance(node_output, dict):
+                                continue
                             if node_name == "retrieve":
                                 docs = node_output.get("relevant_docs", [])
                                 if docs:
