@@ -52,9 +52,10 @@ def test_new_chat_discards_prewarm_plans_for_the_session() -> None:
             assert key not in rp._ACTIVE_PLANS
             assert key not in rp._PREWARM_TURN_HASH
             assert key not in rp._PREWARM_TURN_SEQ
-            # Tombstone + bumped sequence: a late completion still reads
-            # as superseded instead of hydrating the fresh timeline.
-            assert rp._PREWARM_TURN_FUTURE[key] == -1
+            # Session-reset tombstone (-2) + bumped sequence: a late
+            # completion/note still reads as superseded instead of
+            # hydrating or re-arming the fresh timeline.
+            assert rp._PREWARM_TURN_FUTURE[key] == -2
             assert rp._PREWARM_SESSION_SEQ[sid] != 7
     finally:
         with rp._registry_lock:
