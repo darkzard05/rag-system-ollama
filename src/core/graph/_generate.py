@@ -1156,7 +1156,9 @@ def _apply_ctx_guard(
 # "SYSTEM:", "INSTRUCTION:", "ignore previous" 계열. SYSTEM/INSTRUCTION은 콜론이
 # 뒤따라야만 매칭해 일반 명사("system" 등) 오탐을 줄인다.
 _INJECTION_PATTERNS = re.compile(
-    r"(?:SYSTEM|INSTRUCTION)\s*:|ignore\s+(?:all\s+)?previous(?:\s+instructions?)?",
+    # Leading boundary (round-10 pin): "ecosystem:"/"subsystem:" must not
+    # match the SYSTEM: header pattern.
+    r"(?<![A-Za-z])(?:SYSTEM|INSTRUCTION)\s*:|ignore\s+(?:all\s+)?previous(?:\s+instructions?)?",
     re.IGNORECASE,
 )
 
