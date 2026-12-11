@@ -843,8 +843,31 @@ async def load_pdf_docs(
                         page_num = i + 1
                         toc_items = []
 
+                    _prev_section = current_section
                     if toc_items:
                         current_section = toc_items[-1][1]
+
+                    # Split at a mid-page heading (round-13 interrogate
+                    # pin): body text before the heading belongs to the
+                    # previous section — labelling the whole page with
+                    # the last heading drops that body from retrieval.
+                    _segments: list[tuple[str, str]] = [(text, current_section)]
+                    if toc_items and text:
+                        _lines = text.split("\n")
+                        _heading_at = None
+                        for _idx, _line in enumerate(_lines):
+                            if (
+                                _line.strip().lstrip("#").strip()
+                                == str(current_section).strip()
+                            ):
+                                _heading_at = _idx
+                        if _heading_at is not None and _heading_at > 0:
+                            _before = "\n".join(_lines[:_heading_at])
+                            if _before.strip():
+                                _segments = [
+                                    (_before, _prev_section),
+                                    ("\n".join(_lines[_heading_at:]), current_section),
+                                ]
 
                     # 하이드레이션 모드에 따른 메타데이터 및 좌표 캐싱
                     has_coords = HYDRATION_MODE != "none"
@@ -884,30 +907,31 @@ async def load_pdf_docs(
                     if is_heavy:
                         heavy_pages.append(page_num)
 
-                    docs.append(
-                        Document(
-                            page_content=text,
-                            metadata={
-                                "source": file_name,
-                                "file_path": file_path,
-                                "file_hash": file_hash,
-                                "page": page_num,
-                                "total_pages": total_pages,
-                                "engine": f"pymupdf4llm-{HYDRATION_MODE}",
-                                "current_section": current_section,
-                                "has_coordinates": has_coords,
-                                "bbox": bbox,
-                                "has_tables": table_count > 0,
-                                "table_count": table_count,
-                                "chunk_index": len(docs),
-                                "needs_heavy_parse": bool(is_heavy),
-                                # [R2-04] 페이지 단위 추출 결과는 사전 분할 단위 —
-                                # split_documents가 과대 페이지만 하위 분할하고
-                                # 나머지를 재사용하도록 플래그를 세팅한다.
-                                "is_already_chunked": True,
-                            },
+                    for _seg_text, _seg_section in _segments:
+                        docs.append(
+                            Document(
+                                page_content=_seg_text,
+                                metadata={
+                                    "source": file_name,
+                                    "file_path": file_path,
+                                    "file_hash": file_hash,
+                                    "page": page_num,
+                                    "total_pages": total_pages,
+                                    "engine": f"pymupdf4llm-{HYDRATION_MODE}",
+                                    "current_section": _seg_section,
+                                    "has_coordinates": has_coords,
+                                    "bbox": bbox,
+                                    "has_tables": table_count > 0,
+                                    "table_count": table_count,
+                                    "chunk_index": len(docs),
+                                    "needs_heavy_parse": bool(is_heavy),
+                                    # [R2-04] 페이지 단위 추출 결과는 사전 분할 단위 —
+                                    # split_documents가 과대 페이지만 하위 분할하고
+                                    # 나머지를 재사용하도록 플래그를 세팅한다.
+                                    "is_already_chunked": True,
+                                },
+                            )
                         )
-                    )
 
             # context manager 종료로 doc.close() 자동 실행
 
