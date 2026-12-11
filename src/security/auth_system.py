@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 import os
 import secrets
 import time
@@ -50,9 +51,11 @@ class Token:
     metadata: dict[str, Any] = field(default_factory=dict)
 
     def is_expired(self) -> bool:
-        """만료 여부"""
+        """만료 여부 (비유한 expires_at는 만료로 취급 — 영구 유효 방지)."""
         if not self.expires_at:
             return False
+        if isinstance(self.expires_at, float) and not math.isfinite(self.expires_at):
+            return True
         return time.time() > self.expires_at
 
 
@@ -327,6 +330,15 @@ class SimpleJWT:
 
         except Exception:
             return None
+
+
+def _valid_expires_in(expires_in: Any) -> bool:
+    """expires_in must be None or a finite positive number (round-10 pin)."""
+    if expires_in is None:
+        return True
+    if isinstance(expires_in, bool) or not isinstance(expires_in, (int, float)):
+        return False
+    return math.isfinite(expires_in) and expires_in > 0
 
 
 class AuthenticationManager:
@@ -697,11 +709,7 @@ class AuthenticationManager:
 
     def create_api_key(self, user_id: str, expires_in: int | None = None) -> str:
         """API 키 생성"""
-        if expires_in is not None and (
-            isinstance(expires_in, bool)
-            or not isinstance(expires_in, (int, float))
-            or expires_in < 0
-        ):
+        if not _valid_expires_in(expires_in):
             return ""
         with self._lock:
             if user_id not in self._users:
@@ -727,11 +735,7 @@ class AuthenticationManager:
         self, user_id: str, api_key_str: str, expires_in: int | None = None
     ) -> bool:
         """[보안] 고정된 API 키 등록 (CI/Test 용)"""
-        if expires_in is not None and (
-            isinstance(expires_in, bool)
-            or not isinstance(expires_in, (int, float))
-            or expires_in < 0
-        ):
+        if not _valid_expires_in(expires_in):
             return False
         with self._lock:
             if user_id not in self._users:
