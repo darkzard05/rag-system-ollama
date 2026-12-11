@@ -223,10 +223,15 @@ def _finalize_pdf_side_effects(sid: str, msg_id: str) -> None:
         discard_reference_plan(sid, msg_id)
         if submitted_hash is not None:
             current = SessionManager.get("pdf_annotations", None, sid)
+            # Clear only annotations THIS turn hydrated (round-8 pin):
+            # a previous successful turn's same-document highlights are
+            # tagged with its own msg_id (or untagged adopt writes) and
+            # must survive this error turn's finalize.
             if (
                 isinstance(current, dict)
                 and current.get("file_hash") == submitted_hash
                 and current.get("annotations")
+                and current.get("msg_id") == msg_id
             ):
                 SessionManager.set("pdf_annotations", [], sid)
         return

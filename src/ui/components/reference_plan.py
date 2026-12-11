@@ -722,6 +722,9 @@ def _make_prewarm_done_callback(
                 state["pdf_annotations"] = {
                     "file_hash": resolved_hash,
                     "annotations": annotations,
+                    # Writer turn tag (round-8 interrogate pin): error-turn
+                    # finalize clears only annotations this turn hydrated.
+                    "msg_id": msg_id,
                 }
                 state.setdefault("_deleted_keys", set()).discard("pdf_annotations")
                 SessionManager._mark_dirty_locked(state, {"pdf_annotations"})
