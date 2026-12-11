@@ -322,8 +322,16 @@ class SimpleJWT:
 
             payload = json.loads(payload_json)
 
-            # 만료 확인
-            if payload.get("exp", 0) < time.time():
+            # 만료 확인 — 비유한 exp는 거부한다 (round-13 pin): NaN/Infinity
+            # 와의 비교는 항상 False라 영원히 유효한 토큰이 된다.
+            exp = payload.get("exp")
+            if (
+                isinstance(exp, bool)
+                or not isinstance(exp, (int, float))
+                or not math.isfinite(exp)
+            ):
+                return None
+            if exp < time.time():
                 return None
 
             return payload
