@@ -575,11 +575,16 @@ def _extract_json_string(
             continue
         if ch == '"':
             # 공백/개행을 건너뛴 첫 비공백 문자가 구분자이거나 EOF이면
-            # 값 종료로 본다.
+            # 값 종료로 본다. 다음 토큰이 `"key":` 형태면 쉼표 누락으로
+            # 보고 여기서 닫는다 (round-13 pin) — 뒤 필드까지 과주행 방지.
             k = i + 1
             while k < n and blob[k] in (" ", "\t", "\n", "\r"):
                 k += 1
-            if k == n or blob[k] in (",", "}", "]"):
+            if (
+                k == n
+                or blob[k] in (",", "}", "]")
+                or re.match(r'"[^"\n]{0,80}"\s*:', blob[k:])
+            ):
                 return "".join(chars), i + 1
             chars.append('"')
             i += 1
@@ -1047,12 +1052,18 @@ def _repair_json(blob: str) -> str | None:
                     continue
                 if c == '"':
                     # 공백/개행을 건너뛴 첫 비공백 문자가 구분자이거나 EOF이면
-                    # 닫는 따옴표다.
+                    # 닫는 따옴표다. 다음 토큰이 `"key":` 형태면 쉼표 누락으로
+                    # 보고 닫으면서 쉼표를 삽입한다 (round-13 pin).
                     k = i + 1
                     while k < n and blob[k] in (" ", "\t", "\n", "\r"):
                         k += 1
                     if k == n or blob[k] in (":", ",", "}", "]"):
                         out.append(c)
+                        i += 1
+                        break
+                    if re.match(r'"[^"\n]{0,80}"\s*:', blob[k:]):
+                        out.append(c)
+                        out.append(",")
                         i += 1
                         break
                     out.append('\\"')
@@ -1075,6 +1086,15 @@ def _repair_json(blob: str) -> str | None:
                 out.append(c)
                 i += 1
             continue
+        if ch == ",":
+            # Trailing comma before a container close (round-13 pin):
+            # drop it so loads_with_repair recovers instead of raising.
+            k = i + 1
+            while k < n and blob[k] in (" ", "\t", "\n", "\r"):
+                k += 1
+            if k < n and blob[k] in ("}", "]"):
+                i += 1
+                continue
         out.append(ch)
         i += 1
     repaired = "".join(out)
