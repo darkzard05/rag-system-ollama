@@ -240,15 +240,17 @@ class SimpleJWT:
             )
             return secrets.token_urlsafe(32)
 
-    def create_token(self, user_id: str, expires_in: int = 3600) -> str:
-        """토큰 생성"""
+    def create_token(
+        self, user_id: str, expires_in: int = 3600, token_id: str | None = None
+    ) -> str:
+        """토큰 생성 (token_id를 주면 jti로 묶어 세션 단위 철회를 가능하게 한다)."""
         header = {"alg": "HS256", "typ": "JWT"}
 
         payload = {
             "user_id": user_id,
             "iat": int(time.time()),
             "exp": int(time.time()) + expires_in,
-            "jti": str(uuid.uuid4()),
+            "jti": token_id or str(uuid.uuid4()),
         }
 
         # 헤더와 페이로드 인코딩
@@ -351,6 +353,7 @@ class AuthenticationManager:
         self._failed_logins: dict[str, list[float]] = {}  # user_id -> [timestamps]
         self._failed_logins_by_ip: dict[str, list[float]] = {}  # ip -> [timestamps]
         self._deny_list: set[str] = set()
+        self._revoked_token_ids: set[str] = set()
         self._lock = RLock()
         self._max_failed_attempts = 5
         self._max_failed_attempts_per_ip = 30  # 전역 IP 브루트포스 차단 임계값
@@ -455,6 +458,13 @@ class AuthenticationManager:
             raise corrupt("deny_list is not a list of strings")
         self._deny_list = set(deny_list)
 
+        revoked_ids = data.get("revoked_token_ids", [])
+        if not isinstance(revoked_ids, list) or not all(
+            isinstance(item, str) for item in revoked_ids
+        ):
+            raise corrupt("revoked_token_ids is not a list of strings")
+        self._revoked_token_ids = set(revoked_ids)
+
     def _save_state(self) -> bool:
         """인증 상태를 디스크에 원자적으로 저장합니다. 성공 여부를 반환한다."""
         try:
@@ -465,6 +475,7 @@ class AuthenticationManager:
                     key: _token_to_dict(t) for key, t in self._api_keys.items()
                 },
                 "deny_list": sorted(self._deny_list),
+                "revoked_token_ids": sorted(self._revoked_token_ids),
             }
             path = Path(self._state_file)
             _secure_atomic_write_text(path, json.dumps(payload, ensure_ascii=False))
@@ -547,16 +558,17 @@ class AuthenticationManager:
             self._clear_failed_logins(user_id)
             user_data["last_login"] = time.time()
 
-            # 토큰 생성
-            access_token_str = self._jwt.create_token(user_id, expires_in=3600)
-
-            # 토큰 저장
+            # 토큰 생성 — JWT jti를 Token 식별자에 묶어 세션 단위 철회가
+            # 토큰 문자열 유실(재시작) 시에도 성립하게 한다.
             access_token = Token(
                 token_type=TokenType.ACCESS,
                 user_id=user_id,
-                token_string=access_token_str,
                 expires_at=time.time() + 3600,
             )
+            access_token_str = self._jwt.create_token(
+                user_id, expires_in=3600, token_id=access_token.token_id
+            )
+            access_token.token_string = access_token_str
             self._tokens[access_token.token_id] = access_token
             self._tokens_by_string[access_token_str] = access_token
 
@@ -654,6 +666,9 @@ class AuthenticationManager:
             payload = self._jwt.verify_token(token_string)
 
             if not payload:
+                return None
+
+            if payload.get("jti") in self._revoked_token_ids:
                 return None
 
             user_id = payload.get("user_id")
@@ -776,6 +791,13 @@ class AuthenticationManager:
                 return False
 
             session.is_active = False
+
+            # Revoke by token id too (round-6 interrogate pin): after a
+            # restart the in-memory token map is empty and a persisted
+            # session may lack token_string — the id (bound into the JWT
+            # jti at issuance) still identifies the token to deny.
+            if session.token_id:
+                self._revoked_token_ids.add(session.token_id)
 
             linked = self._tokens.get(session.token_id)
             if linked is not None:
