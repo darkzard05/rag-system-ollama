@@ -154,6 +154,10 @@ class SessionManager:
     # under the same session id, and late background workers must still be
     # able to tell that the session they started in is gone.
     _session_generations: dict[str, int] = {}
+    # Cleared build tokens kept OUTSIDE the state dict (round-9 pin):
+    # reset_all_state recreates state under the same sid, and the
+    # in-state tombstone would be lost with it, resurrecting stale builds.
+    _cleared_build_tokens: dict[str, str] = {}
     _map_lock = threading.Lock()
 
     # 생성 중인 세션을 퇴출 대상에서 제외할 최대 시간(초).
@@ -181,6 +185,7 @@ class SessionManager:
             cls._fallback_sessions.clear()
             cls._session_locks.clear()
             cls._session_generations.clear()
+            cls._cleared_build_tokens.clear()
         # Detach any UI-sync adapter installed via set_ui_sync (e.g. by main.py
         # at import time). Leaving it attached makes `get()` prefer the live UI
         # store over the global fallback, which breaks test isolation and any
@@ -191,13 +196,14 @@ class SessionManager:
     @classmethod
     def get_session_generation(cls, session_id: str | None = None) -> int:
         """Current lifecycle generation for a session (0 if never reset)."""
-        sid = session_id or cls.get_session_id()
+        sid = cls._canonical_sid(session_id or cls.get_session_id())
         with cls._map_lock:
             return cls._session_generations.get(sid, 0)
 
     @classmethod
     def _bump_session_generation_locked(cls, sid: str) -> int:
         """Advance the generation (caller must hold ``_map_lock``)."""
+        sid = cls._canonical_sid(sid)
         generation = cls._session_generations.get(sid, 0) + 1
         cls._session_generations[sid] = generation
         if len(cls._session_generations) > MAX_ACTIVE_SESSIONS * 4:
@@ -241,6 +247,19 @@ class SessionManager:
     def _canonical_sid(sid: Any) -> str:
         """Session id identity is its string form (round-7/8 pins)."""
         return sid if isinstance(sid, str) else str(sid)
+
+    @classmethod
+    def _remember_cleared_build_token(cls, sid: str, token: str) -> None:
+        sid = cls._canonical_sid(sid)
+        with cls._map_lock:
+            cls._cleared_build_tokens[sid] = token
+            while len(cls._cleared_build_tokens) > MAX_ACTIVE_SESSIONS * 4:
+                cls._cleared_build_tokens.pop(next(iter(cls._cleared_build_tokens)))
+
+    @classmethod
+    def _cleared_build_token_for(cls, sid: str) -> str | None:
+        with cls._map_lock:
+            return cls._cleared_build_tokens.get(cls._canonical_sid(sid))
 
     @classmethod
     def _session_lock_ctx(cls, sid: str, create: bool = True):
@@ -758,7 +777,9 @@ class SessionManager:
                             or v.build_token != current.build_token
                         )
                     else:
-                        cleared_token = state.get("_cleared_build_token")
+                        cleared_token = state.get(
+                            "_cleared_build_token"
+                        ) or cls._cleared_build_token_for(sid)
                         rejected = bool(cleared_token) and (
                             v.build_token == cleared_token
                         )
@@ -774,6 +795,7 @@ class SessionManager:
                     current = state.get("build_state")
                     if isinstance(current, BuildState):
                         state["_cleared_build_token"] = current.build_token
+                        cls._remember_cleared_build_token(sid, current.build_token)
                 if k != "build_state":
                     # Copy on write (mirrors the read-side ``_copy_value``):
                     # later caller-side mutation of the handed container
@@ -803,7 +825,7 @@ class SessionManager:
         남기고, 소비된 dirty에서는 제거한다. ``sync_to_streamlit``이 다음
         동기화에서 tombstone을 소비한다.
         """
-        sid = session_id or cls.get_session_id()
+        sid = cls._canonical_sid(session_id or cls.get_session_id())
 
         with cls._session_lock_ctx(sid, create=False) as lock:
             if lock is None:
@@ -1099,6 +1121,8 @@ class SessionManager:
             )
             st["build_state"] = build
             st["_cleared_build_token"] = None
+            with cls._map_lock:
+                cls._cleared_build_tokens.pop(cls._canonical_sid(sid), None)
             st["rebuild_cancelled"] = False
             st["rebuild_error"] = None
             st["is_building_rag"] = True
@@ -1224,6 +1248,7 @@ class SessionManager:
                 # Remember the cleared build so a late generic set() with
                 # that exact snapshot cannot resurrect the empty slot.
                 st["_cleared_build_token"] = current.build_token
+                cls._remember_cleared_build_token(sid, current.build_token)
             st["build_state"] = None
             cls._mark_dirty_locked(st, {"build_state"})
 
@@ -1381,6 +1406,7 @@ class SessionManager:
         시점에 idle 여부를 재확인한다 — 스냅샷 이후 활성화된 세션을 지우지
         않는다 (round-1 interrogate pin). ``None`` 이면 무조건 삭제한다.
         """
+        session_id = cls._canonical_sid(session_id)
         # 존재하지 않는 세션 삭제는 락을 만들지 않는다 (유령 락 누수 방지).
         with cls._map_lock:
             if session_id not in cls._fallback_sessions:
@@ -1403,6 +1429,17 @@ class SessionManager:
             elif session_id in cls._fallback_sessions:
                 deleted = True
                 state = cls._fallback_sessions[session_id]
+                # Remember the cleared build token outside the state dict
+                # (round-9 pin): reset_all_state recreates state under the
+                # same sid, and a late stale set() must not resurrect it.
+                # (_map_lock already held here — assign directly.)
+                _build = state.get("build_state")
+                if isinstance(_build, BuildState):
+                    cls._cleared_build_tokens[session_id] = _build.build_token
+                    while len(cls._cleared_build_tokens) > MAX_ACTIVE_SESSIONS * 4:
+                        cls._cleared_build_tokens.pop(
+                            next(iter(cls._cleared_build_tokens))
+                        )
 
                 # 물리적 파일 경로만 수집 (실제 삭제는 락 해제 후)
                 pdf_path = state.get("pdf_file_path")
