@@ -98,6 +98,12 @@ _PREWARM_TURN_FUTURE: dict[tuple[str, str], int] = {}
 #: (per-turn 검사는 같은 턴 안의 재제출만 막을 수 있었다).
 _PREWARM_TURN_SEQ: dict[tuple[str, str], int] = {}
 _PREWARM_SESSION_SEQ: dict[str, int] = {}
+#: Session-level reset seal (round-14 pin): the session generation observed
+#: at discard_prewarm_session time. Per-turn tombstones can be evicted
+#: before the discard runs, so a stale re-note that must recapture its
+#: generation (turn_generation=None) is refused while it carries no
+#: post-reset TURN_GEN stamp instead of rebinding to the fresh generation.
+_PREWARM_SESSION_RESET_GEN: dict[str, int] = {}
 _PREWARM_SUBMIT_SEQ = 0
 _registry_lock = threading.Lock()
 
@@ -300,6 +306,8 @@ def _evict_if_needed_locked() -> None:
         if not _evictable:
             break
         _PREWARM_SESSION_SEQ.pop(_evictable[0])
+    while len(_PREWARM_SESSION_RESET_GEN) > _MAX_SESSION_SEQS:
+        _PREWARM_SESSION_RESET_GEN.pop(next(iter(_PREWARM_SESSION_RESET_GEN)))
 
 
 def _discard_subscriptions_locked(docs_signature: str) -> None:
@@ -401,6 +409,18 @@ def note_stream_references(
         except (AttributeError, TypeError, ValueError):
             effective_generation = None
     with _registry_lock:
+        # Session-reset seal (round-14 pin): a note that must recapture its
+        # generation (turn_generation=None — the finalize re-note whose
+        # captured stamp was evicted) after discard_prewarm_session would
+        # rebind a pre-reset turn to the post-reset generation. Refuse it
+        # unless an explicit post-reset note already stamped this turn.
+        if (
+            turn_generation is None
+            and effective_generation is not None
+            and _PREWARM_SESSION_RESET_GEN.get(sid) == effective_generation
+            and (sid, msg_id) not in _PREWARM_TURN_GEN
+        ):
+            return None
         _ACTIVE_PLANS[(sid, msg_id)] = plan
         _PREWARM_TURN_HASH[(sid, msg_id)] = own_file_hash
         if effective_generation is not None:
@@ -929,10 +949,28 @@ def discard_prewarm_session(sid: str) -> None:
     guard) and turn futures keep their tombstone instead of vanishing.
     """
     global _PREWARM_SUBMIT_SEQ
+    # Read the post-reset generation BEFORE the registry lock (lock order:
+    # session -> registry, as in the hydration callback).
+    try:
+        from core.session import SessionManager
+
+        reset_generation = SessionManager.get_session_generation(sid)
+    except (AttributeError, TypeError, ValueError):
+        reset_generation = None
     with _registry_lock:
+        # Collect from EVERY per-turn registry (round-14 pin): independent
+        # FIFO eviction can leave a turn visible only in TURN_GEN / SEQ /
+        # PDF_PATH, and such a turn still needs its -2 tombstone.
         msg_ids = {
             msg_id
-            for registry in (_ACTIVE_PLANS, _PREWARM_TURN_HASH, _PREWARM_TURN_FUTURE)
+            for registry in (
+                _ACTIVE_PLANS,
+                _PREWARM_TURN_HASH,
+                _PREWARM_TURN_GEN,
+                _PREWARM_TURN_PDF_PATH,
+                _PREWARM_TURN_SEQ,
+                _PREWARM_TURN_FUTURE,
+            )
             for reg_sid, msg_id in registry
             if reg_sid == sid
         }
@@ -947,3 +985,5 @@ def discard_prewarm_session(sid: str) -> None:
             _PREWARM_TURN_FUTURE[(sid, msg_id)] = -2
         _PREWARM_SUBMIT_SEQ += 1
         _PREWARM_SESSION_SEQ[sid] = _PREWARM_SUBMIT_SEQ
+        if reset_generation is not None:
+            _PREWARM_SESSION_RESET_GEN[sid] = reset_generation
