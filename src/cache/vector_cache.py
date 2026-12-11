@@ -688,7 +688,13 @@ class EngineCacheManager:
         cached_file_hash = snapshot.get("rag_engine_file_hash")
         current_file_hash = snapshot.get("file_hash")
 
-        if not rag_engine or cached_file_hash != current_file_hash:
+        # An engine without its owning-build hash binding is never served
+        # (round-13 pin): None == None must not count as a match.
+        if (
+            not rag_engine
+            or not cached_file_hash
+            or cached_file_hash != current_file_hash
+        ):
             if rag_engine:
                 _engine_cache_logger.info(
                     "[RAG] [ENGINE] 캐시 무효화 "
