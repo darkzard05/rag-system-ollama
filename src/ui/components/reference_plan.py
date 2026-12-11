@@ -86,6 +86,10 @@ _PREWARM_TURN_HASH: dict[tuple[str, str], str | None] = {}
 #: 턴별 제출 시점 pdf_file_path. 제출 해시가 없을 때(finalize 스탬프) 같은
 #: 문서인지의 유일한 판별자다 (round-3 interrogate pin).
 _PREWARM_TURN_PDF_PATH: dict[tuple[str, str], str | None] = {}
+#: 턴별 제출 시점 세대. finalize 재제출이 원래 스트림의 세대에 묶이게 해
+#: 리셋 후 낡은 턴의 재제출이 새 세대로 하이드레이션하지 못하게 한다
+#: (round-6 interrogate pin).
+_PREWARM_TURN_GEN: dict[tuple[str, str], int] = {}
 #: 턴별 최신 prewarm future identity. 재제출(세션 해시 변경 등)이 같은 턴의
 #: future를 교체하면, 뒤늦게 끝나는 옛 future는 이 기록과 어긋나므로 버린다.
 _PREWARM_TURN_FUTURE: dict[tuple[str, str], int] = {}
@@ -272,6 +276,8 @@ def _evict_if_needed_locked() -> None:
         _PREWARM_TURN_HASH.pop(next(iter(_PREWARM_TURN_HASH)))
     while len(_PREWARM_TURN_PDF_PATH) > _MAX_ACTIVE_PLANS:
         _PREWARM_TURN_PDF_PATH.pop(next(iter(_PREWARM_TURN_PDF_PATH)))
+    while len(_PREWARM_TURN_GEN) > _MAX_ACTIVE_PLANS:
+        _PREWARM_TURN_GEN.pop(next(iter(_PREWARM_TURN_GEN)))
     while len(_PREWARM_TURN_FUTURE) > _MAX_ACTIVE_PLANS:
         _PREWARM_TURN_FUTURE.pop(next(iter(_PREWARM_TURN_FUTURE)))
     # Turn sequences are dropped when their subscription completes (see
@@ -319,8 +325,10 @@ def note_stream_references(
         # 빠른 검사: 이미 플랜이 등록되어 있고 인용과 문서 수가 동일한 경우 재계산 바이패스
         peek_file_hash = SessionManager.get("file_hash", None, sid)
         # Submission hash: session hash first, then the documents' own
-        # stamped hash (round-3 interrogate pin) so a submission before
-        # the session hash is published still binds to its document.
+        # stamped hash (round-3 pin) so a submission before the session
+        # hash is published still binds to its document. Finalize-time
+        # re-notes after a document replacement are gated separately in
+        # _finalize_pdf_side_effects (round-6 pin).
         own_file_hash = peek_file_hash
         if not own_file_hash:
             for doc in documents:
@@ -370,9 +378,17 @@ def note_stream_references(
     # 이 턴의 제출 시점 해시는 이 세션에서만 읽는다. 다른 세션이 제출한
     # future를 재사용하더라도 스탬프는 재사용 세션의 해시를 써야 하며,
     # 해시가 다르면 애초에 재사용하지 않고 새로 제출한다.
+    effective_generation = turn_generation
+    if effective_generation is None:
+        try:
+            effective_generation = SessionManager.get_session_generation(sid)
+        except (AttributeError, TypeError, ValueError):
+            effective_generation = None
     with _registry_lock:
         _ACTIVE_PLANS[(sid, msg_id)] = plan
         _PREWARM_TURN_HASH[(sid, msg_id)] = own_file_hash
+        if effective_generation is not None:
+            _PREWARM_TURN_GEN[(sid, msg_id)] = effective_generation
         _PREWARM_TURN_PDF_PATH[(sid, msg_id)] = SessionManager.get(
             "pdf_file_path", None, sid
         )
@@ -418,7 +434,7 @@ def note_stream_references(
         plan.docs_signature,
         plan.plan_hash,
         file_hash,
-        turn_generation=turn_generation,
+        turn_generation=effective_generation,
     )
     return plan
 
@@ -752,6 +768,12 @@ def captured_prewarm_pdf_path(sid: str, msg_id: str) -> str | None:
         return _PREWARM_TURN_PDF_PATH.get((sid, msg_id))
 
 
+def captured_prewarm_generation(sid: str, msg_id: str) -> int | None:
+    """턴 등록 시점 세대 (없으면 None). finalize 재제출이 이를 재사용한다."""
+    with _registry_lock:
+        return _PREWARM_TURN_GEN.get((sid, msg_id))
+
+
 def adopt_prewarmed_annotations(
     sid: str,
     msg_id: str,
@@ -787,6 +809,7 @@ def adopt_prewarmed_annotations(
         turn_hash_present = (sid, msg_id) in _PREWARM_TURN_HASH
         turn_hash = _PREWARM_TURN_HASH.pop((sid, msg_id), None)
         _PREWARM_TURN_PDF_PATH.pop((sid, msg_id), None)
+        turn_generation = _PREWARM_TURN_GEN.pop((sid, msg_id), None)
         active = _ACTIVE_PLANS.get((sid, msg_id))
         if active is None or active.docs_signature != expected_docs_signature:
             _ACTIVE_PLANS.pop((sid, msg_id), None)
@@ -803,6 +826,16 @@ def adopt_prewarmed_annotations(
     if turn_hash_present and registry_hash != turn_hash:
         logger.info("[PREFETCH] prewarm 해시 불일치로 채택 생략 msg_id=%s", msg_id)
         return None
+    if turn_generation is not None:
+        try:
+            from core.session import SessionManager as _SM
+
+            _current_generation = _SM.get_session_generation(sid)
+        except (AttributeError, TypeError, ValueError):
+            _current_generation = None
+        if _current_generation is not None and _current_generation != turn_generation:
+            logger.info("[PREFETCH] prewarm 세대 불일치로 채택 생략 msg_id=%s", msg_id)
+            return None
     from core.session import SessionManager
 
     current_hash = SessionManager.get("file_hash", None, sid)
@@ -861,6 +894,7 @@ def discard_reference_plan(sid: str, msg_id: str) -> None:
         _ACTIVE_PLANS.pop((sid, msg_id), None)
         _PREWARM_TURN_HASH.pop((sid, msg_id), None)
         _PREWARM_TURN_PDF_PATH.pop((sid, msg_id), None)
+        _PREWARM_TURN_GEN.pop((sid, msg_id), None)
         _PREWARM_TURN_SEQ.pop((sid, msg_id), None)
         # Tombstone instead of pop: a pending future for this turn must
         # recognize itself as superseded when it completes late. A later
@@ -888,6 +922,7 @@ def discard_prewarm_session(sid: str) -> None:
             _ACTIVE_PLANS.pop((sid, msg_id), None)
             _PREWARM_TURN_HASH.pop((sid, msg_id), None)
             _PREWARM_TURN_PDF_PATH.pop((sid, msg_id), None)
+            _PREWARM_TURN_GEN.pop((sid, msg_id), None)
             _PREWARM_TURN_SEQ.pop((sid, msg_id), None)
             # -2 (vs discard_reference_plan's -1): session-reset tombstone
             # that note_stream_references refuses to re-arm.

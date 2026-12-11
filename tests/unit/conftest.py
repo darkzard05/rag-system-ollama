@@ -55,6 +55,7 @@ def _clear_prewarm_registries() -> None:
         _rp._PREWARM_PLAN_HASH.clear()
         _rp._PREWARM_TURN_HASH.clear()
         _rp._PREWARM_TURN_PDF_PATH.clear()
+        _rp._PREWARM_TURN_GEN.clear()
         _rp._PREWARM_TURN_FUTURE.clear()
         _rp._PREWARM_TURN_SEQ.clear()
         _rp._PREWARM_SESSION_SEQ.clear()
