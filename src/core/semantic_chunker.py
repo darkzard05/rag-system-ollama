@@ -138,6 +138,13 @@ class EmbeddingBasedSemanticChunker:
             return "blank"
         if stripped.startswith("#") or stripped.startswith("|"):
             return "structure"
+        # Standalone uppercase titles are structure too (round-4
+        # interrogate pin): classified as text, reflow glued "METHODS"
+        # into the following body sentence and header detection never fired.
+        if re.fullmatch(r"[A-Z]{3,}(?:\s+[A-Z]{3,})*", stripped) or re.match(
+            r"^\d+\s+[A-Z]{2,}", stripped
+        ):
+            return "structure"
         if re.fullmatch(r"[-*_=]{3,}", stripped):
             return "structure"
         if re.match(r"^(?:[-*+]|\d+[.)])\s", stripped):
@@ -788,7 +795,13 @@ class EmbeddingBasedSemanticChunker:
         if sentences:
             header_bps = []
             for i, s in enumerate(sentences):
-                if i > 0 and self.HEADER_SIMPLE.match(s["text"].strip()):
+                # Force breaks at uppercase titles too (round-4 pin):
+                # #-only forcing let the group scan retroactively label
+                # pre-header introduction sentences with the new section
+                # (e.g. REFERENCES-poisoned intro, dropped from retrieval).
+                if i > 0 and (
+                    self.HEADER_SIMPLE.match(s["text"].strip()) or s.get("is_header")
+                ):
                     header_bps.append(i)
 
             if header_bps:
