@@ -295,6 +295,23 @@ def _session_owner_entry(session_id: str) -> tuple[str, float] | None:
         return _session_owners.get(session_id)
 
 
+def _release_session_owner(session_id: str, snapshot: tuple[Any, ...] | None) -> bool:
+    """Release exactly the reservation observed in ``snapshot``.
+
+    Logout and delete act outside the lock and can race a same-user rebind
+    that refreshed the tuple (round-11..15 pins). An unconditional pop
+    removed the newer reservation and locked the owner out of their own
+    session, so release only when the registry still holds the snapshot.
+    """
+    if snapshot is None:
+        return False
+    with _owners_lock:
+        if _session_owners.get(session_id) != snapshot:
+            return False
+        _session_owners.pop(session_id, None)
+        return True
+
+
 def _unbind_session_owner(session_id: str, user_id: str) -> bool:
     """본인 소유로 바인딩된 세션 항목만 해제한다 (거부된 업로드 정리용)."""
     with _owners_lock:

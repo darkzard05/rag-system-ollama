@@ -28,10 +28,10 @@ from api._deps import (
     _bind_session_owner,
     _doc_to_source,
     _is_source_document,
-    _owners_lock,
     _reject_foreign_session_owner,
     _reject_session_mismatch,
-    _session_owners,
+    _release_session_owner,
+    _session_owner_entry,
     _validate_session_id,
     get_session_context,
     verify_token,
@@ -374,14 +374,11 @@ async def delete_session(session_id: str, user_id: str = Depends(verify_token)):
     # Authorize without claiming; the session already exists, so an unbound
     # live session stays denied and a missing id was rejected above.
     _authorize_session(session_id, user_id)
-    with _owners_lock:
-        _entry_before_delete = _session_owners.get(session_id)
+    _entry_before_delete = _session_owner_entry(session_id)
     success = srv.SessionManager.delete_session(session_id)
     if not success:
         raise HTTPException(status_code=404, detail="세션을 찾을 수 없습니다.")
-    # Pop only the exact reservation this delete acted on (round-12 pin):
+    # Release only the exact reservation this delete acted on (round-12 pin):
     # a concurrent rebind during the delete must survive.
-    with _owners_lock:
-        if _session_owners.get(session_id) == _entry_before_delete:
-            _session_owners.pop(session_id, None)
+    _release_session_owner(session_id, _entry_before_delete)
     return {"message": f"Session {session_id} deleted successfully"}

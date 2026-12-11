@@ -37,8 +37,10 @@ from api._deps import (
     _file_owners,
     _owners_lock,
     _reject_session_mismatch,
+    _release_session_owner,
     _require_file_owner,
     _resolve_pdf_path,
+    _session_owner_entry,
     _session_owners,
     _sweep_expired_library_files,
     _sweep_stale_owners,
@@ -276,8 +278,7 @@ async def logout(
     keep the caller's token alive.
     """
     session_id = request.session_id if request else None
-    with _owners_lock:
-        entry = _session_owners.get(session_id) if session_id else None
+    entry = _session_owner_entry(session_id) if session_id else None
     if not auth_manager.revoke_token(credentials.credentials):
         raise HTTPException(status_code=401, detail="유효하지 않은 토큰입니다.")
     if session_id:
@@ -297,12 +298,10 @@ async def logout(
         # expiry. A core-only reservation (no auth session) is releasable
         # by its owner even when auth logout had nothing to deactivate.
         if logged_out or (entry is not None and entry[0] == user_id):
-            # Pop only the exact reservation snapshot above (round-13
+            # Release only the exact reservation snapshot above (round-13
             # pin): a concurrent same-user rebind refreshed the entry
             # (new bound_at) during logout and must survive.
-            with _owners_lock:
-                if _session_owners.get(session_id) == entry:
-                    _session_owners.pop(session_id, None)
+            _release_session_owner(session_id, entry)
     return {"message": "로그아웃되었습니다."}
 
 
