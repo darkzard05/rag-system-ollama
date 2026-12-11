@@ -207,6 +207,7 @@ class CoordCacheManager:
     _sync_local: threading.local
     _sync_conns: set[sqlite3.Connection]
     _sync_conns_lock: threading.Lock
+    _sync_write_lock: threading.Lock
 
     def __new__(cls) -> "CoordCacheManager":
         if cls._instance is None:
@@ -231,6 +232,7 @@ class CoordCacheManager:
             cls._instance._sync_local = threading.local()
             cls._instance._sync_conns = set()
             cls._instance._sync_conns_lock = threading.Lock()
+            cls._instance._sync_write_lock = threading.Lock()
         return cls._instance
 
     def _create_schema_sync(self) -> None:
@@ -936,22 +938,25 @@ class CoordCacheManager:
         try:
             if not COORD_CACHE_DIR.exists():
                 COORD_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-            # Recheck at insert time (round-1 interrogate pin): the entry
-            # check alone leaves a schema/serialize window in which a clear
-            # commits on the owner loop and this insert resurrects the row.
-            if self._generation_stale(file_hash, generation):
-                logger.debug(
-                    "좌표 쓰기 세대 불일치로 건너뜀 (clear 이후 항목): %s p%s",
-                    file_hash,
-                    page_num,
+            # Recheck + insert under the write lock (round-1/9 pins): the
+            # recheck alone leaves a window between check and commit in
+            # which a clear (bump+DELETE under the same lock) can land and
+            # this insert resurrects the row. Holding the lock across
+            # recheck+insert+commit serializes the two writers.
+            with self._sync_write_lock:
+                if self._generation_stale(file_hash, generation):
+                    logger.debug(
+                        "좌표 쓰기 세대 불일치로 건너뜀 (clear 이후 항목): %s p%s",
+                        file_hash,
+                        page_num,
+                    )
+                    return False
+                conn = self._sync_write_conn()
+                _ = conn.execute(
+                    "INSERT OR REPLACE INTO coords (file_hash, page_num, coords, created_at) VALUES (?, ?, ?, ?)",
+                    (file_hash, page_num, blob, time.time()),
                 )
-                return False
-            conn = self._sync_write_conn()
-            _ = conn.execute(
-                "INSERT OR REPLACE INTO coords (file_hash, page_num, coords, created_at) VALUES (?, ?, ?, ?)",
-                (file_hash, page_num, blob, time.time()),
-            )
-            conn.commit()
+                conn.commit()
         except (sqlite3.Error, OSError) as e:
             self._rollback_sync_write()
             if isinstance(e, sqlite3.Error) and "no such table" in str(e):
@@ -1041,22 +1046,24 @@ class CoordCacheManager:
             logger.debug(f"메모 직렬화 실패 ({file_hash}, p{page_num}): {e}")
             return False
         try:
-            # Recheck at insert time — same TOCTOU window as save_coords_sync.
-            if self._generation_stale(file_hash, generation):
-                logger.debug(
-                    "메모 쓰기 세대 불일치로 건너뜀 (clear 이후 항목): %s p%s",
-                    file_hash,
-                    page_num,
+            # Recheck + insert under the write lock — same serialization
+            # as save_coords_sync (round-9 interrogate pin).
+            with self._sync_write_lock:
+                if self._generation_stale(file_hash, generation):
+                    logger.debug(
+                        "메모 쓰기 세대 불일치로 건너뜀 (clear 이후 항목): %s p%s",
+                        file_hash,
+                        page_num,
+                    )
+                    return False
+                conn = self._sync_write_conn()
+                _ = conn.execute(
+                    "INSERT OR REPLACE INTO annotation_memo "
+                    "(file_hash, page_num, normtext_hash, annotations, created_at) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (file_hash, page_num, normtext_hash, blob, time.time()),
                 )
-                return False
-            conn = self._sync_write_conn()
-            _ = conn.execute(
-                "INSERT OR REPLACE INTO annotation_memo "
-                "(file_hash, page_num, normtext_hash, annotations, created_at) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (file_hash, page_num, normtext_hash, blob, time.time()),
-            )
-            conn.commit()
+                conn.commit()
         except (sqlite3.Error, OSError) as e:
             self._rollback_sync_write()
             if isinstance(e, sqlite3.Error) and "no such table" in str(e):
@@ -1175,31 +1182,37 @@ class CoordCacheManager:
         await self._submit(self._clear_cache_impl(file_hash))
 
     async def _clear_cache_impl(self, file_hash: str | None = None):
-        # Bump the write generation BEFORE the awaited DELETE: queued or
-        # in-flight writes carrying the old snapshot are skipped at insert
-        # time, so they cannot resurrect rows after the clear commits.
-        if file_hash:
-            self._write_generations[file_hash] = (
-                self._write_generations.get(file_hash, 0) + 1
-            )
-        else:
-            self._global_write_generation += 1
-        try:
-            async with self._db_operation() as db:
-                await db.execute(_ANNOTATION_MEMO_DDL)
-                if file_hash:
-                    await db.execute(
-                        "DELETE FROM coords WHERE file_hash = ?", (file_hash,)
-                    )
-                    await db.execute(
-                        "DELETE FROM annotation_memo WHERE file_hash = ?", (file_hash,)
-                    )
-                else:
-                    await db.execute("DELETE FROM coords")
-                    await db.execute("DELETE FROM annotation_memo")
-                await db.commit()
-        except aiosqlite.Error as e:
-            logger.error(f"좌표 캐시 삭제 중 오류: {e}")
+        # Bump + DELETE under the sync-write lock (round-9 interrogate
+        # pin): sync saves hold the same lock across recheck+insert, so a
+        # clear can never interleave between a sync save's generation
+        # recheck and its commit (the residual TOCTOU window).
+        with self._sync_write_lock:
+            # Bump the write generation BEFORE the awaited DELETE: queued or
+            # in-flight writes carrying the old snapshot are skipped at insert
+            # time, so they cannot resurrect rows after the clear commits.
+            if file_hash:
+                self._write_generations[file_hash] = (
+                    self._write_generations.get(file_hash, 0) + 1
+                )
+            else:
+                self._global_write_generation += 1
+            try:
+                async with self._db_operation() as db:
+                    await db.execute(_ANNOTATION_MEMO_DDL)
+                    if file_hash:
+                        await db.execute(
+                            "DELETE FROM coords WHERE file_hash = ?", (file_hash,)
+                        )
+                        await db.execute(
+                            "DELETE FROM annotation_memo WHERE file_hash = ?",
+                            (file_hash,),
+                        )
+                    else:
+                        await db.execute("DELETE FROM coords")
+                        await db.execute("DELETE FROM annotation_memo")
+                    await db.commit()
+            except aiosqlite.Error as e:
+                logger.error(f"좌표 캐시 삭제 중 오류: {e}")
 
     async def close(self) -> None:
         """연결 및 백그라운드 태스크를 정리하고 owner 루프를 종료합니다.
