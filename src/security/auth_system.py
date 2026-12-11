@@ -492,7 +492,7 @@ class AuthenticationManager:
         role: str = "user",
     ) -> bool:
         """사용자 등록"""
-        if not isinstance(password, str):
+        if not isinstance(password, str) or not isinstance(user_id, str):
             return False
         with self._lock:
             if user_id in self._users:
