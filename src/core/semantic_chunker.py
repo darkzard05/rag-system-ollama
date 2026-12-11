@@ -12,6 +12,7 @@
 
 import asyncio
 import bisect
+import itertools
 import logging
 import re
 from collections.abc import Callable
@@ -31,6 +32,11 @@ logger = logging.getLogger(__name__)
 
 # Backward-compatible alias: older tests import this module-local name.
 _is_ollama_embedder = is_ollama_embedder
+
+# Nameless chunker namespaces (round-14 pin): a monotonic counter instead of
+# id(self), whose address a later chunker for a different embedder can reuse
+# and collide with a dead chunker's cache namespace.
+_NAMELESS_CHUNKER_COUNTER = itertools.count(1)
 
 
 # [상수] 표준 섹션 키워드 (정제 시 활용)
@@ -131,7 +137,9 @@ class EmbeddingBasedSemanticChunker:
             if isinstance(_value, str) and _value:
                 _identity = _value
                 break
-        self.model_name = cast(str, _identity or f"instance-{id(self)}")
+        self.model_name = cast(
+            str, _identity or f"instance-{next(_NAMELESS_CHUNKER_COUNTER)}"
+        )
 
         # ✅ 정규식 사전 컴파일 (성능 최적화)
         self._sentence_pattern = re.compile(self.sentence_split_regex)
