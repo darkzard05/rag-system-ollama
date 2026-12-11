@@ -30,6 +30,7 @@ from typing import Any
 
 from api.stream_pipeline import StreamChunk, get_streaming_handler
 from common.async_worker import AsyncWorker
+from common.citations_add import normalize_citations_add
 from common.config import (
     UI_STREAMING_HARD_TIMEOUT,
     UI_STREAMING_SETUP_TIMEOUT,
@@ -779,6 +780,16 @@ def _merge_citations_add_payload(
     ``_content_generator`` chunk path) so attempt/arr_len handling cannot
     drift between them.
     """
+    # Validate before the attempt reset (round-9 interrogate pin): a
+    # malformed batch carrying a new attempt used to wipe existing
+    # citations via the reset, then drop itself — the shared normalizer
+    # owns the malformed decision, and a dropped batch keeps state intact.
+    if not isinstance(payload, dict):
+        return incr_citations, incr_attempt
+    normalized = normalize_citations_add(payload)
+    if normalized is None:
+        return incr_citations, incr_attempt
+    payload = normalized
     attempt = payload.get("attempt")
     if attempt != incr_attempt:
         incr_citations = []
