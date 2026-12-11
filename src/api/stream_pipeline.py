@@ -13,6 +13,7 @@ SSE 직렬화 전담으로 유지된다 (5→2).
 
 from __future__ import annotations
 
+import json
 import logging
 import sys
 import time
@@ -811,7 +812,7 @@ def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
                 "status",
                 {
                     "message": status if isinstance(status, str) else str(status),
-                    "node": node_name,
+                    "node": node_name if isinstance(node_name, str) else None,
                 },
             )
         )
@@ -859,8 +860,17 @@ def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
     # Drop non-dict citation entries at the wire boundary (round-7 pin):
     # fabricated scalars/strings must not reach SSE clients. Dict item
     # fields stay producer-shaped (enriched citations are typed upstream).
+    # Unserializable values would crash the whole SSE stream at encode
+    # time (round-8 interrogate pin): drop such items/payloads here.
+    def _json_safe(value: Any) -> bool:
+        try:
+            json.dumps(value)
+            return True
+        except (TypeError, ValueError):
+            return False
+
     _citations = (
-        [c for c in citations if isinstance(c, dict)]
+        [c for c in citations if isinstance(c, dict) and _json_safe(c)]
         if isinstance(citations, list)
         else []
     )
@@ -868,7 +878,7 @@ def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
         events.append(StreamEvent("citations", {"citations": _citations}))
 
     # 7. metrics — 성능 통계
-    if isinstance(performance, dict) and performance:
+    if isinstance(performance, dict) and performance and _json_safe(performance):
         events.append(StreamEvent("metrics", {"metrics": performance}))
 
     return events
