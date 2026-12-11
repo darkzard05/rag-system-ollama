@@ -61,14 +61,16 @@ def _embedder_identity(embedder: Any) -> str:
     """Embedder 신원 문자열 — 리트리버 풀 키의 임베더 구분자.
 
     prepare(조회)와 build(등록)가 반드시 같은 규칙으로 계산해야 같은 풀 키에
-    만나므로 한 곳에서만 파생한다. 문자열 속성이 없는 임베더는 ``unknown``
-    버킷을 공유한다 (기존 벡터 캐시 신원의 폴백과 동일).
+    만나므로 한 곳에서만 파생한다. 이름이 없는 임베더는 인스턴스별 고유
+    키를 쓴다 (round-9 interrogate pin): 공유 ``unknown`` 버킷은 서로 다른
+    무명 임베더의 리트리버를 같은 풀 항목으로 취급하게 했다. 동일 임베더
+    객체(세션 캐시)는 동일 id로 안정적이다.
     """
     for attr in ("model", "model_name"):
         value = getattr(embedder, attr, None)
         if isinstance(value, str) and value:
             return value
-    return "unknown"
+    return f"instance-{id(embedder)}"
 
 
 def _warmup_faiss_import() -> None:
