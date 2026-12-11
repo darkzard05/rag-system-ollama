@@ -98,6 +98,8 @@ async def query_rag(
     인증된 세션 컨텍스트에서 질의를 수행합니다.
     """
     srv = _app_server_module()
+    if request.session_id is not None:
+        _validate_session_id(request.session_id)
     sid = request.session_id or "default"
     _validate_session_id(sid)
     _reject_session_mismatch(_session_ctx, sid)
@@ -167,6 +169,8 @@ async def stream_query_rag(
     모든 스트림은 ``event: end`` (payload ``{"status": "done"}``)로 종료됩니다.
     """
     srv = _app_server_module()
+    if request.session_id is not None:
+        _validate_session_id(request.session_id)
     sid = request.session_id or "default"
     _validate_session_id(sid)
     _reject_session_mismatch(_session_ctx, sid)
