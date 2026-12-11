@@ -575,14 +575,19 @@ class MemoizingEmbedding(Embeddings):
         arr = np.asarray(vec, dtype=np.float32)
         with self._lock:
             in_flight.vec = arr
-            # Store only while still the registered computation
-            # (round-4 interrogate pin): clear() during compute drops the
-            # registration, and storing anyway resurrected the cleared
-            # entry — the next call then hit the stale store.
-            if self._in_flight.get(text) is in_flight:
+            # Store unless the registration was cleared mid-compute
+            # (round-4 interrogate pin): clear() empties _in_flight, and
+            # storing anyway resurrected the cleared entry. A successor's
+            # registration (takeover) still stores — late completion is
+            # cache-valid there (test-pinned), it just must not pop the
+            # successor's entry.
+            current = self._in_flight.get(text)
+            if current is in_flight:
                 self._store_locked(text, arr)
                 self._in_flight.pop(text, None)
                 self._stats["in_flight"] -= 1
+            elif current is not None:
+                self._store_locked(text, arr)
             in_flight.event.set()
         return in_flight.vec.tolist()
 
