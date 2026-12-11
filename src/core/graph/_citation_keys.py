@@ -12,8 +12,9 @@ The scan stays lexical on purpose: a final answer may contain unescaped
 quotes, so a real JSON parser can reject exactly the buffers this has to
 recover from. Three checks decide "real":
 
-1. Object-key position inside the root object only (``{`` or ``,`` before
-   it, outside any string, enclosed by the first top-level ``{``). A token
+1. Object-key position inside the root object only (``{``, ``,``, or a
+   just-closed string value before it — the missing-comma shape — outside
+   any string, enclosed by the first top-level ``{``). A token
    echoed inside a string value, nested metadata, an array element, or a
    trailing second object after the root closed is never the root key.
 2. The array the key opens must be followed by a plausible root
@@ -97,7 +98,19 @@ def _prefix_state(blob: str, key_start: int) -> tuple[bool, int, int]:
             j = i + 1
             while j < len(blob) and blob[j] in _WHITESPACE:
                 j += 1
-            if j >= len(blob) or blob[j] in ",:}]":
+            if (
+                j >= len(blob)
+                or blob[j] in ",:}]"
+                # Missing comma (round-13 pin): a closing quote followed by
+                # a `"key":` token closes the string here; prose echoes that
+                # resync this way are still rejected by the continuation
+                # check in _continuation_verdict.
+                or (
+                    in_string
+                    and blob[j] == '"'
+                    and re.match(r'"[^"\n]{0,80}"\s*:', blob[j:])
+                )
+            ):
                 in_string = False
             elif not in_string:
                 in_string = True
@@ -121,7 +134,8 @@ def _prefix_state(blob: str, key_start: int) -> tuple[bool, int, int]:
 def _is_object_key(blob: str, key_start: int) -> bool:
     """Return True when ``key_start`` is a root-object key, not an echo.
 
-    A structural key is preceded (ignoring whitespace) by ``{`` or ``,``
+    A structural key is preceded (ignoring whitespace) by ``{``, ``,``, or
+    a just-closed string value (missing-comma shape)
     and enclosed by the first top-level ``{``: nested metadata, a trailing
     object after the root closed, and an object inside a top-level array
     are all enclosed by a different ``{`` and rejected here. Enclosing
@@ -137,7 +151,11 @@ def _is_object_key(blob: str, key_start: int) -> bool:
     cursor = key_start - 1
     while cursor >= 0 and blob[cursor] in _WHITESPACE:
         cursor -= 1
-    return cursor < 0 or blob[cursor] in "{,"
+    # A preceding '"' (just-closed string value) also qualifies: the
+    # missing-comma shape `"ok" "citations": [...]` sits at root depth
+    # outside any string (echoes inside values fail the in_string check
+    # above), so accepting it cannot promote prose echoes (round-13 pin).
+    return cursor < 0 or blob[cursor] in '{,"'
 
 
 def _array_end(blob: str, array_open: int) -> int:
