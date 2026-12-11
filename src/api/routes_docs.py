@@ -185,10 +185,14 @@ async def upload_document(
         try:
             if file_hash is not None and file_bind_attempted:
                 _undo_file_owner_bind(file_hash, user_id, file_owner_snapshot)
-            if claimed_by_me:
-                _unbind_session_owner(session_id, user_id)
-                if not session_existed_before:
-                    srv.SessionManager.delete_session(session_id)
+            # Only delete when this request actually owns the claim: a
+            # bind rejected as the concurrent loser must never delete the
+            # winner's session (round-4 interrogate pin).
+            unbound = (
+                _unbind_session_owner(session_id, user_id) if claimed_by_me else False
+            )
+            if unbound and not session_existed_before:
+                srv.SessionManager.delete_session(session_id)
         except Exception:
             logger.warning("실패한 업로드 소유권 정리 실패", exc_info=True)
 
@@ -279,6 +283,11 @@ async def upload_document(
         ) from e
     except asyncio.CancelledError:
         _discard_failed_upload()
+        raise
+    except HTTPException:
+        # Claim rejection (403) and other deliberate HTTP errors must
+        # propagate as-is, not be masked as a 500 by the rollback below
+        # (round-4 interrogate pin).
         raise
     except Exception as e:
         # Never leak a bare plaintext 500 from the build stage.
