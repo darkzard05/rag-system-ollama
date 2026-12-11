@@ -264,15 +264,30 @@ def _is_informative_short(content: str) -> bool:
     text = (content or "").strip()
     if not text:
         return False
-    if _RE_SHORT_HEADER.match(text):
+    # Judge the body after any leading header lines (round-2 interrogate
+    # pin): a header prefix alone used to drop "# Results\n671B" even
+    # though the short answer follows the header.
+    body = text
+    while True:
+        header_match = _RE_SHORT_HEADER.match(body)
+        if header_match is None:
+            break
+        newline_at = body.find("\n", header_match.start())
+        if newline_at == -1:
+            body = ""
+            break
+        body = body[newline_at + 1 :].lstrip()
+        if not body:
+            break
+    if not body:
         return False
-    if _RE_ONLY_NUMBERING.match(text):
+    if _RE_ONLY_NUMBERING.match(body):
         return False
-    if _RE_LOW_INFO.match(text):
+    if _RE_LOW_INFO.match(body):
         return False
-    if re.search(r"[0-9]", text):
+    if re.search(r"[0-9]", body):
         return True
-    return bool(_RE_MEANINGFUL_WORD.search(text))
+    return bool(_RE_MEANINGFUL_WORD.search(body))
 
 
 def _filter_min_section_len(docs: list[Document]) -> list[Document]:
