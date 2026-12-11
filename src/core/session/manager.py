@@ -1330,11 +1330,17 @@ class SessionManager:
             return session_id in cls._fallback_sessions
 
     @classmethod
-    def delete_session(cls, session_id: str) -> bool:
+    def delete_session(
+        cls, session_id: str, *, max_idle_seconds: int | None = None
+    ) -> bool:
         """세션을 삭제하고 무거운 객체의 참조를 명시적으로 해제합니다.
 
         물리적 파일 삭제는 _map_lock 밖에서 수행하여, Windows 파일 락
         백오프(sleep) 동안 전역 세션 접근이 블로킹되지 않도록 합니다.
+
+        ``max_idle_seconds`` 가 주어지면(cleanup 전용) 락 보유 상태의 제거
+        시점에 idle 여부를 재확인한다 — 스냅샷 이후 활성화된 세션을 지우지
+        않는다 (round-1 interrogate pin). ``None`` 이면 무조건 삭제한다.
         """
         # 존재하지 않는 세션 삭제는 락을 만들지 않는다 (유령 락 누수 방지).
         with cls._map_lock:
@@ -1346,7 +1352,16 @@ class SessionManager:
         pdf_path: str | None = None
         deleted = False
         with cls._session_lock_ctx(session_id), cls._map_lock:
-            if session_id in cls._fallback_sessions:
+            if (
+                max_idle_seconds is not None
+                and session_id in cls._fallback_sessions
+                and time.time()
+                - cls._fallback_sessions[session_id].get("last_accessed", 0)
+                <= max_idle_seconds
+            ):
+                # Became active after the cleanup snapshot: keep the session.
+                pass
+            elif session_id in cls._fallback_sessions:
                 deleted = True
                 state = cls._fallback_sessions[session_id]
 
@@ -1388,7 +1403,9 @@ class SessionManager:
                 f"[SYSTEM] [CLEANUP] {len(expired_ids)}개의 만료된 세션 정리 시작"
             )
             for sid in expired_ids:
-                cls.delete_session(sid)
+                # Re-verify idleness at removal time under the session lock
+                # (inside delete_session), not just at snapshot time.
+                cls.delete_session(sid, max_idle_seconds=max_idle_seconds)
 
     @classmethod
     def get_stats(cls) -> dict[str, Any]:
