@@ -365,9 +365,14 @@ async def delete_session(session_id: str, user_id: str = Depends(verify_token)):
     # Authorize without claiming; the session already exists, so an unbound
     # live session stays denied and a missing id was rejected above.
     _authorize_session(session_id, user_id)
+    with _owners_lock:
+        _entry_before_delete = _session_owners.get(session_id)
     success = srv.SessionManager.delete_session(session_id)
     if not success:
         raise HTTPException(status_code=404, detail="세션을 찾을 수 없습니다.")
+    # Pop only the exact reservation this delete acted on (round-12 pin):
+    # a concurrent rebind during the delete must survive.
     with _owners_lock:
-        _session_owners.pop(session_id, None)
+        if _session_owners.get(session_id) == _entry_before_delete:
+            _session_owners.pop(session_id, None)
     return {"message": f"Session {session_id} deleted successfully"}
