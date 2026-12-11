@@ -1116,8 +1116,15 @@ class EmbeddingBasedSemanticChunker:
                 new_h = self._clean_section_title(text_strip)
 
                 incomplete_markers = ["OF", "AND", "WITH", "IN", "FOR", "THE", "A"]
+                # Whole-word match only (round-1 interrogate pin): a bare
+                # endswith also fires inside words ("DATA" ends with "A",
+                # "WITHIN" ends with...), mislabelling complete titles.
+                upper_h = new_h.upper()
                 if (
-                    any(new_h.upper().endswith(w) for w in incomplete_markers)
+                    any(
+                        upper_h == w or upper_h.endswith(" " + w)
+                        for w in incomplete_markers
+                    )
                     and len(new_h) < 100
                 ):
                     pending_header = new_h + " "
