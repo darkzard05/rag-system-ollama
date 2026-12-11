@@ -28,6 +28,19 @@ _SMOKE_SCRIPT = str(Path(__file__).parent / "_streamlit_ui_smoke.py")
 
 
 class TestStreamlitUIComponents(unittest.TestCase):
+    def setUp(self) -> None:
+        # The smoke script seeds ui_lang="ko" in its session; AppTest
+        # introspection formats widget values in THIS thread's context,
+        # so pin the main-thread language to match (context-scoped lang).
+        from ui.strings import set_lang
+
+        set_lang("ko")
+
+    def tearDown(self) -> None:
+        from ui.strings import set_lang
+
+        set_lang("en")
+
     def test_initial_state_elements(self):
         """Startup UI elements render: brand, onboarding guide, model selectbox."""
         at = AppTest.from_file(_SMOKE_SCRIPT, default_timeout=60).run()
