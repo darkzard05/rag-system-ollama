@@ -287,7 +287,9 @@ def _is_informative_short(content: str) -> bool:
             # (round-5 interrogate pin).
             tokens = body[header_match.end() :].split(" ")
             idx = 0
-            while idx < len(tokens) and re.fullmatch(r"[A-Za-z]+", tokens[idx] or ""):
+            while idx < len(tokens) and re.fullmatch(
+                r"[A-Za-z]+|[\uac00-\ud7a3]+|\d+[.]?", tokens[idx] or ""
+            ):
                 idx += 1
             body = " ".join(tokens[idx:]).strip()
             break
