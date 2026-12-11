@@ -92,7 +92,7 @@ async def test_get_uses_namespaced_key(monkeypatch):
             result = await preprocess(state, _base_config(sid), writer=None)
 
         fake_cm.get.assert_called_once_with(
-            "abc123~:reusable query", use_semantic=True, query_embedding=None
+            "abc123~~:reusable query", use_semantic=True, query_embedding=None
         )
         assert result["is_cached"] is True
     finally:
@@ -158,7 +158,7 @@ async def test_set_uses_namespaced_key(monkeypatch):
                 await asyncio.sleep(0.01)
         fake_cm.set.assert_called_once()
         (key,) = fake_cm.set.call_args.args[:1]
-        assert key == "abc123~:reusable query"
+        assert key == "abc123~~:reusable query"
         assert result["response"]
     finally:
         SessionManager.delete("file_hash", session_id=sid)
@@ -200,7 +200,7 @@ async def test_different_file_hashes_do_not_collide(monkeypatch):
         finally:
             SessionManager.delete("file_hash", session_id=sid)
 
-    assert keys == ["abc123~:reusable query", "def456~:reusable query"]
+    assert keys == ["abc123~~:reusable query", "def456~~:reusable query"]
     assert keys[0] != keys[1]
 
 
