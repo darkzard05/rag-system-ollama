@@ -506,7 +506,9 @@ async def grade_documents(
             )
         parsed = UnifiedGradeRewriteResponse(**data)
 
-        if parsed.action == "generate" or parsed.is_relevant:
+        # is_relevant is authoritative (round-8 interrogate pin): a copied
+        # action="generate" must not override an explicit irrelevant verdict.
+        if parsed.is_relevant:
             logger.info(f"[RAG] [GRADE] 관련성 확인: YES ({parsed.reason})")
             SessionManager.add_status_log(
                 "검색된 지식의 관련성이 확인되었습니다.",
