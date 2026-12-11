@@ -411,8 +411,11 @@ class EmbeddingBasedSemanticChunker:
         ranges.append((range_start, len(word_spans)))
 
         spans: list[tuple[int, int]] = []
-        for start_idx, end_idx in ranges:
+        pending_ranges = list(ranges)
+        while pending_ranges:
+            start_idx, end_idx = pending_ranges.pop(0)
             # per-word 합은 경계 병합으로 과소/과대 추정될 수 있어 실제 토큰 수로 검증한다.
+            original_end = end_idx
             while (
                 end_idx - start_idx > 1
                 and token_count_fn(
@@ -426,6 +429,10 @@ class EmbeddingBasedSemanticChunker:
                 spans.append(span)
             else:
                 spans.extend(self._char_split_span(text, span[0], span[1], budget))
+            # Words cut by the validation shrink are re-queued, not dropped
+            # (round-7 interrogate pin): the tail word vanished otherwise.
+            if end_idx < original_end:
+                pending_ranges.insert(0, (end_idx, original_end))
         if len(spans) <= 1:
             return [sentence]
 
