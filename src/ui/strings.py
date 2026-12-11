@@ -8,19 +8,27 @@ to support additional locales.
 from __future__ import annotations
 
 import ast
+from contextvars import ContextVar
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
 # Language switch
 # ---------------------------------------------------------------------------
 
-LANG: str = "en"
+# Per-context language (round-6 interrogate pin): a module-global LANG
+# bled across concurrent Streamlit sessions/threads — one session's
+# set_lang overwrote another session's rendered strings mid-render.
+_LANG_VAR: ContextVar[str] = ContextVar("ui_lang", default="en")
+
+
+def get_lang() -> str:
+    """Active UI language for the current context."""
+    return _LANG_VAR.get()
 
 
 def set_lang(lang: str) -> None:
-    """Switch the active UI language."""
-    global LANG
-    LANG = lang
+    """Switch the active UI language (current context only)."""
+    _LANG_VAR.set(lang)
 
 
 # ---------------------------------------------------------------------------
@@ -390,7 +398,7 @@ def t(key: str) -> str:
     drop — the key is still returned as fallback so rendering is not broken,
     but the caller can check ``dropped_key_count()``).
     """
-    result = UI_STRINGS.get(LANG, UI_STRINGS["en"]).get(key, None)
+    result = UI_STRINGS.get(_LANG_VAR.get(), UI_STRINGS["en"]).get(key, None)
     if result is None:
         _record_dropped_key()
         return key
