@@ -13,13 +13,14 @@ SSE 직렬화 전담으로 유지된다 (5→2).
 
 from __future__ import annotations
 
-import json
 import logging
 import sys
 import time
 from collections.abc import AsyncIterator, Callable, Coroutine
 from dataclasses import dataclass
 from typing import Any, cast
+
+import orjson
 
 from api.adaptive_controller import (
     AdaptiveStreamingController,
@@ -775,9 +776,9 @@ class StreamEvent:
 
 
 def _json_safe_value(value: Any) -> bool:
-    """True when ``value`` survives JSON encoding without error."""
+    """True when ``value`` survives the WIRE encoder (orjson) without error."""
     try:
-        json.dumps(value)
+        orjson.dumps(value)
         return True
     except (TypeError, ValueError):
         return False
@@ -836,7 +837,9 @@ def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
             StreamEvent(
                 "status",
                 {
-                    "message": status if isinstance(status, str) else str(status),
+                    "message": _json_sanitize(
+                        status if isinstance(status, str) else str(status)
+                    ),
                     "node": node_name if isinstance(node_name, str) else None,
                 },
             )
@@ -845,7 +848,9 @@ def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
     # 2. message — LLM 응답 콘텐츠 (재생성 확정분은 replace 플래그로 구분)
     if content:
         message_payload: dict[str, Any] = {
-            "content": content if isinstance(content, str) else str(content)
+            "content": _json_sanitize(
+                content if isinstance(content, str) else str(content)
+            )
         }
         if is_replace:
             message_payload["replace"] = True
@@ -856,7 +861,11 @@ def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
         events.append(
             StreamEvent(
                 "thought",
-                {"content": thought if isinstance(thought, str) else str(thought)},
+                {
+                    "content": _json_sanitize(
+                        thought if isinstance(thought, str) else str(thought)
+                    )
+                },
             )
         )
 

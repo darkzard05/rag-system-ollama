@@ -8,7 +8,6 @@ import 하면 순환 참조가 되므로, api_server 의 네임스페이스 바�
 ``_app_server_module()`` 지연 조회를 사용합니다.
 """
 
-import json
 import logging
 import sys
 import threading
@@ -16,6 +15,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+import orjson
 from fastapi import Depends, Header, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
@@ -505,7 +505,7 @@ def _doc_to_source(doc: Any, max_chars: int = 200, suffix: str = "") -> dict[str
             # Skip unserializable values (round-9 interrogate pin): one
             # corrupt metadata field must not crash the whole SSE stream.
             try:
-                json.dumps(metadata[key])
+                orjson.dumps(metadata[key])
             except (TypeError, ValueError) as exc:
                 logger.debug("소스 메타데이터 키 직렬화 불가로 생략: %s (%s)", key, exc)
                 continue
