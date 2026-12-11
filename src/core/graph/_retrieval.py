@@ -97,8 +97,12 @@ async def preprocess(
     weights = {"bm25": ENSEMBLE_WEIGHTS[0], "faiss": ENSEMBLE_WEIGHTS[1]}
     intent = "rag"
 
-    if len(query) < 10 and any(
-        g in query.lower() for g in ["안녕", "hi", "hello", "반가워", "누구"]
+    # Latin greetings match on word boundaries (round-2 interrogate pin):
+    # bare substring "hi" also fires inside "which"/"this". Korean greeting
+    # markers have no word-internal false positives, keep substring match.
+    if len(query) < 10 and (
+        any(g in query for g in ["안녕", "반가워", "누구"])
+        or re.search(r"\b(?:hi|hello)\b", query.lower())
     ):
         intent = "general"
         logger.info("[RAG] [PREPROCESS] 일상 대화(General) 의도 감지")
