@@ -818,8 +818,13 @@ def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
         events.append(StreamEvent("thought", {"content": thought}))
 
     # 4. sources — 원본 문서 (자르기 없이 전달)
+    # Non-list payloads are producer defects: None would crash list
+    # consumers downstream and a string would fabricate per-character
+    # sources (round-6 interrogate pin). Only list/tuple payloads emit.
     if metadata and "documents" in metadata:
-        events.append(StreamEvent("sources", {"documents": metadata["documents"]}))
+        _docs = metadata["documents"]
+        if isinstance(_docs, (list, tuple)):
+            events.append(StreamEvent("sources", {"documents": list(_docs)}))
 
     # 5. citations_add — 증분 인용 (items/base_index/arr_len/attempt 보존)
     # The shared normalizer owns the malformed-batch decision (same rules
