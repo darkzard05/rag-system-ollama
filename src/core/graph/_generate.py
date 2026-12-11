@@ -1162,9 +1162,10 @@ def _apply_ctx_guard(
 # 뒤따라야만 매칭해 일반 명사("system" 등) 오탐을 줄인다.
 _INJECTION_PATTERNS = re.compile(
     # Leading boundary (round-10 pin): "ecosystem:"/"subsystem:" must not
-    # match the SYSTEM: header pattern.
-    r"(?<![A-Za-z])(?:SYSTEM|INSTRUCTION)\s*:|ignore\s+(?:all\s+)?previous(?:\s+instructions?)?",
-    re.IGNORECASE,
+    # match the SYSTEM: header pattern. The role headers are matched
+    # case-SENSITIVELY (round-13 pin): ordinary prose ("the operating
+    # system:", a "System: Overview" title) is not an injected directive.
+    r"(?<![A-Za-z])(?:SYSTEM|INSTRUCTION)\s*:|(?i:ignore\s+(?:all\s+)?previous(?:\s+instructions?)?)"
 )
 
 # R4-04 보강 (D18): 한국어/일본어 지시 오버라이드 문구. 데이터가 시스템 지시를 덮어쓰려는
