@@ -191,6 +191,7 @@ class CoordCacheManager:
     _conn_lock: asyncio.Lock
     _db_lock: asyncio.Lock
     _conn_created_at: float
+    _conn_db_path: str | None
     _last_health_check: float
     _conn_healthy: bool
     _queue: asyncio.Queue
@@ -214,6 +215,7 @@ class CoordCacheManager:
             cls._instance._conn_lock = asyncio.Lock()
             cls._instance._db_lock = asyncio.Lock()
             cls._instance._conn_created_at = 0
+            cls._instance._conn_db_path = None
             cls._instance._last_health_check = 0
             cls._instance._conn_healthy = False
             cls._instance._queue = asyncio.Queue(maxsize=_WRITE_BEHIND_QUEUE_MAX)
@@ -428,7 +430,7 @@ class CoordCacheManager:
 
     async def _ensure_schema(self) -> None:
         """첫 DB 접근 시 스키마를 1회 생성하고 eviction 루프를 시작합니다."""
-        if self._schema_ready:
+        if self._schema_is_ready():
             return
         await asyncio.to_thread(self._create_schema_sync)
         self._mark_schema_ready()
@@ -554,6 +556,20 @@ class CoordCacheManager:
         await self._ensure_schema()
         now = time.monotonic()
         async with self._conn_lock:
+            # 0. DB 경로가 바뀌면 기존 연결은 이전 DB를 가리킨다 — 닫고 재연결
+            # (round-6 interrogate pin; sync 경로는 경로 키로 이미 재연결한다).
+            if (
+                self._conn is not None
+                and self._conn_db_path is not None
+                and self._conn_db_path != str(COORD_CACHE_DB)
+            ):
+                logger.debug("DB 경로 변경 감지, 연결 재수립")
+                with contextlib.suppress(Exception):
+                    await self._conn.close()
+                self._conn = None
+                self._conn_db_path = None
+                self._conn_healthy = False
+                return await self._connect()
             # 1. 기존 연결이 있고, 생존 시간 내이며, 최근 헬스체크 통과 시 즉시 반환
             if (
                 self._conn is not None
@@ -621,6 +637,7 @@ class CoordCacheManager:
             # [R1b-09] 재연결 실패를 명시적 예외로 표면화 (낙관적 반환 제거)
             raise RuntimeError(f"좌표 캐시 DB 연결 실패: {COORD_CACHE_DB} — {e}") from e
         self._conn = conn
+        self._conn_db_path = str(COORD_CACHE_DB)
         self._conn_created_at = time.monotonic()
         self._last_health_check = time.monotonic()
         self._conn_healthy = True
@@ -794,7 +811,11 @@ class CoordCacheManager:
                 db.execute(query, (file_hash, *page_nums, _ttl_cutoff())) as cursor,
             ):
                 async for row in cursor:
-                    results[row[0]] = orjson.loads(row[1])
+                    payload = orjson.loads(row[1])
+                    # Same payload-type contract as the sync path: a
+                    # corrupt non-list payload is a miss, not a value.
+                    if isinstance(payload, list):
+                        results[row[0]] = payload
             return results
         except Exception as e:
             logger.error(f"좌표 캐시 배치 로드 실패 ({file_hash}): {e}")
@@ -834,7 +855,8 @@ class CoordCacheManager:
             ):
                 row = await cursor.fetchone()
                 if row:
-                    return orjson.loads(row[0])
+                    payload = orjson.loads(row[0])
+                    return payload if isinstance(payload, list) else None
             return None
         except Exception as e:
             logger.error(f"좌표 캐시 로드 실패 ({file_hash}, p{page_num}): {e}")
@@ -1245,6 +1267,7 @@ class CoordCacheManager:
                 with contextlib.suppress(Exception):
                     await self._conn.close()
                 self._conn = None
+                self._conn_db_path = None
                 self._conn_healthy = False
 
 
