@@ -314,12 +314,19 @@ class SessionManager:
     def set_session_id(cls, session_id: str):
         if not session_id:
             return
-        _session_id_var.set(session_id)
+        # Canonicalize non-string ids (round-7 interrogate pin): an int id
+        # stored raw splits state from the same logical id used as a
+        # string later — str() unification keeps identity stable.
+        _session_id_var.set(
+            session_id if isinstance(session_id, str) else str(session_id)
+        )
 
     @classmethod
     def _get_state(cls, session_id: str | None = None) -> dict[str, Any]:
         """항상 전역 폴백 저장소를 반환하며 접근 시간을 갱신합니다."""
         sid = session_id or cls.get_session_id()
+        if not isinstance(sid, str):
+            sid = str(sid)
 
         pdf_path_to_remove: str | None = None
         with cls._map_lock:
@@ -1336,6 +1343,8 @@ class SessionManager:
     @classmethod
     def session_exists(cls, session_id: str) -> bool:
         """Return whether the session already exists, without creating it."""
+        if not isinstance(session_id, str):
+            session_id = str(session_id)
         with cls._map_lock:
             return session_id in cls._fallback_sessions
 
