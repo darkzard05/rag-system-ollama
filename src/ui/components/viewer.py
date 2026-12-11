@@ -86,11 +86,11 @@ def _warm_pdf_viewer_component() -> None:
                 return
         except Exception:
             return
-    from streamlit.runtime.scriptrunner import get_script_run_ctx
-
-    if get_script_run_ctx(suppress_warning=True) is None:
-        return
     try:
+        from streamlit.runtime.scriptrunner import get_script_run_ctx
+
+        if get_script_run_ctx(suppress_warning=True) is None:
+            return
         for _attempt in range(2):
             if (
                 "streamlit_pdf_viewer" in sys.modules

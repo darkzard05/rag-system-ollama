@@ -257,3 +257,45 @@ def test_warmup_does_not_latch_when_registration_never_happens(
 
     assert attempts == ["streamlit_pdf_viewer", "streamlit_pdf_viewer"]
     assert viewer._PDF_VIEWER_WARMED is False
+
+
+def test_warmup_absorbs_ctx_lookup_failure(
+    warmup_state, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Ctx lookup raising must not escape into render_pdf_area."""
+
+    def exploding_ctx(suppress_warning=False):
+        raise RuntimeError("ctx lookup exploded")
+
+    monkeypatch.setattr(
+        "streamlit.runtime.scriptrunner.get_script_run_ctx", exploding_ctx
+    )
+    attempts: list[str] = []
+    monkeypatch.setattr("builtins.__import__", _fake_import_factory(attempts, []))
+
+    with caplog.at_level(logging.WARNING, logger=viewer.logger.name):
+        viewer._warm_pdf_viewer_component()  # must not raise
+    assert "warmup skipped" in caplog.text
+    assert attempts == []
+    assert viewer._PDF_VIEWER_WARMED is False
+
+
+def test_warmup_absorbs_ctx_import_failure(
+    warmup_state, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Scriptrunner module without the ctx getter: warmup must not escape."""
+    # A bare module in sys.modules makes ``from ... import get_script_run_ctx``
+    # raise ImportError, which the warmup must absorb like any import failure.
+    monkeypatch.setitem(
+        sys.modules,
+        "streamlit.runtime.scriptrunner",
+        ModuleType("streamlit.runtime.scriptrunner"),
+    )
+    attempts: list[str] = []
+    monkeypatch.setattr("builtins.__import__", _fake_import_factory(attempts, []))
+
+    with caplog.at_level(logging.WARNING, logger=viewer.logger.name):
+        viewer._warm_pdf_viewer_component()  # must not raise
+    assert "warmup skipped" in caplog.text
+    assert attempts == []
+    assert viewer._PDF_VIEWER_WARMED is False
