@@ -19,7 +19,7 @@ from typing import Any
 from fastapi import Depends, Header, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from common.utils import doc_stable_id
+from common.utils import doc_stable_id, strict_page_int
 from core.document_processor import compute_file_hash
 from security.auth_system import AuthenticationManager
 
@@ -471,9 +471,9 @@ def _doc_to_source(doc: Any, max_chars: int = 200, suffix: str = "") -> dict[str
     )
     text = raw_content if isinstance(raw_content, str) else ""
     truncated = len(text) > max_chars
-    _page = metadata.get("page")
-    if _page is not None and not isinstance(_page, (int, str)):
-        _page = None
+    # Page goes through the shared strict parser (round-12 pin): bools,
+    # garbage strings, negatives and huge ints become None; "2"/2.0 -> 2.
+    _page = strict_page_int(metadata.get("page"))
     source: dict[str, Any] = {
         "page": _page,
         "content": text[:max_chars] + (suffix if truncated else ""),

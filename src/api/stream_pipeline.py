@@ -791,7 +791,9 @@ def _json_sanitize(value: Any) -> Any:
     instead of filtering.
     """
     if isinstance(value, dict):
-        return {k: _json_sanitize(v) for k, v in value.items()}
+        # Non-str keys crash JSON encoders (round-12 pin): drop those
+        # entries, keep the rest of the mapping intact.
+        return {k: _json_sanitize(v) for k, v in value.items() if isinstance(k, str)}
     if isinstance(value, (list, tuple)):
         return [_json_sanitize(v) for v in value]
     return value if _json_safe_value(value) else None
@@ -892,16 +894,19 @@ def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
     # fields stay producer-shaped (enriched citations are typed upstream).
     # Unserializable values would crash the whole SSE stream at encode
     # time (round-8 interrogate pin): drop such items/payloads here.
+    # Sanitize dict items in place (round-12 pin): dropping a whole item
+    # renumbers the following citations in index-based consumers.
     _citations = (
-        [c for c in citations if isinstance(c, dict) and _json_safe_value(c)]
+        [_json_sanitize(c) for c in citations if isinstance(c, dict)]
         if isinstance(citations, list)
         else []
     )
     if is_replace or isinstance(citations, list):
         events.append(StreamEvent("citations", {"citations": _citations}))
 
-    # 7. metrics — 성능 통계
-    if isinstance(performance, dict) and performance and _json_safe_value(performance):
-        events.append(StreamEvent("metrics", {"metrics": performance}))
+    # 7. metrics — 성능 통계 (sanitize leaves in place; one bad leaf must
+    # not drop the whole event — round-12 pin)
+    if isinstance(performance, dict) and performance:
+        events.append(StreamEvent("metrics", {"metrics": _json_sanitize(performance)}))
 
     return events
