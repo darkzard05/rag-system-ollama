@@ -83,6 +83,9 @@ _PREWARM_PLAN_HASH: dict[str, str] = {}
 #: 같은 서명을 공유할 수 있어(문서에 file_hash가 없으면 source로 대체),
 #: 재사용/채택은 제출 세션의 해시가 일치할 때만 허용한다.
 _PREWARM_TURN_HASH: dict[tuple[str, str], str | None] = {}
+#: 턴별 제출 시점 pdf_file_path. 제출 해시가 없을 때(finalize 스탬프) 같은
+#: 문서인지의 유일한 판별자다 (round-3 interrogate pin).
+_PREWARM_TURN_PDF_PATH: dict[tuple[str, str], str | None] = {}
 #: 턴별 최신 prewarm future identity. 재제출(세션 해시 변경 등)이 같은 턴의
 #: future를 교체하면, 뒤늦게 끝나는 옛 future는 이 기록과 어긋나므로 버린다.
 _PREWARM_TURN_FUTURE: dict[tuple[str, str], int] = {}
@@ -267,6 +270,8 @@ def _evict_if_needed_locked() -> None:
         _discard_subscriptions_locked(evicted_signature)
     while len(_PREWARM_TURN_HASH) > _MAX_ACTIVE_PLANS:
         _PREWARM_TURN_HASH.pop(next(iter(_PREWARM_TURN_HASH)))
+    while len(_PREWARM_TURN_PDF_PATH) > _MAX_ACTIVE_PLANS:
+        _PREWARM_TURN_PDF_PATH.pop(next(iter(_PREWARM_TURN_PDF_PATH)))
     while len(_PREWARM_TURN_FUTURE) > _MAX_ACTIVE_PLANS:
         _PREWARM_TURN_FUTURE.pop(next(iter(_PREWARM_TURN_FUTURE)))
     # Turn sequences are dropped when their subscription completes (see
@@ -343,9 +348,27 @@ def note_stream_references(
     # future를 재사용하더라도 스탬프는 재사용 세션의 해시를 써야 하며,
     # 해시가 다르면 애초에 재사용하지 않고 새로 제출한다.
     own_file_hash = SessionManager.get("file_hash", None, sid)
+    if not own_file_hash:
+        # Submission before the session hash is published (round-3
+        # interrogate pin): bind to the documents' own stamped hash so a
+        # later document replacement is detectable instead of stamping
+        # the then-current hash onto this document's coordinates.
+        for doc in documents:
+            meta = (
+                doc.get("metadata")
+                if isinstance(doc, dict)
+                else getattr(doc, "metadata", None)
+            )
+            doc_hash = meta.get("file_hash") if isinstance(meta, dict) else None
+            if doc_hash:
+                own_file_hash = doc_hash
+                break
     with _registry_lock:
         _ACTIVE_PLANS[(sid, msg_id)] = plan
         _PREWARM_TURN_HASH[(sid, msg_id)] = own_file_hash
+        _PREWARM_TURN_PDF_PATH[(sid, msg_id)] = SessionManager.get(
+            "pdf_file_path", None, sid
+        )
         future = _PREWARM_FUTURES.get(plan.docs_signature)
         if (
             future is None
@@ -716,6 +739,12 @@ def captured_prewarm_file_hash(documents: list[Any]) -> str | None:
         return _PREWARM_FILE_HASH.get(_docs_signature(documents))
 
 
+def captured_prewarm_pdf_path(sid: str, msg_id: str) -> str | None:
+    """제출 시점 pdf_file_path (adopt 전에 호출해야 함; 없으면 None)."""
+    with _registry_lock:
+        return _PREWARM_TURN_PDF_PATH.get((sid, msg_id))
+
+
 def adopt_prewarmed_annotations(
     sid: str,
     msg_id: str,
@@ -750,6 +779,7 @@ def adopt_prewarmed_annotations(
         # 턴(수동 시드 경로)은 기존 동작을 유지한다.
         turn_hash_present = (sid, msg_id) in _PREWARM_TURN_HASH
         turn_hash = _PREWARM_TURN_HASH.pop((sid, msg_id), None)
+        _PREWARM_TURN_PDF_PATH.pop((sid, msg_id), None)
         active = _ACTIVE_PLANS.get((sid, msg_id))
         if active is None or active.docs_signature != expected_docs_signature:
             _ACTIVE_PLANS.pop((sid, msg_id), None)
@@ -823,6 +853,7 @@ def discard_reference_plan(sid: str, msg_id: str) -> None:
     with _registry_lock:
         _ACTIVE_PLANS.pop((sid, msg_id), None)
         _PREWARM_TURN_HASH.pop((sid, msg_id), None)
+        _PREWARM_TURN_PDF_PATH.pop((sid, msg_id), None)
         _PREWARM_TURN_SEQ.pop((sid, msg_id), None)
         # Tombstone instead of pop: a pending future for this turn must
         # recognize itself as superseded when it completes late. A later
@@ -849,6 +880,7 @@ def discard_prewarm_session(sid: str) -> None:
         for msg_id in msg_ids:
             _ACTIVE_PLANS.pop((sid, msg_id), None)
             _PREWARM_TURN_HASH.pop((sid, msg_id), None)
+            _PREWARM_TURN_PDF_PATH.pop((sid, msg_id), None)
             _PREWARM_TURN_SEQ.pop((sid, msg_id), None)
             _PREWARM_TURN_FUTURE[(sid, msg_id)] = -1
         _PREWARM_SUBMIT_SEQ += 1

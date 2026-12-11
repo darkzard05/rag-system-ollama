@@ -29,6 +29,7 @@ from ui.components.common import format_chat_display_text
 from ui.components.reference_plan import (
     adopt_prewarmed_annotations,
     captured_prewarm_file_hash,
+    captured_prewarm_pdf_path,
     discard_reference_plan,
     note_stream_references,
 )
@@ -238,6 +239,7 @@ def _finalize_pdf_side_effects(sid: str, msg_id: str) -> None:
         # adopt가 성공하면 레지스트리의 제출 시점 해시도 제거된다. 스트리밍 중
         # 새 PDF가 업로드됐어도 이전 좌표를 새 해시로 스탬프하지 않도록 먼저 읽는다.
         submitted_hash = captured_prewarm_file_hash(documents)
+        submitted_pdf_path = captured_prewarm_pdf_path(sid, msg_id)
         annotations: list[dict[str, Any]] | None = adopt_prewarmed_annotations(
             sid, msg_id, documents, citations
         )
@@ -281,12 +283,22 @@ def _finalize_pdf_side_effects(sid: str, msg_id: str) -> None:
     except (OSError, ValueError, TypeError, RuntimeError) as exc:
         logger.exception(f"[STREAMING] PDF 주석 추출 실패: {exc}")
         return
+    if submitted_hash is None:
+        # No submission-time hash was captured: only stamp the current
+        # hash when the document pointer is unchanged since submission —
+        # a replaced document must not inherit these coordinates
+        # (round-3 interrogate pin).
+        current_pdf_path = SessionManager.get("pdf_file_path", None, sid)
+        if submitted_pdf_path is not None and current_pdf_path != submitted_pdf_path:
+            logger.debug("[STREAMING] 문서 교체 후 주석 스탬프 생략")
+            return
+        submitted_hash = SessionManager.get("file_hash", None, sid)
+        if submitted_hash is None:
+            return
     SessionManager.set(
         "pdf_annotations",
         {
-            "file_hash": submitted_hash
-            if submitted_hash is not None
-            else SessionManager.get("file_hash", None, sid),
+            "file_hash": submitted_hash,
             "annotations": annotations,
         },
         sid,
