@@ -882,6 +882,18 @@ def _merge_adjacent_chunks(
                 existing_doc.metadata["rerank_score"] = max(
                     _safe_score(curr_m.get("rerank_score")), next_score
                 )
+                # Union the page span (round-12 pin): keeping only the
+                # first chunk's pages made cross-page citations resolve
+                # to the first page instead of the span's actual page.
+                _pages_union: list[Any] = []
+                for _src_pages in (curr_m.get("pages"), next_m.get("pages")):
+                    for _p in _src_pages or []:
+                        if _p not in _pages_union:
+                            _pages_union.append(_p)
+                if _pages_union:
+                    existing_doc.metadata["pages"] = sorted(
+                        _pages_union, key=lambda v: (v is None, v)
+                    )
 
                 merged_entries[idx] = (
                     existing_doc,
