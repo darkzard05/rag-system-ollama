@@ -267,7 +267,14 @@ def _evict_if_needed_locked() -> None:
     while len(_ACTIVE_PLANS) > _MAX_ACTIVE_PLANS:
         _ACTIVE_PLANS.pop(next(iter(_ACTIVE_PLANS)))
     while len(_PREWARM_FUTURES) > _MAX_PREWARM_FUTURES:
-        evicted_signature = next(iter(_PREWARM_FUTURES))
+        # Never evict a signature with an attached (pending) callback
+        # (round-9 interrogate pin): discarding its subscription orphans
+        # the pending completion's cross-turn guard.
+        _pending_sigs = {key[0] for key in _PREWARM_CALLBACK_ATTACHED}
+        _evictable_sigs = [s for s in _PREWARM_FUTURES if s not in _pending_sigs]
+        if not _evictable_sigs:
+            break
+        evicted_signature = _evictable_sigs[0]
         del _PREWARM_FUTURES[evicted_signature]
         _PREWARM_FILE_HASH.pop(evicted_signature, None)
         _PREWARM_PLAN_HASH.pop(evicted_signature, None)
@@ -281,13 +288,18 @@ def _evict_if_needed_locked() -> None:
     while len(_PREWARM_TURN_FUTURE) > _MAX_ACTIVE_PLANS:
         _PREWARM_TURN_FUTURE.pop(next(iter(_PREWARM_TURN_FUTURE)))
     # Turn sequences are dropped when their subscription completes (see
-    # _forget_subscription). Session sequences are bounded too: evicting
-    # an old session's latest sequence weakens only the cross-turn guard
-    # for that session's still-pending callbacks (missing reads as pass),
-    # while the turn-future tombstone and generation checks still apply;
-    # at 512 remembered sessions the unbounded-growth risk outweighs it.
+    # _forget_subscription). Session sequences are bounded too, but a
+    # session with a still-pending callback must never be evicted
+    # (round-9 interrogate pin): a missing entry reads as "no newer
+    # turn" in the hydration guard, letting the stale completion
+    # overwrite the fresh turn's annotations. Evict only idle sessions;
+    # if all are pending the bound yields until callbacks complete.
     while len(_PREWARM_SESSION_SEQ) > _MAX_SESSION_SEQS:
-        _PREWARM_SESSION_SEQ.pop(next(iter(_PREWARM_SESSION_SEQ)))
+        _pending_sids = {key[2] for key in _PREWARM_CALLBACK_ATTACHED}
+        _evictable = [s for s in _PREWARM_SESSION_SEQ if s not in _pending_sids]
+        if not _evictable:
+            break
+        _PREWARM_SESSION_SEQ.pop(_evictable[0])
 
 
 def _discard_subscriptions_locked(docs_signature: str) -> None:
