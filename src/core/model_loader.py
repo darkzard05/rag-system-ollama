@@ -575,8 +575,12 @@ class MemoizingEmbedding(Embeddings):
         arr = np.asarray(vec, dtype=np.float32)
         with self._lock:
             in_flight.vec = arr
-            self._store_locked(text, arr)
+            # Store only while still the registered computation
+            # (round-4 interrogate pin): clear() during compute drops the
+            # registration, and storing anyway resurrected the cleared
+            # entry — the next call then hit the stale store.
             if self._in_flight.get(text) is in_flight:
+                self._store_locked(text, arr)
                 self._in_flight.pop(text, None)
                 self._stats["in_flight"] -= 1
             in_flight.event.set()
