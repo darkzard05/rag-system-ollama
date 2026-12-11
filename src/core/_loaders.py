@@ -115,7 +115,10 @@ def _is_embed_transient_failure(exc: BaseException) -> bool:
     """
     if isinstance(exc, asyncio.TimeoutError):
         return True
-    text = str(exc)
+    # Case-insensitive (round-2 interrogate pin): CPython/httpx render the
+    # same failure as "[Errno 111] Connection refused" / "[WinError 10061]
+    # Connection refused", which the lowercase Go wording never matched.
+    text = str(exc).lower()
     return any(
         marker in text
         for marker in ("actively refused", "connection refused", "connectex")
