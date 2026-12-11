@@ -185,15 +185,22 @@ async def upload_document(
         exception or its JSON error mapping.
         """
         try:
+            if file_hash is not None and file_bind_attempted:
+                _undo_file_owner_bind(file_hash, user_id, file_owner_snapshot)
+            # Unlink only when no other user owns the same content hash
+            # (round-11 pin): a concurrent uploader of identical bytes may
+            # have persisted the same path after our snapshot.
             if persisted_path is not None and not persisted_existed:
-                persisted_path.unlink(missing_ok=True)
+                _remaining_owner = (
+                    _file_owner_entry(file_hash) if file_hash is not None else None
+                )
+                if _remaining_owner is None:
+                    persisted_path.unlink(missing_ok=True)
         except Exception:
             logger.warning(
                 "실패한 업로드 파일 정리 실패: %s", persisted_path, exc_info=True
             )
         try:
-            if file_hash is not None and file_bind_attempted:
-                _undo_file_owner_bind(file_hash, user_id, file_owner_snapshot)
             # Only delete when this request actually owns the claim: a
             # bind rejected as the concurrent loser must never delete the
             # winner's session (round-4 interrogate pin).
