@@ -48,6 +48,20 @@ def _is_finite_number(value: Any, *, strictly_positive: bool = False) -> bool:
     return value > 0 if strictly_positive else True
 
 
+def _is_str(value: Any) -> bool:
+    """True only for ``str`` identifier/credential values.
+
+    Every auth boundary — user ids, passwords, tokens, API keys, session
+    ids, persisted-state fields — rejects non-string input through this
+    one check. Inline ``isinstance(x, str)`` guards drifted six times
+    (``b9bd700``, ``7e51af0``, ``ca52b2e``, ``0ad9078``, ``0d39f3a``,
+    ``68aa6c3``): each round guarded the boundary that raised TypeError
+    last (unhashable dict keys, ``.encode()`` on passwords) while sibling
+    boundaries stayed unguarded.
+    """
+    return isinstance(value, str)
+
+
 class TokenType(Enum):
     """토큰 타입"""
 
@@ -159,7 +173,7 @@ class PasswordHasher:
     @staticmethod
     def hash_password(password: str, salt: str | None = None) -> tuple[str, str]:
         """비밀번호 해싱"""
-        if not isinstance(password, str):
+        if not _is_str(password):
             raise TypeError("password must be str")
         if not salt:
             salt = secrets.token_hex(32)
@@ -185,7 +199,7 @@ class PasswordHasher:
         프로덕션에서 생성된 해시(예: 모듈 import 시점 부트스트랩)가 서로
         호환되도록 하기 위함이다.
         """
-        if not isinstance(password, str):
+        if not _is_str(password) or not _is_str(stored_hash) or not _is_str(salt):
             return False
         computed_hash, _ = PasswordHasher.hash_password(password, salt)
 
@@ -443,8 +457,8 @@ class AuthenticationManager:
         for user_id, entry in users.items():
             if not isinstance(entry, dict):
                 raise corrupt(f"user {user_id!r} entry is not an object")
-            if not isinstance(entry.get("password_hash"), str) or not isinstance(
-                entry.get("salt"), str
+            if not _is_str(entry.get("password_hash")) or not _is_str(
+                entry.get("salt")
             ):
                 raise corrupt(f"user {user_id!r} entry is malformed")
             if "is_active" in entry and not isinstance(entry["is_active"], bool):
@@ -464,7 +478,7 @@ class AuthenticationManager:
             session: Session | None = None
             with suppress(TypeError):
                 session = Session(**s)
-            if session is not None and not isinstance(session.token_string, str):
+            if session is not None and not _is_str(session.token_string):
                 session.token_string = ""
             if session is not None and session.is_valid():
                 restored_sessions[sid] = session
@@ -487,14 +501,14 @@ class AuthenticationManager:
 
         deny_list = data["deny_list"]
         if not isinstance(deny_list, list) or not all(
-            isinstance(item, str) for item in deny_list
+            _is_str(item) for item in deny_list
         ):
             raise corrupt("deny_list is not a list of strings")
         self._deny_list = set(deny_list)
 
         revoked_ids = data.get("revoked_token_ids", [])
         if not isinstance(revoked_ids, list) or not all(
-            isinstance(item, str) for item in revoked_ids
+            _is_str(item) for item in revoked_ids
         ):
             raise corrupt("revoked_token_ids is not a list of strings")
         self._revoked_token_ids = set(revoked_ids)
@@ -526,7 +540,7 @@ class AuthenticationManager:
         role: str = "user",
     ) -> bool:
         """사용자 등록"""
-        if not isinstance(password, str) or not isinstance(user_id, str):
+        if not _is_str(password) or not _is_str(user_id):
             return False
         with self._lock:
             if user_id in self._users:
@@ -557,9 +571,7 @@ class AuthenticationManager:
         user_agent: str | None = None,
     ) -> tuple[str, str] | None:  # (access_token, session_id)
         """사용자 인증"""
-        if not isinstance(user_id, str) or (
-            ip_address is not None and not isinstance(ip_address, str)
-        ):
+        if not _is_str(user_id) or (ip_address is not None and not _is_str(ip_address)):
             return None
         with self._lock:
             user_data = self._users.get(user_id)
@@ -585,7 +597,7 @@ class AuthenticationManager:
             # 비밀번호 검증
             stored_hash = user_data.get("password_hash")
             stored_salt = user_data.get("salt")
-            if not isinstance(stored_hash, str) or not isinstance(stored_salt, str):
+            if not _is_str(stored_hash) or not _is_str(stored_salt):
                 _dummy_password_verify(password)
                 return None
             if not PasswordHasher.verify_password(password, stored_hash, stored_salt):
@@ -690,12 +702,14 @@ class AuthenticationManager:
 
     def _user_is_active(self, user_id: str) -> bool:
         """사용자가 존재하고 비활성화되지 않았는가 (자격증명 검증 공용)."""
+        if not _is_str(user_id):
+            return False
         entry = self._users.get(user_id)
         return isinstance(entry, dict) and bool(entry.get("is_active"))
 
     def verify_token(self, token_string: str) -> str | None:  # user_id
         """토큰 검증 (지속된 deny-list 를 무효화의 근거로 사용)"""
-        if not isinstance(token_string, str):
+        if not _is_str(token_string):
             return None
         with self._lock:
             if token_string in self._deny_list:
@@ -723,7 +737,7 @@ class AuthenticationManager:
         in-memory deny still applies in this process, but reporting
         success would resurrect the token on restart.
         """
-        if not isinstance(token_string, str):
+        if not _is_str(token_string):
             return False
         with self._lock:
             if token_string in self._deny_list:
@@ -735,6 +749,8 @@ class AuthenticationManager:
 
     def create_api_key(self, user_id: str, expires_in: int | None = None) -> str:
         """API 키 생성"""
+        if not _is_str(user_id):
+            return ""
         if not _valid_expires_in(expires_in):
             return ""
         with self._lock:
@@ -761,7 +777,7 @@ class AuthenticationManager:
         self, user_id: str, api_key_str: str, expires_in: int | None = None
     ) -> bool:
         """[보안] 고정된 API 키 등록 (CI/Test 용)"""
-        if not isinstance(api_key_str, str) or not api_key_str:
+        if not _is_str(user_id) or not _is_str(api_key_str) or not api_key_str:
             return False
         if not _valid_expires_in(expires_in):
             return False
@@ -784,7 +800,7 @@ class AuthenticationManager:
 
     def verify_api_key(self, api_key: str) -> str | None:  # user_id
         """API 키 검증 (만료 확인 포함)"""
-        if not isinstance(api_key, str):
+        if not _is_str(api_key):
             return None
         with self._lock:
             token_obj = self._api_keys.get(api_key)
@@ -804,7 +820,7 @@ class AuthenticationManager:
 
     def revoke_api_key(self, api_key: str) -> bool:
         """API 키 취소 (영속화 실패 시 False)"""
-        if not isinstance(api_key, str):
+        if not _is_str(api_key):
             return False
         with self._lock:
             if api_key in self._api_keys:
@@ -819,7 +835,7 @@ class AuthenticationManager:
         세션까지 되살릴 수 있다. Session 필드는 전부 스칼라라 얕은 복사로
         소유권 경계가 끊긴다.
         """
-        if not isinstance(session_id, str):
+        if not _is_str(session_id):
             return None
         with self._lock:
             session = self._sessions.get(session_id)
@@ -827,7 +843,7 @@ class AuthenticationManager:
 
     def logout(self, session_id: str) -> bool:
         """로그아웃 (세션 비활성화 + 연결된 접근 토큰 무효화)"""
-        if not isinstance(session_id, str):
+        if not _is_str(session_id):
             return False
         with self._lock:
             session = self._sessions.get(session_id)
@@ -854,7 +870,7 @@ class AuthenticationManager:
             # Only real strings may enter the persisted deny-list
             # (round-12 pin): a malformed persisted token_string (e.g. an
             # int) would poison the file and fail the next startup load.
-            if isinstance(token_string, str) and token_string:
+            if _is_str(token_string) and token_string:
                 self._deny_list.add(token_string)
 
             return self._save_state()
@@ -863,6 +879,8 @@ class AuthenticationManager:
         self, user_id: str, username: str, password: str
     ) -> bool:
         """관리자 계정 생성/비밀번호 갱신 (부트스트랩 전용, 멱등)."""
+        if not _is_str(user_id) or not _is_str(password):
+            return False
         with self._lock:
             previous = self._users.get(user_id)
             password_hash, salt = PasswordHasher.hash_password(password)
