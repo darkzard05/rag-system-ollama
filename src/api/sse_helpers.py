@@ -16,7 +16,50 @@ if TYPE_CHECKING:
 __all__ = [
     "ServerSentEventsHandler",
     "StreamingResponseBuilder",
+    "json_safe_value",
+    "json_sanitize",
 ]
+
+
+def json_safe_value(value: Any) -> bool:
+    """True when ``value`` survives the WIRE encoder (orjson) without error."""
+    try:
+        orjson.dumps(value)
+        return True
+    except (TypeError, ValueError, RecursionError):
+        return False
+
+
+def json_sanitize(value: Any, _path: frozenset[int] | None = None) -> Any:
+    """Replace unserializable leaves with None, preserving structure.
+
+    This is the one wire-sanitization pass: ``format_sse_event`` applies it
+    to every payload at the encoder choke point, so no producer branch has
+    to remember to sanitize its own payload (the per-branch guards drifted
+    eight times: ``642ac64``, ``75e69e4``, ``8c7cc0b``, ``d21ca86``,
+    ``8d501fb``, ``eb9ce91``, ``825eef1``, ``f27cd1c``). Structure is
+    preserved — list items are sanitized in place, never dropped, because
+    citations_add items are positional (round-11 pin). Cyclic containers
+    sanitize the back-edge to None instead of recursing forever, while a
+    shared (non-cyclic) sub-object is kept at every reference.
+    """
+    if isinstance(value, dict):
+        oid = id(value)
+        if _path is not None and oid in _path:
+            return None
+        path = (frozenset() if _path is None else _path) | {oid}
+        # Non-str keys crash JSON encoders (round-12 pin): drop those
+        # entries, keep the rest of the mapping intact.
+        return {
+            k: json_sanitize(v, path) for k, v in value.items() if isinstance(k, str)
+        }
+    if isinstance(value, (list, tuple)):
+        oid = id(value)
+        if _path is not None and oid in _path:
+            return None
+        path = (frozenset() if _path is None else _path) | {oid}
+        return [json_sanitize(v, path) for v in value]
+    return value if json_safe_value(value) else None
 
 
 class ServerSentEventsHandler:
@@ -26,7 +69,11 @@ class ServerSentEventsHandler:
     ) -> str:
         id_part = f"id: {event_id}\n" if event_id is not None else ""
         event_part = f"event: {event_type}\n" if event_type else ""
-        return f"{id_part}{event_part}data: {orjson.dumps(data).decode('utf-8')}\n\n"
+        # Sanitize at the encoder choke point: any payload reaching the
+        # wire — from chunk_to_stream_events branches, error/end frames,
+        # or future producers — is made orjson-safe here, in place.
+        safe = json_sanitize(data)
+        return f"{id_part}{event_part}data: {orjson.dumps(safe).decode('utf-8')}\n\n"
 
     @staticmethod
     def format_sse_error(error_message: str, error_code: int = 500) -> str:

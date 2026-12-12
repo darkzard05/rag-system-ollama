@@ -15,10 +15,10 @@ import time
 from pathlib import Path
 from typing import Any
 
-import orjson
 from fastapi import Depends, Header, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from api.sse_helpers import json_safe_value
 from common.utils import doc_stable_id, strict_page_int
 from core.document_processor import compute_file_hash
 from security.auth_system import AuthenticationManager
@@ -562,10 +562,9 @@ def _doc_to_source(doc: Any, max_chars: int = 200, suffix: str = "") -> dict[str
         if metadata.get(key) is not None:
             # Skip unserializable values (round-9 interrogate pin): one
             # corrupt metadata field must not crash the whole SSE stream.
-            try:
-                orjson.dumps(metadata[key])
-            except (TypeError, ValueError) as exc:
-                logger.debug("소스 메타데이터 키 직렬화 불가로 생략: %s (%s)", key, exc)
+            # The shared wire probe owns the orjson contract.
+            if not json_safe_value(metadata[key]):
+                logger.debug("소스 메타데이터 키 직렬화 불가로 생략: %s", key)
                 continue
             source[key] = metadata[key]
     return source

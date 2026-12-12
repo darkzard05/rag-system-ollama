@@ -20,8 +20,6 @@ from collections.abc import AsyncIterator, Callable, Coroutine
 from dataclasses import dataclass
 from typing import Any, cast
 
-import orjson
-
 from api.adaptive_controller import (
     AdaptiveStreamingController,
     get_adaptive_controller,
@@ -29,6 +27,7 @@ from api.adaptive_controller import (
 from api.sse_helpers import (
     ServerSentEventsHandler,
     StreamingResponseBuilder,
+    json_sanitize,
 )
 from common.citations_add import normalize_citations_add
 from common.config import (
@@ -801,31 +800,9 @@ class StreamEvent:
     payload: dict[str, Any]
 
 
-def _json_safe_value(value: Any) -> bool:
-    """True when ``value`` survives the WIRE encoder (orjson) without error."""
-    try:
-        orjson.dumps(value)
-        return True
-    except (TypeError, ValueError):
-        return False
-
-
-def _json_sanitize(value: Any) -> Any:
-    """Replace unserializable leaves with None, preserving structure.
-
-    citations_add items are positional: dropping an item shifts every
-    later item into the wrong slot (round-11 pin), so sanitize in place
-    instead of filtering.
-    """
-    if isinstance(value, dict):
-        # Non-str keys crash JSON encoders (round-12 pin): drop those
-        # entries, keep the rest of the mapping intact.
-        return {k: _json_sanitize(v) for k, v in value.items() if isinstance(k, str)}
-    if isinstance(value, (list, tuple)):
-        return [_json_sanitize(v) for v in value]
-    return value if _json_safe_value(value) else None
-
-
+# Wire sanitization lives in api.sse_helpers (json_sanitize): the SSE
+# encoder applies it at the choke point, and the branches below sanitize
+# the fields whose producers need in-place slot preservation.
 def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
     """StreamChunk를 순서가 보장된 StreamEvent 목록으로 변환합니다.
 
@@ -863,7 +840,7 @@ def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
             StreamEvent(
                 "status",
                 {
-                    "message": _json_sanitize(
+                    "message": json_sanitize(
                         status if isinstance(status, str) else str(status)
                     ),
                     "node": node_name if isinstance(node_name, str) else None,
@@ -874,7 +851,7 @@ def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
     # 2. message — LLM 응답 콘텐츠 (재생성 확정분은 replace 플래그로 구분)
     if content:
         message_payload: dict[str, Any] = {
-            "content": _json_sanitize(
+            "content": json_sanitize(
                 content if isinstance(content, str) else str(content)
             )
         }
@@ -888,7 +865,7 @@ def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
             StreamEvent(
                 "thought",
                 {
-                    "content": _json_sanitize(
+                    "content": json_sanitize(
                         thought if isinstance(thought, str) else str(thought)
                     )
                 },
@@ -915,7 +892,7 @@ def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
         # and take the whole stream down with them.
         normalized_add = {
             **normalized_add,
-            "items": [_json_sanitize(it) for it in normalized_add["items"]],
+            "items": [json_sanitize(it) for it in normalized_add["items"]],
         }
         events.append(StreamEvent("citations_add", normalized_add))
 
@@ -932,7 +909,7 @@ def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
     # Sanitize dict items in place (round-12 pin): dropping a whole item
     # renumbers the following citations in index-based consumers.
     _citations = (
-        [_json_sanitize(c) for c in citations if isinstance(c, dict)]
+        [json_sanitize(c) for c in citations if isinstance(c, dict)]
         if isinstance(citations, list)
         else []
     )
@@ -942,6 +919,6 @@ def chunk_to_stream_events(chunk: StreamChunk) -> list[StreamEvent]:
     # 7. metrics — 성능 통계 (sanitize leaves in place; one bad leaf must
     # not drop the whole event — round-12 pin)
     if isinstance(performance, dict) and performance:
-        events.append(StreamEvent("metrics", {"metrics": _json_sanitize(performance)}))
+        events.append(StreamEvent("metrics", {"metrics": json_sanitize(performance)}))
 
     return events
