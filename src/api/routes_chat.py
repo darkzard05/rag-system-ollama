@@ -93,6 +93,42 @@ def chunk_to_sse_entries(
     return entries, event_counter
 
 
+def _prepare_query_session(
+    srv: Any, request: QueryRequest, user_id: str, session_ctx: str
+) -> tuple[str, str]:
+    """Shared query/stream session preparation — the one supported path.
+
+    The authorize-then-claim sequence used to be copy-pasted into both
+    handlers ("same as query_rag" comments marked the copies), so every
+    ordering fix had to land twice. Authorization (read-only) runs before
+    the document check so a foreign-owned session fails closed with 403
+    whether or not it has a document — checking the document first would
+    oracle its state. Claiming stays after the document check: a rejected
+    query must not reserve an unbound session for its caller.
+    """
+    if request.session_id is not None:
+        _validate_session_id(request.session_id)
+    sid = request.session_id or "default"
+    _validate_session_id(sid)
+    _reject_session_mismatch(session_ctx, sid)
+    # 유효 세션을 ContextVar에 고정: 헤더 dep가 주입한 값과 본문 sid가
+    # 다르면 이후 ContextVar 기반 코드가 엉뚱한 세션을 보게 된다.
+    srv.SessionManager.set_session_id(sid)
+    if len(request.query) > MAX_QUERY_LENGTH:
+        raise HTTPException(
+            status_code=400, detail=f"질문은 {MAX_QUERY_LENGTH}자 이하여야 합니다."
+        )
+    _authorize_session(sid, user_id)
+    file_name = srv.SessionManager.get("last_uploaded_file_name", session_id=sid)
+    if file_name is None:
+        raise HTTPException(status_code=400, detail="먼저 문서를 업로드해주세요.")
+    # Claim only after the request is known to be valid; authorization above is
+    # read-only, so a rejected request cannot reserve the id.
+    _bind_session_owner(sid, user_id)
+    srv.SessionManager.init_session(session_id=sid)
+    return sid, file_name
+
+
 @router.post("/api/v1/query", response_model=QueryResponse)
 async def query_rag(
     request: QueryRequest,
@@ -103,30 +139,7 @@ async def query_rag(
     인증된 세션 컨텍스트에서 질의를 수행합니다.
     """
     srv = _app_server_module()
-    if request.session_id is not None:
-        _validate_session_id(request.session_id)
-    sid = request.session_id or "default"
-    _validate_session_id(sid)
-    _reject_session_mismatch(_session_ctx, sid)
-    # 유효 세션을 ContextVar에 고정: 헤더 dep가 주입한 값과 본문 sid가
-    # 다르면 이후 ContextVar 기반 코드가 엉뚱한 세션을 보게 된다.
-    srv.SessionManager.set_session_id(sid)
-    if len(request.query) > MAX_QUERY_LENGTH:
-        raise HTTPException(
-            status_code=400, detail=f"질문은 {MAX_QUERY_LENGTH}자 이하여야 합니다."
-        )
-    # Authorization (read-only) runs before the document check so a
-    # foreign-owned session fails closed with 403 whether or not it has a
-    # document — checking the document first would oracle its state.
-    # Claiming stays after the document check: a rejected query must not
-    # reserve an unbound session for its caller.
-    _authorize_session(sid, user_id)
-    if srv.SessionManager.get("last_uploaded_file_name", session_id=sid) is None:
-        raise HTTPException(status_code=400, detail="먼저 문서를 업로드해주세요.")
-    # Claim only after the request is known to be valid; authorization above is
-    # read-only, so a rejected request cannot reserve the id.
-    _bind_session_owner(sid, user_id)
-    srv.SessionManager.init_session(session_id=sid)
+    sid, _file_name = _prepare_query_session(srv, request, user_id, _session_ctx)
 
     start_time = time.time()
     try:
@@ -178,26 +191,7 @@ async def stream_query_rag(
     모든 스트림은 ``event: end`` (payload ``{"status": "done"}``)로 종료됩니다.
     """
     srv = _app_server_module()
-    if request.session_id is not None:
-        _validate_session_id(request.session_id)
-    sid = request.session_id or "default"
-    _validate_session_id(sid)
-    _reject_session_mismatch(_session_ctx, sid)
-    # 유효 세션을 ContextVar에 고정 (query 핸들러와 동일 이유).
-    srv.SessionManager.set_session_id(sid)
-    if len(request.query) > MAX_QUERY_LENGTH:
-        raise HTTPException(
-            status_code=400, detail=f"질문은 {MAX_QUERY_LENGTH}자 이하여야 합니다."
-        )
-    # Owner-first, same as query_rag: the read-only authorization must
-    # precede the document check or the status code oracles whether a
-    # foreign session has a document. Claiming stays after the check.
-    _authorize_session(sid, user_id)
-    file_name = srv.SessionManager.get("last_uploaded_file_name", session_id=sid)
-    if file_name is None:
-        raise HTTPException(status_code=400, detail="먼저 문서를 업로드해주세요.")
-    _bind_session_owner(sid, user_id)
-    srv.SessionManager.init_session(session_id=sid)
+    sid, file_name = _prepare_query_session(srv, request, user_id, _session_ctx)
     logger.debug(f"[TEST] Session ID: {sid}, last_uploaded_file_name: {file_name}")
 
     async def event_generator():
