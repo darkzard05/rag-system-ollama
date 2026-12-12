@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from threading import RLock
-from typing import Any
+from typing import Any, TypeGuard
 
 from common.config import is_test_env
 from security import crypto_utils
@@ -48,7 +48,7 @@ def _is_finite_number(value: Any, *, strictly_positive: bool = False) -> bool:
     return value > 0 if strictly_positive else True
 
 
-def _is_str(value: Any) -> bool:
+def _is_str(value: Any) -> TypeGuard[str]:
     """True only for ``str`` identifier/credential values.
 
     Every auth boundary — user ids, passwords, tokens, API keys, session
