@@ -30,7 +30,10 @@ from typing import Any
 
 from api.stream_pipeline import StreamChunk, get_streaming_handler
 from common.async_worker import AsyncWorker
-from common.citations_add import normalize_citations_add
+from common.citations_add import (
+    normalize_citations_add,
+    parse_citations_add_batch,
+)
 from common.config import (
     UI_STREAMING_HARD_TIMEOUT,
     UI_STREAMING_SETUP_TIMEOUT,
@@ -700,52 +703,27 @@ def merge_citations_add(
     레거시 passthrough(기존 호출·테스트 호환).
     """
     # Malformed producer fields degrade to a safe no-op batch instead of
-    # crashing the stream or corrupting existing citations. A non-list
-    # items payload is malformed (not an empty shrink): it must not let a
-    # following arr_len truncation wipe the existing list.
-    items_malformed = not isinstance(items, (list, tuple))
-    if items_malformed:
-        items = []
-    # Items are positional (round-12 pin): non-dict entries keep their
-    # slot and are skipped at write time below — filtering them here
-    # shifts every later item into the wrong citation slot.
-    base: int = 0
-    base_valid = True
-    if isinstance(base_index, bool):
-        base_valid = False
-    elif isinstance(base_index, float) and base_index.is_integer():
-        base = int(base_index)
-    elif isinstance(base_index, int):
-        base = base_index
-    else:
-        # A malformed base has no valid meaning; coercing it to 0 would
-        # overwrite existing citations, so drop the batch and keep intact.
-        base_valid = False
-    # Integral-float arr_len coerces exactly like base_index above (the
-    # shared normalizer mirrors this); every other non-int stays malformed.
+    # crashing the stream or corrupting existing citations. The malformed
+    # decision lives in common.citations_add.parse_citations_add_batch,
+    # shared with the wire normalizer (no mirrored parsing copy to drift;
+    # round-12 a non-list items payload is malformed, not an empty shrink,
+    # and must not let a following arr_len truncation wipe the existing list).
+    parsed_batch = parse_citations_add_batch(items, base_index, arr_len)
+    malformed_batch = parsed_batch is None
+    batch_items: list[Any]
+    base: int
     arr_len_int: int | None
-    if isinstance(arr_len, bool):
+    if parsed_batch is None:
+        batch_items = []
+        base = 0
         arr_len_int = None
-    elif isinstance(arr_len, int):
-        arr_len_int = arr_len
-    elif isinstance(arr_len, float) and arr_len.is_integer():
-        arr_len_int = int(arr_len)
     else:
-        arr_len_int = None
-    # A batch whose arr_len cannot even hold its own items is malformed
-    # (the producer invariant is arr_len >= base_index + len(items)):
-    # drop the batch and skip truncation so it cannot wipe a healthy list.
-    malformed_batch = (
-        items_malformed
-        or not base_valid
-        or base < 0
-        or arr_len_int is None
-        or arr_len_int < base + len(items)
-    )
-    if malformed_batch:
-        items = []
+        # Items are positional (round-12 pin): non-dict entries keep their
+        # slot and are skipped at write time below — filtering them here
+        # shifts every later item into the wrong citation slot.
+        batch_items, base, arr_len_int = parsed_batch
     merged = list(incr)
-    for i, item in enumerate(items):
+    for i, item in enumerate(batch_items):
         # Slot-preserving skips (round-12 pin): invalid/foreign items
         # consume their position without writing.
         if not isinstance(item, dict):

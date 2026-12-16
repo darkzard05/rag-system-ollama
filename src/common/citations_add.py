@@ -11,18 +11,53 @@ was fixed only in the UI consumer, while the wire kept forwarding raw
 producer fields to external SSE clients — each round re-derived the same
 "what counts as malformed" decision in a new place.
 
-This module owns that decision once, mirroring ``merge_citations_add``'s
-malformed-batch rules exactly. Producers normalize before emitting and
-the wire normalizes before forwarding, so a batch that reaches any
-consumer is contract-valid by construction; the UI merge keeps its guard
-as a second wall for legacy/cached chunks that bypass the wire. A
-malformed batch normalizes to ``None`` — emit/forward nothing — which is
-the consumer's drop-the-batch outcome (existing citations stay intact).
+This module owns that decision once; ``parse_citations_add_batch`` is
+shared by the wire normalizer and the UI ``merge_citations_add`` so the
+"what counts as malformed" decision has one implementation instead of two
+mirrored copies that drift. Producers normalize before emitting and the
+wire normalizes before forwarding, so a batch that reaches any consumer is
+contract-valid by construction; the UI merge keeps its shared-parse guard
+as a second wall for legacy/cached chunks that bypass the wire. A malformed
+batch normalizes to ``None`` — emit/forward nothing — which is the
+consumer's drop-the-batch outcome (existing citations stay intact).
 """
 
 from __future__ import annotations
 
 from typing import Any
+
+
+def _parse_integral_int(value: object) -> int | None:
+    """Parse an int or integral float; reject bool/other types."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return None
+
+
+def parse_citations_add_batch(
+    items: object, base_index: object, arr_len: object
+) -> tuple[list[Any], int, int] | None:
+    """Validate one citations_add batch field set (single decision owner).
+
+    Returns ``(raw_items, base, arr_len)`` preserving item positions (non-dict
+    entries stay in their slots; callers skip them at write time), or ``None``
+    when the batch is malformed. Shared by ``normalize_citations_add`` and the
+    UI ``merge_citations_add`` so both boundaries agree by construction.
+    """
+    if not isinstance(items, (list, tuple)):
+        return None
+    raw_items = list(items)
+    base = _parse_integral_int(base_index)
+    if base is None or base < 0:
+        return None
+    parsed_arr_len = _parse_integral_int(arr_len)
+    if parsed_arr_len is None or parsed_arr_len < base + len(raw_items):
+        return None
+    return raw_items, base, parsed_arr_len
 
 
 def normalize_citations_add(payload: object) -> dict[str, Any] | None:
@@ -34,49 +69,25 @@ def normalize_citations_add(payload: object) -> dict[str, Any] | None:
     or smaller than ``base_index + len(items)`` (the producer invariant).
     A missing ``arr_len`` must never default to ``0``: that would turn an
     omission into an authoritative shrink-to-zero at the consumer. Items
-    stay positional (non-dict entries are skipped by consumers without
-    renumbering), integral-float ``base_index``/``arr_len`` coerce to
-    int, and a non-int or negative ``attempt`` degrades to ``0`` — mirroring
-    the consumer merge.
+    stay positional (non-dict entries become {} placeholders on the wire so
+    later items keep their slots), integral-float ``base_index``/``arr_len``
+    coerce to int in the shared parser, and a non-int or negative
+    ``attempt`` degrades to ``0``.
     """
     if not isinstance(payload, dict):
         return None
-    items_raw = payload.get("items")
-    if not isinstance(items_raw, (list, tuple)):
+    parsed = parse_citations_add_batch(
+        payload.get("items"),
+        payload.get("base_index", 0),
+        payload.get("arr_len"),
+    )
+    if parsed is None:
         return None
+    items_raw, base, arr_len = parsed
     # Keep items positionally intact (round-12 pin): non-dict entries
     # become {} placeholders so later items keep their slots at the
     # consumer merge instead of shifting into wrong positions.
     items = [item if isinstance(item, dict) else {} for item in items_raw]
-
-    base_raw = payload.get("base_index", 0)
-    if isinstance(base_raw, bool):
-        return None
-    if isinstance(base_raw, float):
-        if not base_raw.is_integer():
-            return None
-        base = int(base_raw)
-    elif isinstance(base_raw, int):
-        base = base_raw
-    else:
-        return None
-    if base < 0:
-        return None
-
-    arr_len_raw = payload.get("arr_len")
-    if isinstance(arr_len_raw, bool):
-        return None
-    if isinstance(arr_len_raw, float):
-        if not arr_len_raw.is_integer():
-            return None
-        arr_len = int(arr_len_raw)
-    elif isinstance(arr_len_raw, int):
-        arr_len = arr_len_raw
-    else:
-        return None
-    if arr_len < base + len(items):
-        return None
-
     attempt_raw = payload.get("attempt", 0)
     attempt = (
         attempt_raw
