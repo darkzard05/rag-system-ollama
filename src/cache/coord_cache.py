@@ -16,7 +16,7 @@ import logging
 import sqlite3
 import threading
 import time
-from collections.abc import AsyncIterator, Coroutine
+from collections.abc import AsyncIterator, Callable, Coroutine
 from typing import Any
 
 import aiosqlite
@@ -454,6 +454,25 @@ class CoordCacheManager:
             self._write_generations.get(file_hash, 0),
         )
 
+    def _bump_write_generation_locked(self, file_hash: str | None) -> None:
+        """Advance the write generation shared by every save path (clear path).
+
+        Caller must hold ``_sync_write_lock`` so the bump serializes against a
+        sync save's recheck+insert window. Single owner of generation bumps:
+        an inline bump in a new clear path could race the sync writers.
+        """
+        if file_hash:
+            self._write_generations[file_hash] = (
+                self._write_generations.get(file_hash, 0) + 1
+            )
+        else:
+            self._global_write_generation += 1
+
+    def _reset_write_generations(self) -> None:
+        """Reset generation state on close/reuse (single owner)."""
+        self._write_generations = {}
+        self._global_write_generation = 0
+
     def _generation_stale(
         self, file_hash: str, generation: tuple[int, int] | None
     ) -> bool:
@@ -461,6 +480,78 @@ class CoordCacheManager:
         return generation is not None and generation != (
             self._write_generation_snapshot(file_hash)
         )
+
+    def _sync_guarded_insert(
+        self,
+        *,
+        file_hash: str,
+        page_num: int,
+        generation: tuple[int, int] | None,
+        log_label: str,
+        prepare: Callable[[], tuple[str, tuple[Any, ...]] | None],
+    ) -> bool:
+        """Run one serialized sync insert guarded by the write generation.
+
+        Single owner of the sync write lock/recheck/insert/rollback sequence
+        (``74bafdf``/``b13e57e``/``d4d14c7`` class): a clear bumps the
+        generation and deletes under the same lock, so holding it across
+        recheck+insert+commit is what closes the resurrection window. Every
+        sync save path delegates here instead of duplicating the sequence.
+        ``prepare`` returns ``(statement, params)`` or ``None`` when the
+        payload is rejected before any DB work.
+        """
+        if self._generation_stale(file_hash, generation):
+            logger.debug(
+                "%s 쓰기 세대 불일치로 건너뜀 (clear 이후 항목): %s p%s",
+                log_label,
+                file_hash,
+                page_num,
+            )
+            return False
+        try:
+            prepared = prepare()
+        except (TypeError, ValueError, OverflowError) as e:
+            logger.debug(
+                "%s 직렬화 실패 (%s, p%s): %s", log_label, file_hash, page_num, e
+            )
+            return False
+        if prepared is None:
+            return False
+        statement, params = prepared
+        try:
+            self._ensure_schema_sync()
+        except (OSError, sqlite3.Error) as e:
+            logger.debug("%s 스키마 생성 실패: %s", log_label, e)
+            return False
+        try:
+            if not COORD_CACHE_DIR.exists():
+                COORD_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            # Recheck + insert under the write lock (round-1/9 pins): the
+            # recheck alone leaves a window between check and commit in
+            # which a clear (bump+DELETE under the same lock) can land and
+            # this insert resurrects the row. Holding the lock across
+            # recheck+insert+commit serializes the two writers.
+            with self._sync_write_lock:
+                if self._generation_stale(file_hash, generation):
+                    logger.debug(
+                        "%s 쓰기 세대 불일치로 건너뜀 (clear 이후 항목): %s p%s",
+                        log_label,
+                        file_hash,
+                        page_num,
+                    )
+                    return False
+                conn = self._sync_write_conn()
+                _ = conn.execute(statement, params)
+                conn.commit()
+        except (sqlite3.Error, OSError) as e:
+            self._rollback_sync_write()
+            if isinstance(e, sqlite3.Error) and "no such table" in str(e):
+                self._invalidate_schema_ready()
+            logger.debug(
+                "%s 저장 실패 (%s, p%s): %s", log_label, file_hash, page_num, e
+            )
+            return False
+        return True
 
     async def _insert_coords_impl(
         self,
@@ -471,9 +562,7 @@ class CoordCacheManager:
     ) -> None:
         """SQLite에 좌표를 기록합니다 (워커와 QueueFull 폴백 공용)."""
         async with self._db_operation() as db:
-            if generation is not None and generation != self._write_generation_snapshot(
-                file_hash
-            ):
+            if self._generation_stale(file_hash, generation):
                 # A clear landed after this write was queued: the row must
                 # stay deleted instead of resurrecting from the queue.
                 logger.debug(
@@ -917,53 +1006,23 @@ class CoordCacheManager:
         """
         if not file_hash or not coords:
             return False
-        if self._generation_stale(file_hash, generation):
-            logger.debug(
-                "좌표 쓰기 세대 불일치로 건너뜀 (clear 이후 항목): %s p%s",
-                file_hash,
-                page_num,
-            )
-            return False
-        normalized = [to_coord5(w) for w in coords]
-        try:
-            self._ensure_schema_sync()
-        except (OSError, sqlite3.Error) as e:
-            logger.debug(f"좌표 캐시 스키마 생성 실패: {e}")
-            return False
-        try:
+
+        def _prepare() -> tuple[str, tuple[Any, ...]] | None:
+            normalized = [to_coord5(w) for w in coords]
             blob = orjson.dumps(normalized)
-        except (TypeError, ValueError) as e:
-            logger.debug(f"좌표 캐시 직렬화 실패 ({file_hash}, p{page_num}): {e}")
-            return False
-        try:
-            if not COORD_CACHE_DIR.exists():
-                COORD_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-            # Recheck + insert under the write lock (round-1/9 pins): the
-            # recheck alone leaves a window between check and commit in
-            # which a clear (bump+DELETE under the same lock) can land and
-            # this insert resurrects the row. Holding the lock across
-            # recheck+insert+commit serializes the two writers.
-            with self._sync_write_lock:
-                if self._generation_stale(file_hash, generation):
-                    logger.debug(
-                        "좌표 쓰기 세대 불일치로 건너뜀 (clear 이후 항목): %s p%s",
-                        file_hash,
-                        page_num,
-                    )
-                    return False
-                conn = self._sync_write_conn()
-                _ = conn.execute(
-                    "INSERT OR REPLACE INTO coords (file_hash, page_num, coords, created_at) VALUES (?, ?, ?, ?)",
-                    (file_hash, page_num, blob, time.time()),
-                )
-                conn.commit()
-        except (sqlite3.Error, OSError) as e:
-            self._rollback_sync_write()
-            if isinstance(e, sqlite3.Error) and "no such table" in str(e):
-                self._invalidate_schema_ready()
-            logger.debug(f"좌표 캐시 저장 실패 ({file_hash}, p{page_num}): {e}")
-            return False
-        return True
+            return (
+                "INSERT OR REPLACE INTO coords "
+                "(file_hash, page_num, coords, created_at) VALUES (?, ?, ?, ?)",
+                (file_hash, page_num, blob, time.time()),
+            )
+
+        return self._sync_guarded_insert(
+            file_hash=file_hash,
+            page_num=page_num,
+            generation=generation,
+            log_label="좌표 캐시",
+            prepare=_prepare,
+        )
 
     def get_annotation_memo_sync(
         self, file_hash: str, page_num: int, normtext_hash: str
@@ -1025,52 +1084,26 @@ class CoordCacheManager:
         """
         if not file_hash or not normtext_hash:
             return False
-        if self._generation_stale(file_hash, generation):
-            logger.debug(
-                "메모 쓰기 세대 불일치로 건너뜀 (clear 이후 항목): %s p%s",
-                file_hash,
-                page_num,
-            )
-            return False
-        valid = _valid_annotation_boxes(annotations, page_num)
-        if valid is None or (annotations and not valid):
-            return False
-        try:
-            self._ensure_schema_sync()
-        except (OSError, sqlite3.Error) as e:
-            logger.debug(f"메모 스키마 생성 실패: {e}")
-            return False
-        try:
+
+        def _prepare() -> tuple[str, tuple[Any, ...]] | None:
+            valid = _valid_annotation_boxes(annotations, page_num)
+            if valid is None or (annotations and not valid):
+                return None
             blob = orjson.dumps(valid)
-        except (TypeError, ValueError, OverflowError) as e:
-            logger.debug(f"메모 직렬화 실패 ({file_hash}, p{page_num}): {e}")
-            return False
-        try:
-            # Recheck + insert under the write lock — same serialization
-            # as save_coords_sync (round-9 interrogate pin).
-            with self._sync_write_lock:
-                if self._generation_stale(file_hash, generation):
-                    logger.debug(
-                        "메모 쓰기 세대 불일치로 건너뜀 (clear 이후 항목): %s p%s",
-                        file_hash,
-                        page_num,
-                    )
-                    return False
-                conn = self._sync_write_conn()
-                _ = conn.execute(
-                    "INSERT OR REPLACE INTO annotation_memo "
-                    "(file_hash, page_num, normtext_hash, annotations, created_at) "
-                    "VALUES (?, ?, ?, ?, ?)",
-                    (file_hash, page_num, normtext_hash, blob, time.time()),
-                )
-                conn.commit()
-        except (sqlite3.Error, OSError) as e:
-            self._rollback_sync_write()
-            if isinstance(e, sqlite3.Error) and "no such table" in str(e):
-                self._invalidate_schema_ready()
-            logger.debug(f"메모 저장 실패 ({file_hash}, p{page_num}): {e}")
-            return False
-        return True
+            return (
+                "INSERT OR REPLACE INTO annotation_memo "
+                "(file_hash, page_num, normtext_hash, annotations, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (file_hash, page_num, normtext_hash, blob, time.time()),
+            )
+
+        return self._sync_guarded_insert(
+            file_hash=file_hash,
+            page_num=page_num,
+            generation=generation,
+            log_label="메모",
+            prepare=_prepare,
+        )
 
     async def get_annotation_memo(
         self, file_hash: str, page_num: int, normtext_hash: str
@@ -1190,12 +1223,7 @@ class CoordCacheManager:
             # Bump the write generation BEFORE the awaited DELETE: queued or
             # in-flight writes carrying the old snapshot are skipped at insert
             # time, so they cannot resurrect rows after the clear commits.
-            if file_hash:
-                self._write_generations[file_hash] = (
-                    self._write_generations.get(file_hash, 0) + 1
-                )
-            else:
-                self._global_write_generation += 1
+            self._bump_write_generation_locked(file_hash)
             try:
                 async with self._db_operation() as db:
                     await db.execute(_ANNOTATION_MEMO_DDL)
@@ -1229,8 +1257,7 @@ class CoordCacheManager:
         self._conn_lock = asyncio.Lock()
         self._db_lock = asyncio.Lock()
         self._queue = asyncio.Queue(maxsize=_WRITE_BEHIND_QUEUE_MAX)
-        self._write_generations = {}
-        self._global_write_generation = 0
+        self._reset_write_generations()
         # [R1b-05] close→재사용 시 가드를 리셋하지 않으면 _ensure_schema가 조기
         # 반환해 eviction 루프가 영구 비활성됩니다 (worker는 _ensure_worker_started가
         # _worker_task is None으로 재시작하지만 eviction은 재시작되지 않았음).
