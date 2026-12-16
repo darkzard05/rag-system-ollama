@@ -199,7 +199,7 @@ class SessionManager:
         # store over the global fallback, which breaks test isolation and any
         # non-UI consumer that expects the fallback store to be authoritative.
         cls.set_ui_sync(None)
-        _session_id_var.set("default")
+        cls._remember_context_sid("default")
 
     @classmethod
     def get_session_generation(cls, session_id: str | None = None) -> int:
@@ -246,15 +246,29 @@ class SessionManager:
             return cls._session_locks[sid]
 
     @classmethod
-    def _peek_lock(cls, session_id: str) -> threading.Lock | None:
+    def _peek_lock(cls, session_id: Any) -> threading.Lock | None:
         """락 항목을 만들지 않고 기존 락만 조회합니다 (읽기 전용 경로용)."""
+        sid = cls._canonical_sid(session_id)
         with cls._map_lock:
-            return cls._session_locks.get(session_id)
+            return cls._session_locks.get(sid)
 
     @staticmethod
     def _canonical_sid(sid: Any) -> str:
         """Session id identity is its string form (round-7/8 pins)."""
         return sid if isinstance(sid, str) else str(sid)
+
+    @classmethod
+    def _remember_context_sid(cls, sid: Any) -> str:
+        """Store the canonical session id in the contextvar and return it.
+
+        Single writer for ``_session_id_var``: every context update (explicit
+        setter, Streamlit context capture, reset) must canonicalize through
+        ``_canonical_sid`` so the var can never hold a non-string id that
+        splits state from its string form (round-7/8/14 pins).
+        """
+        canonical = cls._canonical_sid(sid)
+        _session_id_var.set(canonical)
+        return canonical
 
     @classmethod
     def _resolve_sid(cls, session_id: Any) -> str:
@@ -379,9 +393,9 @@ class SessionManager:
         스레드 이름 기반의 임의 세션 생성은 제거했습니다 (교차 사용자 상태 누출 방지).
         세션이 필요한 코드는 반드시 session_id를 명시적으로 전달해야 합니다.
         """
-        sid = _session_id_var.get()
+        sid = cls._canonical_sid(_session_id_var.get())
         if sid and sid != "default":
-            return cls._canonical_sid(sid)
+            return sid
 
         if cls._is_streamlit_running():
             try:
@@ -389,8 +403,7 @@ class SessionManager:
 
                 ctx = get_script_run_ctx()
                 if ctx and ctx.session_id:
-                    _session_id_var.set(ctx.session_id)
-                    return ctx.session_id
+                    return cls._remember_context_sid(ctx.session_id)
             except (ImportError, RuntimeError, AttributeError) as exc:
                 logger.debug(
                     "[SESSION] Streamlit 컨텍스트 조회 실패, 폴백 사용: %s", exc
@@ -402,19 +415,15 @@ class SessionManager:
     def set_session_id(cls, session_id: str):
         if not session_id:
             return
-        # Canonicalize non-string ids (round-7 interrogate pin): an int id
-        # stored raw splits state from the same logical id used as a
-        # string later — str() unification keeps identity stable.
-        _session_id_var.set(
-            session_id if isinstance(session_id, str) else str(session_id)
-        )
+        # Canonicalize through the single identity helper (round-7/8/14
+        # pins): an int id stored raw splits state from the same logical id
+        # used as a string later.
+        cls._remember_context_sid(session_id)
 
     @classmethod
     def _get_state(cls, session_id: str | None = None) -> dict[str, Any]:
         """항상 전역 폴백 저장소를 반환하며 접근 시간을 갱신합니다."""
         sid = cls._resolve_sid(session_id)
-        if not isinstance(sid, str):
-            sid = str(sid)
 
         pdf_path_to_remove: str | None = None
         eviction_mirror_keys: MutableSet[str] = set()
@@ -1396,6 +1405,7 @@ class SessionManager:
         thread 정리를 수행합니다. 물리적 PDF 파일 삭제는 락 외부에서 처리하도록
         pdf_path를 반환합니다(호출자가 락 해제 후 삭제).
         """
+        session_id = cls._canonical_sid(session_id)
         if session_id not in cls._fallback_sessions:
             return None
         state = cls._fallback_sessions[session_id]
@@ -1492,8 +1502,7 @@ class SessionManager:
     @classmethod
     def session_exists(cls, session_id: str) -> bool:
         """Return whether the session already exists, without creating it."""
-        if not isinstance(session_id, str):
-            session_id = str(session_id)
+        session_id = cls._canonical_sid(session_id)
         with cls._map_lock:
             return session_id in cls._fallback_sessions
 
