@@ -1,0 +1,54 @@
+{
+  "tool": "measure_tail",
+  "turns": [
+    {
+      "seed": 7,
+      "coord_cache": "cold",
+      "n_docs": 3,
+      "spans_s": {
+        "recompute": 0.001,
+        "pdf-finalize": 0.0001053000014508143,
+        "persist": 0.0,
+        "finalize": 0.005,
+        "rerun": 0.0,
+        "rerun_requested": false
+      }
+    },
+    {
+      "seed": 8,
+      "coord_cache": "warm",
+      "n_docs": 6,
+      "spans_s": {
+        "recompute": 0.001,
+        "pdf-finalize": 0.00013719999697059393,
+        "persist": 0.0,
+        "finalize": 0.0,
+        "rerun": 0.0,
+        "rerun_requested": false
+      }
+    },
+    {
+      "seed": 9,
+      "coord_cache": "warm",
+      "n_docs": 12,
+      "spans_s": {
+        "recompute": 0.001,
+        "pdf-finalize": 0.00014319999900180846,
+        "persist": 0.0,
+        "finalize": 0.0,
+        "rerun": 0.0,
+        "rerun_requested": false
+      }
+    }
+  ],
+  "summary": {
+    "mean_s": {
+      "persist": 0.0,
+      "finalize": 0.0016666666666666668,
+      "pdf-finalize": 0.0001285666658077389,
+      "recompute": 0.001,
+      "rerun": 0.0
+    },
+    "rerun_requested": false
+  }
+}
