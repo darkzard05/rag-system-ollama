@@ -84,7 +84,8 @@ def test_ui_merges_incremental_citations_and_bounds_prewarm() -> None:
     ]
     prewarm_calls: list[tuple] = []
 
-    def _fake_prewarm(sid, msg_id, documents, citations):
+    def _fake_prewarm(sid, msg_id, documents, citations, **_kwargs):
+        # Turn/generation context is incidental to this citation-merge contract.
         prewarm_calls.append((sid, msg_id, list(documents), list(citations)))
 
     with (
