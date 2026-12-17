@@ -1362,6 +1362,14 @@ class SessionManager:
                 return None
             if build_token is not None and build.build_token != build_token:
                 return copy.copy(build)
+            # A user's cancel request sets the flag even without a build token:
+            # rebuild_cancelled is user-facing and independent of the build
+            # phase. The terminal phase transition itself still requires
+            # finalize_build_state (DONE/ERROR without a token remain blocked).
+            if build_token is None and event.phase == BuildPhase.CANCELLED:
+                st["rebuild_cancelled"] = True
+                cls._mark_dirty_locked(st, {"rebuild_cancelled"})
+                return copy.copy(build)
             # No token = no authority to force a terminal transition. Only
             # finalize_build_state may store DONE/ERROR/CANCELLED. Non-terminal
             # events without a token still go through apply_event, whose
