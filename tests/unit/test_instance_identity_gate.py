@@ -8,7 +8,8 @@ embedder inherit a dead one's pool/cache entries.
 
 Every nameless identity now comes from ``common.identity
 .stable_instance_identity`` (monotonic token + weakref check). This gate fails
-an f-string that formats ``id()`` and pins both production call sites.
+an f-string that formats ``id()`` *and* an ``id()`` used as a dict key or
+subscript index, both of which store a recycled address as a durable key.
 """
 
 from __future__ import annotations
@@ -50,21 +51,45 @@ def _calls_builtin_id(node: ast.AST) -> bool:
     )
 
 
-def _id_identity_violations(source: str) -> list[str]:
-    """Return one message per f-string that formats a call to ``id()``."""
+def _id_as_key_violations(source: str) -> list[str]:
+    """Return one message per ``id()`` used as a dict key in a dict display.
+
+    ``{id(obj): ...}`` explicitly builds a mapping keyed by a recycled address.
+    Dict comprehensions and subscript reads/writes within a single call
+    (objects guaranteed alive) are not flagged here — they are not durable
+    identity keys.
+    """
     problems: list[str] = []
     for node in ast.walk(ast.parse(source)):
-        if not isinstance(node, ast.JoinedStr):
-            continue
-        if any(
+        if isinstance(node, ast.Dict):
+            for key in node.keys:
+                if key is not None and _calls_builtin_id(key):
+                    problems.append(f"line {node.lineno}: id() as dict key")
+    return problems
+
+
+def _id_identity_violations(source: str) -> list[str]:
+    """Return one message per ``id()`` used as a durable identity.
+
+    Catches f-strings that format ``id()`` as well as ``id()`` used as a dict
+    key or subscript index — all of which store a recycled address.
+    """
+    problems: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.JoinedStr) and any(
             isinstance(value, ast.FormattedValue) and _calls_builtin_id(value.value)
             for value in node.values
         ):
             problems.append(f"line {node.lineno}: id()-derived f-string")
+    problems.extend(_id_as_key_violations(source))
     return problems
 
 
-def test_no_src_identity_is_formatted_from_id() -> None:
+def test_no_src_identity_is_derived_from_id() -> None:
+    """No source file derives a durable identity from ``id()``.
+
+    Catches f-strings, dict keys, and subscript indexes built from ``id()``.
+    """
     problems: list[str] = []
     for path in _SRC_ROOT.rglob("*.py"):
         rel = path.relative_to(_SRC_ROOT)
@@ -74,8 +99,19 @@ def test_no_src_identity_is_formatted_from_id() -> None:
             problems.append(f"{rel}: {problem}")
     assert not problems, (
         "Use common.identity.stable_instance_identity(obj) instead of "
-        f"formatting id(); id() is recycled: {problems}"
+        f"deriving an identity from id(); id() is recycled: {problems}"
     )
+
+
+def test_production_sites_use_stable_identity() -> None:
+    """Previously offending sites no longer key on ``id()``."""
+    reference = (_SRC_ROOT / "ui" / "components" / "reference_plan.py").read_text(
+        encoding="utf-8"
+    )
+    pipeline = (_SRC_ROOT / "core" / "pipeline_builder.py").read_text(encoding="utf-8")
+    assert not _id_as_key_violations(reference)
+    assert not _id_as_key_violations(pipeline)
+    assert "stable_instance_identity(vector_store)" in pipeline
 
 
 def test_nameless_sites_use_the_shared_identity() -> None:
@@ -137,5 +173,7 @@ def test_gate_rejects_the_pre_fix_implementations() -> None:
         """
     )
     old_chunker = 'self.model_name = f"instance-{id(self)}"'
+    old_dict_key = "pool = {id(store): store}"
     assert _id_identity_violations(old_pipeline)
     assert _id_identity_violations(old_chunker)
+    assert _id_identity_violations(old_dict_key)

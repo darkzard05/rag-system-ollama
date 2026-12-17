@@ -101,7 +101,7 @@ async def _drain_hydration_tasks(
         results[idx] = task.result()
     pending = [t for t in tasks if not t.done()]
     if pending:
-        index_of = {id(t): i for i, t in enumerate(tasks)}
+        index_of = {t: i for i, t in enumerate(tasks)}
         try:
             done, still_pending = await asyncio.wait(pending, timeout=timeout)
         except asyncio.CancelledError:
@@ -138,7 +138,7 @@ async def _drain_hydration_tasks(
                 failed += 1
                 logger.error(f"[RAG] 문서 하이드레이션 실패: {exc}")
                 continue
-            results[index_of[id(task)]] = task.result()
+            results[index_of[task]] = task.result()
     elapsed = time.perf_counter() - _t0
     logger.info(
         "[PERF] hydration drain took %.3fs (%d task(s), waited=%s skipped_cache_hit=%s) msg_id=%s",
