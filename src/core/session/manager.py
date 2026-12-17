@@ -912,8 +912,11 @@ class SessionManager:
                 if k != "build_state":
                     # Copy on write (mirrors the read-side ``_copy_value``):
                     # later caller-side mutation of the handed container
-                    # must not rewrite stored state outside the lock.
-                    v = cls._copy_value(v)
+                    # must not rewrite stored state outside the lock. The
+                    # write path copies one level deep into nested plain
+                    # dict/list values so nested field mutation after set()
+                    # cannot rewrite stored SSoT outside the lock.
+                    v = cls._copy_value_for_write(v)
                 state[k] = v
                 written.add(k)
                 # 부활한 키의 tombstone 제거 (삭제-후-재생성 경합 해소)
@@ -982,6 +985,49 @@ class SessionManager:
         if type(value) is dict:
             return value.copy()
         return value
+
+    @classmethod
+    def _copy_value_for_write(cls, value: Any) -> Any:
+        """Caller-supplied containers copied one level deep on the write path.
+
+        Mirrors ``get_messages``'s one-level read copy: the top-level list/dict
+        is copied, and plain dict/list values inside are copied one level deep
+        so post-call caller mutation of nested fields (citations, metadata,
+        etc.) cannot rewrite stored SSoT outside the lock. Opaque values
+        (Document, engines, locks) and dict/list subclasses are left as
+        references (same contract as ``_copy_value``). This is write-path only;
+        reads intentionally stay shallow via ``_copy_value`` for perf
+        (page_coords etc.), with ``get_messages`` as the deep accessor.
+        """
+        if value is None or isinstance(value, (str, int, float, bool)):
+            return value
+        if type(value) is list:
+            return [cls._copy_container_item(v) for v in value]
+        if type(value) is dict:
+            return {k: cls._copy_container_item(v) for k, v in value.items()}
+        return value
+
+    @staticmethod
+    def _copy_container_item(v: Any) -> Any:
+        """One level deep copy of a container item (dict or list).
+
+        A plain dict is shallow-copied but its list values are copied; a plain
+        list is shallow-copied but its dict items are copied. Opaque values and
+        dict/list subclasses are left as references.
+        """
+        if type(v) is dict:
+            copied: dict[str, Any] = {}
+            for kk, vv in v.items():
+                if type(vv) is list:
+                    copied[kk] = [dict(it) if type(it) is dict else it for it in vv]
+                elif type(vv) is dict:
+                    copied[kk] = dict(vv)
+                else:
+                    copied[kk] = vv
+            return copied
+        if type(v) is list:
+            return [dict(it) if type(it) is dict else it for it in v]
+        return v
 
     @classmethod
     def get_messages(cls, session_id: str | None = None) -> list[dict[str, Any]]:
