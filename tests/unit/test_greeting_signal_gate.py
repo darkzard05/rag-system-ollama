@@ -57,6 +57,7 @@ def test_pure_greetings_route_to_general_chat(query: str) -> None:
         "저자는 누구야?",
         "안녕, 너는 누구야?",
         "안녕하세요! 저는 문서 분석을 돕는 AI 어시스턴트입니다.",
+        "hello мир, как дела?",
     ],
 )
 def test_questions_and_word_internal_matches_stay_rag_queries(query: str) -> None:

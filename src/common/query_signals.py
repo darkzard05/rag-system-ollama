@@ -22,7 +22,15 @@ _GREET_KO_RE = re.compile(
 _GREET_LATIN_RE = re.compile(r"\b(?:hi|hello)(?![\w-])", re.IGNORECASE)
 _GREET_THERE_RE = re.compile(r"\bthere\b", re.IGNORECASE)
 _GREET_LONG_TIME_RE = re.compile(r"오랜만(?:이에요|입니다|예요|야|요|!|\?|\.|$|\s)?")
-_CONTENT_RE = re.compile(r"[A-Za-z0-9\uac00-\ud7a3\u4e00-\u9fff]")
+
+
+def _has_content(text: str) -> bool:
+    """Return True when text still contains a Unicode letter or number.
+
+    ``str.isalnum`` covers scripts beyond the ASCII/Korean/CJK ranges that the
+    former regex knew about, while punctuation-only remainders stay empty.
+    """
+    return any(char.isalnum() for char in text)
 
 
 def is_greeting_only(query: str) -> bool:
@@ -40,7 +48,7 @@ def is_greeting_only(query: str) -> bool:
     rest = _GREET_LATIN_RE.sub(" ", rest)
     rest = _GREET_THERE_RE.sub(" ", rest)
     rest = _GREET_LONG_TIME_RE.sub(" ", rest)
-    return _CONTENT_RE.search(rest) is None
+    return not _has_content(rest)
 
 
 def _is_bare_identifier(query: str) -> bool:
