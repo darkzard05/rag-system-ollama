@@ -5,7 +5,6 @@
 import asyncio
 import logging
 import os
-import re
 import threading
 import time
 from functools import lru_cache
@@ -22,9 +21,9 @@ from common.config import (
     SEMANTIC_CHUNKER_CONFIG,
     TEXT_SPLITTER_CONFIG,
 )
-from common.constants import is_reference_section
 from common.text_utils import count_tokens_rough, split_by_headers
 from core.model_loader import is_ollama_embedder
+from core.reference_region import ReferenceRegion
 from core.semantic_chunker import EmbeddingBasedSemanticChunker
 from core.session import SessionManager
 from services.monitoring.performance_monitor import (
@@ -473,49 +472,18 @@ def _init_semantic_chunker(embedder: Embeddings) -> EmbeddingBasedSemanticChunke
 
 def _postprocess_metadata(split_docs: list[Document]) -> None:
     """청크별 메타데이터 정리 및 내용 유형(콘텐츠/참고문헌 등) 식별"""
-    ref_start_idx = None
-    prev_section_lower = ""
+    reference_region = ReferenceRegion()
     noise_keywords = ["index", "references", "bibliography", "doi:", "isbn"]
 
     for i, doc in enumerate(split_docs):
         content_lower = doc.page_content.lower()
         # [Phase3] 메타데이터 기반 검출: chonkie 경로는 헤더 행이 본문에 없어
         # content 매칭이 불가하므로 섹션명도 함께 본다.
-        section_lower = str(
+        section = str(
             doc.metadata.get("section_path", "")
             or doc.metadata.get("current_section", "")
-        ).lower()
-
-        # Tier1 P0-3a + round-9 pin: substring heading matches ("# reference"
-        # inside "# Reference Frame Transformation") must not open the
-        # reference region — the first heading line itself must BE a
-        # reference section title (single source is_reference_section).
-        _first_line = content_lower.split("\n", 1)[0].strip().lstrip("#").strip()
-        is_ref_marker = (
-            is_reference_section(_first_line)
-            or _first_line == "참고문헌"
-            or is_reference_section(section_lower)
         )
-        if ref_start_idx is None and is_ref_marker:
-            ref_start_idx = i
-        elif ref_start_idx is not None and i > ref_start_idx:
-            # A TOC entry can name "References" without starting the real
-            # bibliography. A later non-reference section heading ends the
-            # reference region so its body chunks stay retrievable.
-            heading = re.match(r"^\s*#{1,6}\s+([^\n]+)", doc.page_content)
-            heading_text = heading.group(1).lower() if heading else ""
-            # Close check mirrors the open check (round-8/11 pins): only a
-            # whole reference title keeps the region open; a body heading
-            # merely starting with "Reference" closes it.
-            new_section = bool(heading_text) and not is_reference_section(heading_text)
-            section_changed = (
-                bool(section_lower)
-                and section_lower != prev_section_lower
-                and not is_reference_section(section_lower)
-            )
-            if new_section or section_changed:
-                ref_start_idx = None
-        prev_section_lower = section_lower
+        is_reference = reference_region.update(doc.page_content, section)
 
         doc.metadata = doc.metadata.copy()
         doc.metadata["chunk_index"] = i
@@ -537,8 +505,6 @@ def _postprocess_metadata(split_docs: list[Document]) -> None:
             and (content_lower.count("doi:") > 2 or content_lower.count(",") > 25)
         ):
             is_noise = True
-
-        is_reference = ref_start_idx is not None and i >= ref_start_idx
 
         # [R2-08] 문서 단위 is_anchor/is_header 휴리스틱은 제품 파이프라인에서
         # 소비처 0건(테스트 포함) — 데드 계산 제거. is_content/is_reference는
