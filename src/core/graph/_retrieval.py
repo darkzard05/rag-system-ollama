@@ -157,7 +157,8 @@ async def preprocess(
 
     sid = _get_session_id(config)
     # Prefer the hash this query was pinned to (config carrier); the session
-    # hash may already belong to a newer upload by the time we look up.
+    # hash is only a fallback and may already belong to a newer upload by the
+    # time we look up — the pinned hash wins when both exist (round-13 pin).
     file_hash = _config_file_hash(config) or SessionManager.get(
         "file_hash", session_id=sid, default=None
     )

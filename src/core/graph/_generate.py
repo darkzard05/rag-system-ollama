@@ -2207,9 +2207,12 @@ async def generate(
         and not truncated
         and bool(str(result["response"]).strip())
     ):
+        # Bind the write to the build this query ran against when prepare
+        # pinned it (config carrier wins), falling back to the session hash
+        # only when there is no pin. The pinned hash is authoritative so a
+        # concurrent upload cannot rebind an in-flight query's answer to the
+        # wrong document hash.
         sid = _get_session_id(config)
-        # Bind the write to the build this query ran against, not the
-        # session hash a concurrent upload may have swapped in meanwhile.
         file_hash = _config_file_hash(config) or SessionManager.get(
             "file_hash", session_id=sid, default=None
         )
