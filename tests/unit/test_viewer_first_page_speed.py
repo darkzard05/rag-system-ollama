@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import sys
-import types
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -14,11 +12,8 @@ from core.session import SessionManager
 from ui.components.viewer import render_pdf_viewer
 
 
-def _ensure_pdf_viewer_module(monkeypatch: pytest.MonkeyPatch, stub: Any) -> Any:
-    module = types.ModuleType("streamlit_pdf_viewer")
-    module.__dict__["pdf_viewer"] = stub
-    sys.modules["streamlit_pdf_viewer"] = module
-    return module
+def _ensure_pdf_viewer_module(monkeypatch: pytest.MonkeyPatch, stub: Any) -> None:
+    monkeypatch.setattr(viewer_mod, "_load_pdf_viewer_component", lambda: stub)
 
 
 def test_first_page_preview_bypasses_disk_extraction(

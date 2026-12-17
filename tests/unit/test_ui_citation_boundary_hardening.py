@@ -12,8 +12,6 @@ pending prewarm recreating highlights after the document pointer is cleared.
 
 from __future__ import annotations
 
-import sys
-import types
 from collections.abc import Callable
 from concurrent.futures import Future
 from pathlib import Path
@@ -86,16 +84,8 @@ def test_page_scoped_annotations_drop_non_integer_pages_without_crashing() -> No
 
 def _ensure_pdf_viewer_module(
     monkeypatch: pytest.MonkeyPatch, stub: Callable[..., None]
-) -> Any:
-    try:
-        import streamlit_pdf_viewer
-    except ImportError:
-        module = types.ModuleType("streamlit_pdf_viewer")
-        module.__dict__["pdf_viewer"] = stub
-        sys.modules["streamlit_pdf_viewer"] = module
-        return module
-    monkeypatch.setattr(streamlit_pdf_viewer, "pdf_viewer", stub)
-    return streamlit_pdf_viewer
+) -> None:
+    monkeypatch.setattr(viewer_mod, "_load_pdf_viewer_component", lambda: stub)
 
 
 def test_render_fallback_filters_malformed_annotations(

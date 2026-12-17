@@ -1,7 +1,6 @@
 """디지/지연 저장(Defer-Persist) 구간 뷰어 컬럼 메모리 폴백 및 해시 검증 단위 테스트."""
 
 import sys
-import types
 from pathlib import Path
 from typing import Any
 
@@ -84,15 +83,7 @@ def test_render_pdf_viewer_pending_upload_no_error(
     def stub_error(err_type: str) -> None:
         error_called.append(err_type)
 
-    # streamlit_pdf_viewer 모듈 스텁 설정
-    try:
-        import streamlit_pdf_viewer
-    except ImportError:
-        module = types.ModuleType("streamlit_pdf_viewer")
-        module.__dict__["pdf_viewer"] = stub_viewer
-        sys.modules["streamlit_pdf_viewer"] = module
-    else:
-        monkeypatch.setattr(streamlit_pdf_viewer, "pdf_viewer", stub_viewer)
+    monkeypatch.setattr(viewer_mod, "_load_pdf_viewer_component", lambda: stub_viewer)
 
     monkeypatch.setattr(viewer_mod, "show_pdf_error", stub_error)
 

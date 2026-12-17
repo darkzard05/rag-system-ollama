@@ -1,7 +1,5 @@
 """단일 페이지 PDF 추출 및 주석 범위 지정 검증."""
 
-import sys
-import types
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -201,17 +199,9 @@ def test_page_scoped_empty() -> None:
 
 def _ensure_pdf_viewer_module(
     monkeypatch: pytest.MonkeyPatch, stub: Callable[..., None]
-) -> Any:
-    """streamlit_pdf_viewer 모듈의 pdf_viewer를 기록 스텁으로 교체한다."""
-    try:
-        import streamlit_pdf_viewer
-    except ImportError:
-        module = types.ModuleType("streamlit_pdf_viewer")
-        module.__dict__["pdf_viewer"] = stub
-        sys.modules["streamlit_pdf_viewer"] = module
-        return module
-    monkeypatch.setattr(streamlit_pdf_viewer, "pdf_viewer", stub)
-    return streamlit_pdf_viewer
+) -> None:
+    """Render tests stub the supported component accessor, not its imports."""
+    monkeypatch.setattr(viewer_mod, "_load_pdf_viewer_component", lambda: stub)
 
 
 def test_render_success_single_page(monkeypatch, tmp_path: Path) -> None:

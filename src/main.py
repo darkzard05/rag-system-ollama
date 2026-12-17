@@ -338,9 +338,9 @@ def _warm_heavy_imports() -> None:
 
     ``streamlit_pdf_viewer`` 는 백그라운드 스레드에서 임포트하면
     ``declare_component`` 가 ScriptRunContext 부재로 등록을 건너뛰어 뷰어가
-    404 가 되므로 여기서 예열하지 않는다. PDF가 실제로 렌더되는 첫 뷰어
-    래런에서 스크립트 스레드로 지연 임포트한다(viewer.render_pdf_viewer) —
-    PDF를 열지 않는 세션은 그 임포트(약 1.4s)를 지불하지 않는다.
+    404 가 되므로 여기서 예열하지 않는다. 대신 첫 empty-state 렌더에서
+    ``viewer.render_pdf_area`` 가 스크립트 스레드 등록을 수행하고, 실제
+    뷰어 렌더도 같은 accessor 로 registry 상태를 재확인한다.
     """
     from core.session import SessionManager
 

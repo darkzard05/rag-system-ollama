@@ -9,6 +9,7 @@ import math
 import os
 import sys
 import time
+from typing import Any
 
 import streamlit as st
 
@@ -129,6 +130,23 @@ def _warm_pdf_viewer_component() -> None:
         logger.warning(f"[PDF] streamlit_pdf_viewer warmup skipped: {exc}")
         return
     _PDF_VIEWER_WARMED = True
+
+
+def _load_pdf_viewer_component() -> Any:
+    """Return a registered component or fail before any render-side import.
+
+    Actual rendering must use this accessor too: calling it only from the
+    empty-state area leaves a direct render free to reuse a poisoned cache.
+    The registration check is deliberately fail-closed; otherwise a missing
+    context or failed warmup would be followed by the same ctx-less import
+    that this lifecycle exists to prevent.
+    """
+    _warm_pdf_viewer_component()
+    if not _pdf_viewer_registered_lenient():
+        raise PDFProcessingError("PDF viewer component is not registered")
+    from streamlit_pdf_viewer import pdf_viewer
+
+    return pdf_viewer
 
 
 def _safe_ts(value: object) -> float:
@@ -671,7 +689,7 @@ def render_pdf_area():
 
 def render_pdf_viewer(pdf_path, current_page, file_hash):
     try:
-        from streamlit_pdf_viewer import pdf_viewer  # lazy: PDF 표시 시에만 import
+        pdf_viewer = _load_pdf_viewer_component()
 
         sid = SessionManager.get_session_id()
         # Validate once at this boundary so both the single-page and the

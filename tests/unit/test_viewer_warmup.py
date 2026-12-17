@@ -324,3 +324,91 @@ def test_warmup_does_not_evict_inflight_import(
     assert attempts == ["streamlit_pdf_viewer"]
     assert sys.modules.get("streamlit_pdf_viewer") is inflight
     assert viewer._PDF_VIEWER_WARMED is True
+
+
+def test_render_accessor_heals_cached_unregistered_module(
+    warmup_state, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The actual render accessor, not only the empty-state warm call, heals."""
+    old_viewer = object()
+    new_viewer = object()
+    poisoned = ModuleType("streamlit_pdf_viewer")
+    poisoned.__dict__["pdf_viewer"] = old_viewer
+    poisoned_sub = ModuleType("streamlit_pdf_viewer.sub")
+    monkeypatch.setitem(sys.modules, "streamlit_pdf_viewer", poisoned)
+    monkeypatch.setitem(sys.modules, "streamlit_pdf_viewer.sub", poisoned_sub)
+
+    healed = ModuleType("streamlit_pdf_viewer")
+    healed.__dict__["pdf_viewer"] = new_viewer
+    state = {"registered": False, "imported": False}
+    attempts: list[str] = []
+
+    def healing_import(name, *args, **kwargs):
+        if name == "streamlit_pdf_viewer" and not state["imported"]:
+            attempts.append(name)
+            state["imported"] = True
+            state["registered"] = True
+            sys.modules[name] = healed
+            return healed
+        return _REAL_IMPORT(name, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.__import__", healing_import)
+    monkeypatch.setattr(
+        viewer, "_pdf_viewer_component_registered", lambda: state["registered"]
+    )
+
+    loaded = viewer._load_pdf_viewer_component()
+
+    assert loaded is new_viewer
+    assert attempts == ["streamlit_pdf_viewer"]
+    assert sys.modules.get("streamlit_pdf_viewer") is healed
+    assert sys.modules.get("streamlit_pdf_viewer.sub") is not poisoned_sub
+    assert viewer._PDF_VIEWER_WARMED is True
+
+
+def test_render_accessor_without_context_never_imports_or_returns(
+    warmup_state, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No ScriptRunContext: fail before creating a poisoned cached module."""
+    monkeypatch.setattr(
+        "streamlit.runtime.scriptrunner.get_script_run_ctx",
+        lambda suppress_warning=False: None,
+    )
+    monkeypatch.setattr(viewer, "_pdf_viewer_component_registered", lambda: False)
+    monkeypatch.delitem(sys.modules, "streamlit_pdf_viewer", raising=False)
+    attempts: list[str] = []
+    monkeypatch.setattr("builtins.__import__", _fake_import_factory(attempts, []))
+
+    with pytest.raises(viewer.PDFProcessingError, match="not registered"):
+        viewer._load_pdf_viewer_component()
+
+    assert attempts == []
+    assert "streamlit_pdf_viewer" not in sys.modules
+    assert viewer._PDF_VIEWER_WARMED is False
+
+
+def test_render_accessor_never_returns_an_unregistered_component(
+    warmup_state, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exhausted registration retries must not fall through to a render import."""
+    monkeypatch.setattr(viewer, "_pdf_viewer_component_registered", lambda: False)
+    monkeypatch.delitem(sys.modules, "streamlit_pdf_viewer", raising=False)
+    attempts: list[str] = []
+
+    def unregistered_import(name, *args, **kwargs):
+        if name != "streamlit_pdf_viewer":
+            return _REAL_IMPORT(name, *args, **kwargs)
+        attempts.append(name)
+        module = ModuleType(name)
+        module.__dict__["pdf_viewer"] = object()
+        sys.modules[name] = module
+        return module
+
+    monkeypatch.setattr("builtins.__import__", unregistered_import)
+
+    with pytest.raises(viewer.PDFProcessingError, match="not registered"):
+        viewer._load_pdf_viewer_component()
+
+    # Exactly the warmup's two attempts; no third import in the render accessor.
+    assert attempts == ["streamlit_pdf_viewer", "streamlit_pdf_viewer"]
+    assert viewer._PDF_VIEWER_WARMED is False
