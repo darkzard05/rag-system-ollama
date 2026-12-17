@@ -51,6 +51,30 @@ def test_numeric_docs_below_threshold_are_kept() -> None:
     assert numeric in {d.page_content for d in result}
 
 
+def test_same_line_header_answer_is_kept() -> None:
+    """A space-joined header and answer must keep the answer token."""
+    same_line = "# Results accuracy"
+    docs = [_doc(same_line), _doc("CM3")]
+
+    result = _filter_min_section_len(docs)
+
+    assert len(result) == 2
+    assert same_line in {d.page_content for d in result}
+
+
+def test_metadata_header_without_body_is_dropped() -> None:
+    """Provenance, not token count, decides that every word was the title."""
+    doc = Document(
+        page_content="# Experimental Results",
+        metadata={"section_path": "Paper > Experimental Results", "score": 0.1},
+    )
+    long = "B" * _MIN_CONTEXT_SECTION_LEN
+
+    result = _filter_min_section_len([doc, _doc(long)])
+
+    assert [d.page_content for d in result] == [long]
+
+
 def test_all_low_info_docs_keep_highest_score_one() -> None:
     """Given: 모든 문서가 저정보 파편 / When: 필터 호출 / Then: 최고 점수 1건 유지."""
     docs = [

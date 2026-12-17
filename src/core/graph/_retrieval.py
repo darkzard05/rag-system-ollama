@@ -263,7 +263,12 @@ _RE_MEANINGFUL_WORD = re.compile(r"[A-Za-z]{2,}|[\uac00-\ud7a3]+|[\u4e00-\u9fff]
 _MIN_BODY_CANDIDATES = int(GRADING_CONFIG.get("grade_top_n", 5))
 
 
-def _is_informative_short(content: str) -> bool:
+def _section_title(section: str) -> str:
+    """Return the trailing section title from a ``section_path``-style value."""
+    return section.rsplit(">", 1)[-1].strip()
+
+
+def _is_informative_short(content: str, section: str = "") -> bool:
     """50자 미만 청크가 보존할 가치가 있는지 내용 기반으로 판정한다.
 
     숫자를 포함하면("671B", "1.76T", 표 수치) 정답일 가능성이 높으므로
@@ -284,16 +289,37 @@ def _is_informative_short(content: str) -> bool:
         newline_at = body.find("\n", header_match.start())
         if newline_at == -1:
             # Same-line header+answer ("# Results 671B" — the chunker joins
-            # sentences with spaces): drop the marker and leading title
-            # words (alpha-only tokens) and judge the remainder
-            # (round-5 interrogate pin).
-            tokens = body[header_match.end() :].split(" ")
-            idx = 0
-            while idx < len(tokens) and re.fullmatch(
-                r"[A-Za-z]+|[\uac00-\ud7a3]+|\d+[.]?", tokens[idx] or ""
-            ):
-                idx += 1
-            body = " ".join(tokens[idx:]).strip()
+            # sentences with spaces). Prefer chunk provenance over guessing
+            # which words are title words; without provenance, preserve only
+            # a lower-case final token after a title-cased header.
+            remainder = body[header_match.end() :].strip()
+            title = _section_title(section)
+            title_match = (
+                re.match(rf"^{re.escape(title)}(?:\s+|$)", remainder, re.IGNORECASE)
+                if title
+                else None
+            )
+            if title_match is not None:
+                body = remainder[title_match.end() :].strip()
+            else:
+                tokens = remainder.split(" ")
+                # Without provenance, "# Results accuracy" and "# only
+                # header" have the same shape. Preserve a lower-case final
+                # token after a title-cased header as the likely answer;
+                # otherwise keep the old conservative title-word behavior.
+                if (
+                    len(tokens) > 1
+                    and re.fullmatch(r"[A-Z][A-Za-z]*", tokens[0] or "")
+                    and re.fullmatch(r"[a-z]+", tokens[-1] or "")
+                ):
+                    body = tokens[-1]
+                else:
+                    idx = 0
+                    while idx < len(tokens) and re.fullmatch(
+                        r"[A-Za-z]+|[\uac00-\ud7a3]+|\d+[.]?", tokens[idx] or ""
+                    ):
+                        idx += 1
+                    body = " ".join(tokens[idx:]).strip()
             break
         body = body[newline_at + 1 :].lstrip()
         if not body:
@@ -326,7 +352,14 @@ def _filter_min_section_len(docs: list[Document]) -> list[Document]:
         d
         for d in docs
         if len(d.page_content) >= _MIN_CONTEXT_SECTION_LEN
-        or _is_informative_short(d.page_content)
+        or _is_informative_short(
+            d.page_content,
+            str(
+                d.metadata.get("section_path")
+                or d.metadata.get("current_section")
+                or ""
+            ),
+        )
     ]
     if kept:
         return kept
