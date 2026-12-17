@@ -416,11 +416,13 @@ class SessionManager:
 
     @classmethod
     def set_session_id(cls, session_id: str):
-        if not session_id:
+        if session_id is None or session_id == "":
             return
         # Canonicalize through the single identity helper (round-7/8/14
         # pins): an int id stored raw splits state from the same logical id
-        # used as a string later.
+        # used as a string later. Falsy-but-explicit ids (0, False) keep
+        # their own string-form session ("0"/"False") instead of being
+        # dropped as no-ops.
         cls._remember_context_sid(session_id)
 
     @classmethod
