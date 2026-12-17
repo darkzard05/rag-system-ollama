@@ -3,7 +3,8 @@
 ``preprocess`` uses these signals to pick ensemble weights, while ``generate``
 uses the keyword signal to skip the short-answer regeneration pass for bare
 term lookups (e.g. ``cm3``). Keeping the classification in one module prevents
-the two call sites from drifting apart.
+the two call sites from drifting apart. Greeting-only routing also lives here
+so ``preprocess`` cannot grow another inline copy of that decision.
 """
 
 from __future__ import annotations
@@ -13,6 +14,33 @@ import re
 from common.config import DYNAMIC_WEIGHTING_CONFIG
 
 _IDENTIFIER_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+_GREET_KO_RE = re.compile(
+    r"(?:안녕(?:하세요|합니다|해요|야|요|!|\?|\.|$|\s)"
+    r"|반가워(?:요|해요|!|\?|\.|$|\s)"
+    r"|누구(?:세요|입니까|이에요|예요|입니다|야|요|!|\?|\.|$|\s))"
+)
+_GREET_LATIN_RE = re.compile(r"\b(?:hi|hello)(?![\w-])", re.IGNORECASE)
+_GREET_THERE_RE = re.compile(r"\bthere\b", re.IGNORECASE)
+_GREET_LONG_TIME_RE = re.compile(r"오랜만(?:이에요|입니다|예요|야|요|!|\?|\.|$|\s)?")
+_CONTENT_RE = re.compile(r"[A-Za-z0-9\uac00-\ud7a3\u4e00-\u9fff]")
+
+
+def is_greeting_only(query: str) -> bool:
+    """Return True only when no document/query content remains after greetings.
+
+    Korean stems require greeting endings and Latin stems require word
+    boundaries. Every greeting and content-free filler is removed before the
+    remaining text is checked, so both ``which?`` and ``hi CM3?`` stay RAG
+    queries while long forms such as ``hello there`` remain general chat.
+    """
+    greet_match = _GREET_KO_RE.search(query) or _GREET_LATIN_RE.search(query)
+    if greet_match is None:
+        return False
+    rest = _GREET_KO_RE.sub(" ", query)
+    rest = _GREET_LATIN_RE.sub(" ", rest)
+    rest = _GREET_THERE_RE.sub(" ", rest)
+    rest = _GREET_LONG_TIME_RE.sub(" ", rest)
+    return _CONTENT_RE.search(rest) is None
 
 
 def _is_bare_identifier(query: str) -> bool:
