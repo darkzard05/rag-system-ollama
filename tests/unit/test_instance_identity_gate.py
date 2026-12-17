@@ -18,6 +18,8 @@ import pathlib
 import textwrap
 import weakref
 
+import pytest
+
 import common.identity as identity_mod
 from common.identity import stable_instance_identity
 
@@ -27,6 +29,18 @@ _HELPER = pathlib.Path("common") / "identity.py"
 
 class _Embedder:
     """Minimal weakref-able object with an instance dict (like an embedder)."""
+
+
+class _StampOnlyEmbedder:
+    """Non-weakref-able but stamp-able object."""
+
+    __slots__ = ("_stable_instance_identity",)
+
+
+class _UnpinnableEmbedder:
+    """Object from which the identity helper can pin neither ref nor stamp."""
+
+    __slots__ = ()
 
 
 def _calls_builtin_id(node: ast.AST) -> bool:
@@ -95,6 +109,25 @@ def test_recycled_address_gets_a_new_identity() -> None:
         weakref.ref(first),
     )
     assert stable_instance_identity(second) != first_identity
+
+
+def test_stamp_only_object_does_not_inherit_a_refless_entry() -> None:
+    """A non-weakref stamp is proof of identity; a bare ``id`` entry is not."""
+    obj = _StampOnlyEmbedder()
+    stale_oid = id(obj)
+    identity_mod._IDENTITIES[stale_oid] = ("instance-999", None)
+    try:
+        fresh = stable_instance_identity(obj)
+        assert fresh != "instance-999"
+        assert stable_instance_identity(obj) == fresh
+    finally:
+        identity_mod._IDENTITIES.pop(stale_oid, None)
+
+
+def test_unpinnable_nameless_object_fails_closed() -> None:
+    """Without a weakref or stamp, an identity cannot be made reuse-proof."""
+    with pytest.raises(TypeError, match="stable instance identity"):
+        stable_instance_identity(_UnpinnableEmbedder())
 
 
 def test_gate_rejects_the_pre_fix_implementations() -> None:
