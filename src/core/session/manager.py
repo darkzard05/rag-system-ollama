@@ -81,6 +81,9 @@ logger = logging.getLogger(__name__)
 _session_id_var: ContextVar[str] = ContextVar("session_id", default="default")
 # 활성 세션 상한: 무분별한 세션 생성(예: API 헤더 남용)으로 인한 무한 성장 방지
 MAX_ACTIVE_SESSIONS = 64
+# 빌드 위상 순위 (BuildPhase 선언 순서). set() 경로의 단조성 검사에서
+# 늦은/삐뚤어진 스냅샷이 진행 중인 빌드를 되돌리지 못하게 한다.
+_PHASE_RANK = {phase: rank for rank, phase in enumerate(BuildPhase)}
 
 
 class SessionManager:
@@ -887,8 +890,26 @@ class SessionManager:
                     if isinstance(current, BuildState):
                         rejected = (
                             is_terminal(current.phase)
+                            or is_terminal(v.phase)
                             or v.build_token != current.build_token
+                            or (
+                                v.attempt,
+                                v.started_at,
+                                v.file_name,
+                                v.file_hash,
+                            )
+                            != (
+                                current.attempt,
+                                current.started_at,
+                                current.file_name,
+                                current.file_hash,
+                            )
                         )
+                        if not rejected and not is_terminal(current.phase):
+                            rejected = (
+                                v.pct < current.pct
+                                or _PHASE_RANK[v.phase] < _PHASE_RANK[current.phase]
+                            )
                     else:
                         cleared_token = state.get(
                             "_cleared_build_token"
@@ -1322,6 +1343,12 @@ class SessionManager:
             if not isinstance(build, BuildState):
                 return None
             if build_token is not None and build.build_token != build_token:
+                return copy.copy(build)
+            # No token = no authority to force a terminal transition. Only
+            # finalize_build_state may store DONE/ERROR/CANCELLED. Non-terminal
+            # events without a token still go through apply_event, whose
+            # monotonicity guards protect against phase/pct regression.
+            if build_token is None and is_terminal(event.phase):
                 return copy.copy(build)
             apply_event(build, event)
             _ = status_text
