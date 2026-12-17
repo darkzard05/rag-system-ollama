@@ -21,6 +21,10 @@ from typing import Any
 _ATTR = "_stable_instance_identity"
 _COUNTER = itertools.count(1)
 _IDENTITIES: dict[int, tuple[str, weakref.ReferenceType[Any] | None]] = {}
+# Objects that cannot carry a weakref or stamp are pinned while they own an
+# identity. This trades bounded retention for cache-namespace safety: without
+# one of those pins, CPython could hand a new object the dead object's id().
+_UNPINNABLE: dict[int, Any] = {}
 _LOCK = threading.Lock()
 
 
@@ -40,10 +44,10 @@ def stable_instance_identity(obj: Any, *, prefix: str = "instance") -> str:
     for the same live object return the same value. A recycled address is
     detected by the weakref check and receives a fresh counter value.
 
-    An object that supports neither a weakref nor a verified stamp cannot be
-    distinguished from another object that later reuses its address. Fail
-    closed for that case instead of handing two objects the same pool/cache
-    namespace.
+    An object that supports neither a weakref nor a verified stamp is pinned
+    while it owns an identity. This trades retention for cache-namespace
+    safety instead of letting a recycled address inherit another object's
+    pool/cache namespace.
     """
     stamped = getattr(obj, _ATTR, None)
     if isinstance(stamped, str) and stamped:
@@ -51,23 +55,25 @@ def stable_instance_identity(obj: Any, *, prefix: str = "instance") -> str:
 
     oid = id(obj)
     with _LOCK:
+        if _UNPINNABLE.get(oid) is obj:
+            entry = _IDENTITIES.get(oid)
+            if entry is not None:
+                return entry[0]
+
         entry = _IDENTITIES.get(oid)
         if entry is not None:
             identity, ref = entry
             if ref is not None and ref() is obj:
                 return identity
-            if ref is None:
-                # A ref-less entry cannot prove that this unstamped object is
-                # the old owner of the address. If the live object can carry a
-                # stamp, replace the unverifiable entry; otherwise reject it.
+            if ref is None and _UNPINNABLE.get(oid) is not obj:
+                # No live pin and no stamp: this entry cannot prove that the
+                # object at this address is the old owner. Replace it with an
+                # identity for the live object.
                 fresh = f"{prefix}-{next(_COUNTER)}"
                 if _stamp_identity(obj, fresh):
                     _IDENTITIES.pop(oid, None)
+                    _UNPINNABLE.pop(oid, None)
                     return fresh
-                raise TypeError(
-                    "stable instance identity requires a weakref or a settable "
-                    f"{_ATTR} attribute; refusing an unsafe id()-only identity"
-                )
 
         identity = f"{prefix}-{next(_COUNTER)}"
 
@@ -77,14 +83,10 @@ def stable_instance_identity(obj: Any, *, prefix: str = "instance") -> str:
         try:
             ref = weakref.ref(obj, _forget)
         except TypeError:
-            # Not weakref-able. A verified stamp is still safe and does not
-            # need an id()-keyed registry entry that another object could
-            # inherit after address reuse.
-            if not _stamp_identity(obj, identity):
-                raise TypeError(
-                    "stable instance identity requires a weakref or a settable "
-                    f"{_ATTR} attribute; refusing an unsafe id()-only identity"
-                ) from None
+            # Not weakref-able. Pin the object so its address cannot be
+            # recycled while this identity is still valid.
+            _IDENTITIES[oid] = (identity, None)
+            _UNPINNABLE[oid] = obj
             return identity
         _IDENTITIES[oid] = (identity, ref)
 

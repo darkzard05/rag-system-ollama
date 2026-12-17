@@ -18,8 +18,6 @@ import pathlib
 import textwrap
 import weakref
 
-import pytest
-
 import common.identity as identity_mod
 from common.identity import stable_instance_identity
 
@@ -124,10 +122,12 @@ def test_stamp_only_object_does_not_inherit_a_refless_entry() -> None:
         identity_mod._IDENTITIES.pop(stale_oid, None)
 
 
-def test_unpinnable_nameless_object_fails_closed() -> None:
-    """Without a weakref or stamp, an identity cannot be made reuse-proof."""
-    with pytest.raises(TypeError, match="stable instance identity"):
-        stable_instance_identity(_UnpinnableEmbedder())
+def test_unpinnable_nameless_object_is_pinned_and_stable() -> None:
+    """Without weakref/stamp, pinning the object prevents address reuse."""
+    obj = _UnpinnableEmbedder()
+    identity = stable_instance_identity(obj)
+    assert stable_instance_identity(obj) == identity
+    assert identity_mod._UNPINNABLE[id(obj)] is obj
 
 
 def test_gate_rejects_the_pre_fix_implementations() -> None:
