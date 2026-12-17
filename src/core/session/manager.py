@@ -1370,11 +1370,14 @@ class SessionManager:
                 st["rebuild_cancelled"] = True
                 cls._mark_dirty_locked(st, {"rebuild_cancelled"})
                 return copy.copy(build)
-            # No token = no authority to force a terminal transition. Only
-            # finalize_build_state may store DONE/ERROR/CANCELLED. Non-terminal
-            # events without a token still go through apply_event, whose
-            # monotonicity guards protect against phase/pct regression.
-            if build_token is None and is_terminal(event.phase):
+            # No token = no authority to modify a live build. Without a token
+            # we cannot verify the caller owns the current build, so a stale
+            # worker must not be able to overwrite another worker's progress
+            # (round-16 identity guard). Non-terminal events without a token
+            # are ignored; only finalize_build_state may store terminal states.
+            if build_token is None:
+                return copy.copy(build)
+            if is_terminal(event.phase):
                 return copy.copy(build)
             apply_event(build, event)
             _ = status_text

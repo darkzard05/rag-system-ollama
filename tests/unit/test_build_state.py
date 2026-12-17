@@ -87,6 +87,7 @@ def test_session_build_state_single_source_no_legacy_dual_write() -> None:
         BuildEvent(BuildPhase.INDEXING, 75, "build_phase_indexing", time.time()),
         session_id=sid,
         status_text="Building vector index...",
+        build_token=build.build_token,
     )
     # 3B: 평탄 키는 업데이트하지 않는다. BuildState만 전진한다.
     assert SessionManager.get("rebuild_progress", 0, session_id=sid) == 0
@@ -257,6 +258,7 @@ def test_build_state_accessors_return_copies_not_live_ssot() -> None:
         updated = SessionManager.update_build_state(
             BuildEvent(BuildPhase.INDEXING, 42, "k", time.time()),
             session_id=sid,
+            build_token=handed_out.build_token,
         )
         assert updated is not None
         updated.pct = 7

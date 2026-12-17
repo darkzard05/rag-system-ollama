@@ -114,10 +114,11 @@ def test_build_status_banner_lifecycle():
     # renderer reads BuildState only (3B), not flat legacy keys.
     from core.build_state import BuildEvent, BuildPhase
 
-    SessionManager.init_build_state("doc.pdf", "h-test", session_id=sid)
+    build = SessionManager.init_build_state("doc.pdf", "h-test", session_id=sid)
     SessionManager.update_build_state(
         BuildEvent(BuildPhase.EXTRACTING, 0, "build_phase_extracting"),
         session_id=sid,
+        build_token=build.build_token,
     )
     SessionManager.add_message(
         "system",
