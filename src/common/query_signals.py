@@ -15,7 +15,7 @@ from common.config import DYNAMIC_WEIGHTING_CONFIG
 
 _IDENTIFIER_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _GREET_KO_RE = re.compile(
-    r"(?:안녕(?:하세요|합니다|해요|야|요|!|\?|\.|$|\s)"
+    r"(?:안녕(?:하세요|합니다|하십니까|해요|야|요|!|\?|\.|$|\s)"
     r"|반가워(?:요|해요|!|\?|\.|$|\s)"
     r"|누구(?:세요|입니까|이에요|예요|입니다|야|요|!|\?|\.|$|\s))"
 )
