@@ -975,7 +975,10 @@ async def prepare_query_config_or_build(
                 # pool actually has an entry — a pool miss must not discard
                 # still-usable session retrievers (round-8 pin). Legacy
                 # caches with no recorded store id are re-derived once.
-                or (vector_store is not None and stored_store_id != id(vector_store))
+                or (
+                    vector_store is not None
+                    and stored_store_id != stable_instance_identity(vector_store)
+                )
             )
         ):
             SessionManager.set("active_faiss_retriever", None, session_id=session_id)
@@ -1011,7 +1014,9 @@ async def prepare_query_config_or_build(
             )
             SessionManager.set(
                 "active_retriever_store_id",
-                id(vector_store) if vector_store is not None else None,
+                stable_instance_identity(vector_store)
+                if vector_store is not None
+                else None,
                 session_id=session_id,
             )
 
