@@ -691,9 +691,9 @@ def _citation_dedupe_key(cit: dict[str, Any]) -> tuple[str, Any, Any, str]:
 def merge_citations_add(
     incr: list[dict[str, Any]],
     *,
-    items: list[dict[str, Any]],
+    items: object,
     base_index: int | float | str | None,
-    arr_len: int | float,
+    arr_len: object,
     valid_ids: set[Any] | None = None,
 ) -> list[dict[str, Any]]:
     """증분 인용 병합: 검증 → base_index+i 업서트 → arr_len 절단 → 보조 키 dedupe.

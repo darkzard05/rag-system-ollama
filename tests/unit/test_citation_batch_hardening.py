@@ -29,7 +29,7 @@ _NEW = [{"doc_id": "new", "page": 1, "section": "s", "text_span": "t"}]
 
 
 def test_non_list_items_batch_preserves_existing() -> None:
-    merged = merge_citations_add(list(_EXISTING), items=5, base_index=0, arr_len=0)  # type: ignore[arg-type]
+    merged = merge_citations_add(list(_EXISTING), items=5, base_index=0, arr_len=0)
 
     assert merged == _EXISTING
 

@@ -141,7 +141,7 @@ async def hydrate_documents(docs: list[Document]) -> None:
             # would save the NEW file's coordinates under the OLD hash.
             from core.document_processor import compute_file_hash
 
-            _on_disk_hash = file_hash
+            _on_disk_hash: str | None = file_hash
             if len(file_hash) == 64 and all(
                 c in "0123456789abcdef" for c in file_hash.lower()
             ):

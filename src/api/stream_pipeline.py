@@ -338,7 +338,10 @@ class StreamingResponseHandler:
                             self.chunk_index += 1
 
                         # [최적화] custom 이벤트의 content와 thought도 PriorityStreamBuffer를 통해 버퍼링
-                        content = _coerce_stream_text(data.get("content"))
+                        # Declared Any (first assignment): the "messages"
+                        # branch below reassigns raw langchain chunk content
+                        # (str | list[str | dict]) and narrows on it.
+                        content: Any = _coerce_stream_text(data.get("content"))
                         thought = _coerce_stream_text(data.get("thought"))
                         raw_json = bool(data.get("raw_json", False))
 
