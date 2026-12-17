@@ -108,8 +108,10 @@ _PREWARM_SUBMIT_SEQ = 0
 _registry_lock = threading.Lock()
 
 #: done 콜백 등록 여부. future는 문서 서명별로 공유되지만 각 턴과 각 플랜은
-#: 자신만의 콜백을 필요로 한다. (docs_signature, plan_hash, sid, msg_id)
-_PREWARM_CALLBACK_ATTACHED: set[tuple[str, str, str, str, int]] = set()
+#: 자신만의 콜백을 필요로 한다. (docs_signature, plan_hash, sid, msg_id, fut).
+#: future 객체 자체를 키로 둔다. id(fut)를 쓰면 CPython 주소 재사용 시
+#: 새 future가 죽은 future의 콜백 등록을 물려받을 수 있다.
+_PREWARM_CALLBACK_ATTACHED: set[tuple[str, str, str, str, Future[Any]]] = set()
 
 
 # Shared single source (ui.components.common); alias keeps call sites local.
@@ -494,7 +496,7 @@ def _attach_prewarm_done_callback(
     # The future identity is part of the key: a mid-turn resubmission (the
     # session hash changed) replaces the registry future under the same
     # docs/plan signature, and the new future needs its own subscription.
-    key = (docs_signature, plan_hash, sid, msg_id, id(fut))
+    key = (docs_signature, plan_hash, sid, msg_id, fut)
     with _registry_lock:
         if key in _PREWARM_CALLBACK_ATTACHED:
             return
