@@ -161,13 +161,15 @@ def _owner_entry_is_stale(session_id: str, entry: tuple[Any, ...]) -> bool:
         return False
 
 
-def _bind_session_owner(session_id: str, user_id: str) -> None:
+def _bind_session_owner(session_id: str, user_id: str) -> tuple[str, float, int]:
     """Claim an unbound session for ``user_id`` (the only claim site).
 
-    A concurrent claim by another user that lands between this handler's
-    ``_authorize_session`` and this bind must lose here (round-1
+    Returns the exact reservation installed by this call so a later cleanup
+    can release that reservation without touching a concurrent same-user
+    rebind. A concurrent claim by another user that lands between this
+    handler's ``_authorize_session`` and this bind must lose here (round-1
     interrogate pin): silently keeping the first owner let the loser build
-    into the winner's session. Same-user re-bind stays a no-op. A foreign
+    into the winner's session. Same-user re-bind refreshes the TTL. A foreign
     reservation whose session generation has moved on (evicted/deleted)
     is reclaimable instead of blocking the id indefinitely.
     """
@@ -179,21 +181,16 @@ def _bind_session_owner(session_id: str, user_id: str) -> None:
                     status_code=403, detail="다른 사용자의 세션에 접근할 수 없습니다."
                 )
             entry = None
-        if entry is None:
-            _session_owners[session_id] = (
-                user_id,
-                time.time(),
-                _current_session_generation(session_id),
-            )
-        else:
-            # Same-user re-bind refreshes the TTL (round-11 pin): without
-            # it a live, active session's owner was swept after 7 days and
-            # then locked out of their own session with 403.
-            _session_owners[session_id] = (
-                user_id,
-                time.time(),
-                _current_session_generation(session_id),
-            )
+        # Same-user re-bind refreshes the TTL (round-11 pin): without
+        # it a live, active session's owner was swept after 7 days and
+        # then locked out of their own session with 403.
+        new_entry = (
+            user_id,
+            time.time(),
+            _current_session_generation(session_id),
+        )
+        _session_owners[session_id] = new_entry
+        return new_entry
 
 
 def _reject_foreign_session_owner(session_id: str, user_id: str) -> None:

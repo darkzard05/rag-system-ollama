@@ -28,10 +28,10 @@ from api._deps import (
     _file_owner_entry,
     _FileOwnerEntry,
     _owner_entry_is_stale,
+    _release_session_owner,
     _require_file_owner,
     _resolve_pdf_path,
     _session_owner_entry,
-    _unbind_session_owner,
     _undo_file_owner_bind,
     _validate_session_id,
     verify_token,
@@ -178,6 +178,9 @@ async def upload_document(
     persisted_existed = False
     file_owner_snapshot: _FileOwnerEntry | None = None
     file_bind_attempted = False
+    # The exact reservation returned by the bind. Cleanup must not release a
+    # newer same-user rebind that races this request's build.
+    claim_snapshot: tuple[str, float, int] | None = None
 
     def _discard_failed_upload() -> None:
         """Undo exactly what this request created after a build failure.
@@ -202,11 +205,14 @@ async def upload_document(
                 "실패한 업로드 파일 정리 실패: %s", persisted_path, exc_info=True
             )
         try:
-            # Only delete when this request actually owns the claim: a
-            # bind rejected as the concurrent loser must never delete the
-            # winner's session (round-4 interrogate pin).
+            # Only delete when this request still owns the exact reservation
+            # it installed. A concurrent same-user rebind must survive this
+            # failed upload (round-4 interrogate pin and the owner-release
+            # rule).
             unbound = (
-                _unbind_session_owner(session_id, user_id) if claimed_by_me else False
+                _release_session_owner(session_id, claim_snapshot)
+                if claim_snapshot is not None
+                else False
             )
             if unbound and not session_existed_before:
                 srv.SessionManager.delete_session(session_id)
@@ -218,7 +224,7 @@ async def upload_document(
         # 첫 업로드가 진행되는 동안 다른 사용자의 동일 세션 업로드가 교차 주입되는
         # 경합은 first-wins 바인딩으로 차단한다. 바인딩·초기화도 try 안에 두어
         # 실패 시 _discard_failed_upload 정리와 JSON 500 변환을 보장한다.
-        _bind_session_owner(session_id, user_id)
+        claim_snapshot = _bind_session_owner(session_id, user_id)
         srv.SessionManager.init_session(session_id=session_id)
         # PDF를 file_hash 기반 스토리지에 영구 보존 (PDF 서빙 + 좌표 하이드레이션용)
         file_hash = compute_file_hash("", data=content)
