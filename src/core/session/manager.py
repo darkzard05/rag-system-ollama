@@ -168,6 +168,12 @@ class SessionManager:
     # Sids with an in-flight delete_session (round-11 pin): generic set()
     # writers arriving in the delete window must not resurrect the session.
     _deleting_sessions: set[str] = set()
+    # Tombstones for terminally deleted sessions (round-15 pin): after
+    # delete_session() completes, _deleting_sessions is cleared, so a late
+    # set()/add_message() would otherwise re-create the session via
+    # _get_state(). This persistent tombstone blocks that resurrection until
+    # the sid is explicitly re-initialized.
+    _deleted_session_tombstones: set[str] = set()
     _map_lock = threading.Lock()
 
     # 생성 중인 세션을 퇴출 대상에서 제외할 최대 시간(초).
@@ -467,6 +473,9 @@ class SessionManager:
                 if _is_deleting:
                     state = new_state
                 else:
+                    # Re-initializing a previously deleted sid clears its
+                    # tombstone so the new session is addressable again.
+                    cls._deleted_session_tombstones.discard(sid)
                     cls._fallback_sessions[sid] = new_state
                     logger.debug(f"[SESSION] 신규 세션 저장소 생성: {sid}")
                     state = new_state
@@ -843,9 +852,11 @@ class SessionManager:
             updates[key] = value
 
         # A delete in flight for this sid wins over a concurrent writer:
-        # writing now would resurrect the session mid-delete (round-11).
+        # writing now would resurrect the session mid-delete (round-11). A
+        # terminally deleted sid (tombstone) also wins: late writers must not
+        # resurrect a deleted session (round-15).
         with cls._map_lock:
-            if sid in cls._deleting_sessions:
+            if sid in cls._deleting_sessions or sid in cls._deleted_session_tombstones:
                 return
 
         # Hold the per-session lock before reading state (mirrors add_message)
@@ -1089,6 +1100,11 @@ class SessionManager:
         **kwargs,
     ):
         sid = cls._resolve_sid(session_id)
+        # A delete in flight or terminally deleted sid wins over a concurrent
+        # writer: add_message must not resurrect a deleted session (round-15).
+        with cls._map_lock:
+            if sid in cls._deleting_sessions or sid in cls._deleted_session_tombstones:
+                return
         if kwargs.get("documents"):
             from core.retriever_factory import to_lean_documents
 
@@ -1650,6 +1666,16 @@ class SessionManager:
         finally:
             with cls._map_lock:
                 cls._deleting_sessions.discard(session_id)
+                if deleted:
+                    # Tombstone the sid so late set()/add_message() cannot
+                    # resurrect a terminally deleted session (round-15).
+                    cls._deleted_session_tombstones.add(session_id)
+                    while (
+                        len(cls._deleted_session_tombstones) > MAX_ACTIVE_SESSIONS * 4
+                    ):
+                        cls._deleted_session_tombstones.pop(
+                            next(iter(cls._deleted_session_tombstones))
+                        )
         cls._clear_ui_mirror(mirror_keys)
         # 물리적 PDF 삭제는 _map_lock 밖에서 수행하여, Windows 파일 락
         # 백오프(sleep) 동안 전역 세션 접근이 블로킹되지 않도록 합니다.
