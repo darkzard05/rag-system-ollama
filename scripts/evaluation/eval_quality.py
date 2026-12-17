@@ -67,6 +67,7 @@ from src.common.config import (
     TOKEN_ESTIMATION_PROXY,
 )
 from src.common.logging_config import setup_logging
+from src.common.query_signals import is_greeting_only
 from src.common.utils import count_tokens_rough
 from src.core.graph.graph_builder import format_context
 from src.core.model_loader import ModelManager
@@ -157,14 +158,8 @@ def _load_testset(n: int) -> list[QuestionSpec]:
 
 # --- 퇴화 질문 판별 (Todo 1 사양) ---
 def _is_general_intent(query: str) -> bool:
-    """preprocess 의도 분류 규칙의 스크립트 측 복제 (graph_builder.py:108-111).
-
-    len < 10 + 인사 키워드면 intent=general로 분류된다. 결정적이며 제품 로직과 동일.
-    """
-    q = query.strip().lower()
-    return len(q) < 10 and any(
-        g in q for g in ("안녕", "hi", "hello", "반가워", "누구")
-    )
+    """평가 질문도 운영과 같은 greeting-only 분류기를 사용한다."""
+    return is_greeting_only(query.strip())
 
 
 def _classify_degenerate(q: QuestionSpec) -> str | None:
@@ -181,7 +176,7 @@ def _classify_degenerate(q: QuestionSpec) -> str | None:
     if not q.entities:
         return "빈 엔티티 (expected_key_entities=[])"
     if _is_general_intent(q.query):
-        return "intent=general (preprocess 규칙 복제)"
+        return "intent=general (공유 greeting-only 분류기)"
     return None
 
 

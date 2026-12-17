@@ -15,7 +15,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import re
 import shutil
 import sys
 import tempfile
@@ -28,6 +27,7 @@ sys.path.insert(0, str(ROOT_DIR / "src"))
 
 PDF_PATH = ROOT_DIR / "tests" / "data" / "2201.07520v1.pdf"
 
+from common.constants import is_reference_section  # noqa: E402
 from common.utils import doc_stable_id  # noqa: E402
 
 
@@ -46,10 +46,8 @@ def doc_summary(doc: Any) -> dict[str, Any]:
 
 
 def is_reference_like(summary: dict[str, Any]) -> bool:
-    section = str(summary.get("section") or "").lower()
-    return bool(summary.get("is_reference")) or bool(
-        re.search(r"\b(references?|bibliography)\b", section)
-    )
+    section = str(summary.get("section") or "")
+    return bool(summary.get("is_reference")) or is_reference_section(section)
 
 
 async def run_query(rag: Any, query: str, model: str) -> int:
