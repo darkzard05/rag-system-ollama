@@ -1673,9 +1673,7 @@ class SessionManager:
                     while (
                         len(cls._deleted_session_tombstones) > MAX_ACTIVE_SESSIONS * 4
                     ):
-                        cls._deleted_session_tombstones.pop(
-                            next(iter(cls._deleted_session_tombstones))
-                        )
+                        cls._deleted_session_tombstones.pop()
         cls._clear_ui_mirror(mirror_keys)
         # 물리적 PDF 삭제는 _map_lock 밖에서 수행하여, Windows 파일 락
         # 백오프(sleep) 동안 전역 세션 접근이 블로킹되지 않도록 합니다.
