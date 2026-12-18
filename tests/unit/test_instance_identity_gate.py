@@ -4,12 +4,17 @@
 fixes chased identities built from it: the chunker's embedding-cache namespace
 (``e76571d``), the embedder retriever-pool key (``8adf53d``), and the
 reuse-proof replacement for both (``0b70191``). A recycled address made a new
-embedder inherit a dead one's pool/cache entries.
+embedder inherit a dead one's pool/cache entries. A fourth fix (``ac0d152``)
+stopped using ``id(future)`` as the prewarm callback registry key, but a later
+change (``5f79319``/``5909fb7``) re-introduced ``id(fut)`` inside a tuple key
+— the same class of bug.
 
 Every nameless identity now comes from ``common.identity
 .stable_instance_identity`` (monotonic token + weakref check). This gate fails
 an f-string that formats ``id()`` *and* an ``id()`` used as a dict key or
-subscript index, both of which store a recycled address as a durable key.
+subscript index, both of which store a recycled address as a durable key. It
+also fails an ``id()`` call nested directly inside a collection literal
+(list/tuple/set/dict display) that is stored as a composite registry key.
 """
 
 from __future__ import annotations
@@ -68,11 +73,39 @@ def _id_as_key_violations(source: str) -> list[str]:
     return problems
 
 
+def _id_in_collection_literal(source: str) -> list[str]:
+    """Return one message per ``id()`` call nested directly in a collection literal.
+
+    ``(..., id(fut), ...)``, ``[id(obj), ...]``, ``{id(obj), ...}`` or
+    ``{k: id(v), ...}`` stores a recycled address as part of a durable composite
+    key (for example an element of a registry set/dict). CPython address reuse
+    then lets a new object inherit the dead one's registration. Use the object
+    itself (compared by identity) or ``common.identity.stable_instance_identity``
+    instead of formatting ``id()``.
+    """
+    problems: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, (ast.List, ast.Tuple, ast.Set, ast.Dict)):
+            elts: list[ast.AST | None] = []
+            if isinstance(node, ast.Dict):
+                elts = list(node.keys) + list(node.values)
+            else:
+                elts = list(node.elts)
+            for elt in elts:
+                if elt is not None and _calls_builtin_id(elt):
+                    problems.append(
+                        f"line {node.lineno}: id() inside collection literal"
+                    )
+                    break
+    return problems
+
+
 def _id_identity_violations(source: str) -> list[str]:
     """Return one message per ``id()`` used as a durable identity.
 
     Catches f-strings that format ``id()`` as well as ``id()`` used as a dict
-    key or subscript index — all of which store a recycled address.
+    key, subscript index, or element of a collection literal (list/tuple/set/dict
+    display) — all of which store a recycled address.
     """
     problems: list[str] = []
     for node in ast.walk(ast.parse(source)):
@@ -82,6 +115,7 @@ def _id_identity_violations(source: str) -> list[str]:
         ):
             problems.append(f"line {node.lineno}: id()-derived f-string")
     problems.extend(_id_as_key_violations(source))
+    problems.extend(_id_in_collection_literal(source))
     return problems
 
 
@@ -174,6 +208,14 @@ def test_gate_rejects_the_pre_fix_implementations() -> None:
     )
     old_chunker = 'self.model_name = f"instance-{id(self)}"'
     old_dict_key = "pool = {id(store): store}"
+    # Regression form: id(fut) stored inside a tuple used as a set-element key.
+    old_prewarm_tuple = textwrap.dedent(
+        """
+        key = (docs_signature, plan_hash, sid, msg_id, id(fut))
+        _PREWARM_CALLBACK_ATTACHED.add(key)
+        """
+    )
     assert _id_identity_violations(old_pipeline)
     assert _id_identity_violations(old_chunker)
     assert _id_identity_violations(old_dict_key)
+    assert _id_identity_violations(old_prewarm_tuple)
