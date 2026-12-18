@@ -241,6 +241,44 @@ def test_update_build_state_ignores_stale_worker_event() -> None:
     SessionManager.reset_all_state(sid)
 
 
+def test_update_build_state_ignores_tokenless_non_terminal_event() -> None:
+    """A progress event without a build_token must not modify a live build.
+
+    Without a token the caller cannot prove ownership of the current build
+    (round-16 identity guard), so a stale worker must not be able to advance
+    or regress another worker's progress. Non-terminal token-less events are
+    ignored; only finalize_build_state() may store terminal states.
+    Regression: before 5bb7cda a token-less INDEXING/90 event regressed a
+    CHUNKING/50 build owned by another worker.
+    """
+    sid = "test-build-state-tokenless-update-ignored"
+    SessionManager.reset_all_state(sid)
+    build = SessionManager.init_build_state("doc.pdf", "hash1", session_id=sid)
+    SessionManager.update_build_state(
+        BuildEvent(BuildPhase.CHUNKING, 50, "k", time.time()),
+        session_id=sid,
+        build_token=build.build_token,
+    )
+    stored = SessionManager.get_build_state(session_id=sid)
+    assert stored is not None
+    assert stored.phase == BuildPhase.CHUNKING
+    assert stored.pct == 50
+    token = stored.build_token
+
+    # Stale worker with no token sends a newer-looking INDEXING/90 event.
+    SessionManager.update_build_state(
+        BuildEvent(BuildPhase.INDEXING, 90, "stale", time.time()),
+        session_id=sid,
+        # build_token deliberately omitted
+    )
+    untouched = SessionManager.get_build_state(session_id=sid)
+    assert untouched is not None
+    assert untouched.phase == BuildPhase.CHUNKING
+    assert untouched.pct == 50
+    assert untouched.build_token == token
+    SessionManager.reset_all_state(sid)
+
+
 def test_build_state_accessors_return_copies_not_live_ssot() -> None:
     """Mutating an init/update/finalize return must not tear the stored state."""
     sid = "test-build-state-alias"
