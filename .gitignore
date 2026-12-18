@@ -83,7 +83,6 @@ find_chat_selectors.py
 # Commit hygiene — caches & local tool state
 .mypy_cache/
 .opencode/*
-!.opencode/lsp.json
 .slim/
 .slim/deepwork/
 .screenshots/
