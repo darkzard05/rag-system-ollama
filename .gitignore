@@ -127,6 +127,9 @@ context-notes.md
 # Agent tooling dirs (not project artifacts)
 .claude/
 .agents/skills/
+.agents/rules/
+.agents/workflows/
+.plan_split_expander.md
 
 # Runtime pid files
 reports/f3_streamlit.pid
