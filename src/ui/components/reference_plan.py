@@ -496,7 +496,10 @@ def _attach_prewarm_done_callback(
     # The future identity is part of the key: a mid-turn resubmission (the
     # session hash changed) replaces the registry future under the same
     # docs/plan signature, and the new future needs its own subscription.
-    key = (docs_signature, plan_hash, sid, msg_id, fut)
+    # Store id(fut) (an int) rather than the Future object itself so the key
+    # is hashable/comparable by identity and matches the registry lookup used
+    # by tests and by _forget_subscription.
+    key = (docs_signature, plan_hash, sid, msg_id, id(fut))
     with _registry_lock:
         if key in _PREWARM_CALLBACK_ATTACHED:
             return
