@@ -1,0 +1,34 @@
+name: Repo Hygiene
+
+# Always-on guard for the tracked tree. ci.yml filters its triggers by paths
+# (src/tests/scripts/...), so a push that touches only dotfiles, .gitignore or
+# reports/ runs NO ci.yml job — exactly how tracked tool/agent state reached
+# origin (79debc0, d5864cf, 62393c0; the last two via --no-verify pushes).
+# This workflow has no paths filter, so the tracked-files gate runs on every
+# push and PR even when nothing else does. It delegates to the same ci_parity
+# group the local pre-push hook runs (parity contract: do not inline gates).
+on:
+  push:
+    branches: [ "main", "master" ]
+  pull_request:
+    branches: [ "main", "master" ]
+
+permissions:
+  contents: read
+
+jobs:
+  tracked-files:
+    name: Tracked Files Guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.11"
+
+    # Stdlib-only group: no pip install needed.
+    - name: Run Tracked-Files Gate (ci_parity parity with pre-push hook)
+      run: python scripts/maintenance/ci_parity.py --only hygiene

@@ -22,6 +22,7 @@ Groups
 static    ruff check . / ruff format --check . / mypy src
 security  bandit -r src/ -ll
 tests     scripts import sweep / gating integration / unit + coverage (reported)
+hygiene   tracked-files guard (tool/agent state, secrets, scratch dumps)
 nightly   docs-drift / pip-audit / verify-requirements (non-gating; ci-extended)
 extended  e2e + stability + perf (nightly, non-gating; see ci-extended.yml)
 
@@ -31,6 +32,11 @@ Run
     python scripts/maintenance/ci_parity.py --only static
     python scripts/maintenance/ci_parity.py --only tests
     python scripts/maintenance/ci_parity.py --list
+
+The hygiene group is stdlib-only (no tool preflight) and also runs in the
+always-on .github/workflows/hygiene.yml, which has no ``paths:`` filter: a
+push touching only dotfiles/reports would otherwise skip every ci.yml job —
+exactly how tracked tool state reached origin (79debc0, d5864cf, 62393c0).
 """
 
 from __future__ import annotations
@@ -392,6 +398,12 @@ def _build_steps() -> list[Step]:
             timeout=180,
         ),
         Step(
+            name="tracked-files",
+            group="hygiene",
+            argv=(py, "scripts/maintenance/check_tracked_files.py"),
+            timeout=60,
+        ),
+        Step(
             name="import-sweep",
             group="tests",
             argv=(
@@ -739,7 +751,15 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--only",
-        choices=["static", "security", "tests", "nightly", "extended", "real"],
+        choices=[
+            "static",
+            "security",
+            "tests",
+            "hygiene",
+            "nightly",
+            "extended",
+            "real",
+        ],
         help="Run a single group (CI jobs).",
     )
     parser.add_argument(
@@ -789,7 +809,7 @@ def main(argv: list[str] | None = None) -> int:
     # the skip is deleted rather than patched range by range.
     started = time.perf_counter()
 
-    static_security = _select_steps(steps, ["static", "security"])
+    static_security = _select_steps(steps, ["static", "security", "hygiene"])
     tests = _select_steps(steps, ["tests"])
 
     if not _run_group(static_security, parallel=True, deadline=deadline):
