@@ -206,6 +206,22 @@ def source_tether() -> list[str]:
         r"scrollState\.userScrolledUp = false;",
         js,
     )
+    # A wheel latch-clear resume must refresh the __lastScrollTop dedupe
+    # baseline, or a later genuine scroll-up landing on the stale position is
+    # swallowed by the position-only scroll dedupe and yanked down (the
+    # depth-7 BOTTOM_STICK the model now encodes). Anchor both clear paths to
+    # the real JS so removing the refresh fails the tether.
+    require(
+        "wheel_down_resume_syncs_baseline",
+        r"container\.__lastScrollTop = container\.scrollTop;\s*\}\} else if "
+        r"\(!container\.__wheelResumePending\)",
+        js,
+    )
+    require(
+        "wheel_landing_syncs_baseline",
+        r"container\.__lastScrollTop = container\.scrollTop;\s*\}\}\s*\}\}, 80\);",
+        js,
+    )
     require(
         "mutation_observer_follow",
         r"new MutationObserver\(\(\) => \{\{\s*scrollToBottom\(false\);",
