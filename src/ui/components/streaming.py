@@ -92,6 +92,8 @@ _ERROR_SIGNATURES: tuple[tuple[str, str, bool], ...] = (
     ("timed out", "stream_err_timeout", True),
     ("timeout", "stream_err_timeout", True),
     ("시간이 초과", "stream_err_timeout", True),
+    # Hard-ceiling raise words it "타임아웃이 초과", not "시간이 초과".
+    ("타임아웃", "stream_err_timeout", True),
     ("동시 스트림 실행 한도", "stream_err_concurrency", True),
     ("cancelled", "stream_err_stopped", False),
     ("invalid pdf", "stream_err_invalid_pdf", False),
