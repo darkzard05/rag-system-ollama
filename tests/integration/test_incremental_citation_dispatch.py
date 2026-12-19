@@ -193,3 +193,56 @@ def test_clean_turn_paints_badges_and_metrics_below_body_in_run() -> None:
     # 이어져야 한다 (배지/지표 없음).
     assert order[-2:] == ["body", "refs"], f"paint order: {order}"
     assert refs_mock.call_count >= 1
+
+
+def test_gapped_citations_add_live_caption_never_counts_holes() -> None:
+    """Gapped citations_add keeps a ``{}`` hole; the live count must not show it.
+
+    A hallucinated doc_id dropped mid-array splits the producer dispatch into
+    gapped batches (base 0, then base 2 of arr_len 3). The UI merge preserves
+    the skipped slot as a ``{}`` hole (round-12/13 pin), so the merged list is
+    ``[cit0, {}, cit2]``. The live status caption counts referenceable
+    citations only, so it must never surface the hole-inflated "인용 3개" while
+    the gapped list streams — the true count is 2.
+    """
+    import ui.strings as strings_module
+    from ui.strings import set_lang
+
+    sid = f"gapped_{uuid.uuid4().hex[:8]}"
+    mid = f"msg_{uuid.uuid4().hex[:8]}"
+    SessionManager.reset_all_state(sid)
+    st_mock = _make_st_mock()
+    captions: list[str] = []
+    empty_mock = MagicMock(name="empty")
+    empty_mock.caption.side_effect = lambda text: captions.append(str(text))
+    st_mock.empty.return_value = empty_mock
+    # No documents -> valid_ids stays None (legacy passthrough), so the gapped
+    # batches merge positionally into [cit0, {}, cit2] without doc_id filtering.
+    chunks = [
+        StreamChunk(content="hello "),
+        StreamChunk(citations_add=_add_payload([_cit(0)], 0, 3, 0)),
+        StreamChunk(citations_add=_add_payload([_cit(2)], 2, 3, 0)),
+        StreamChunk(content="world"),
+        StreamChunk(citations=[_cit(0), _cit(2)]),
+    ]
+    original = strings_module.LANG
+    try:
+        set_lang("ko")
+        with (
+            patch.object(chat_module, "st", st_mock),
+            patch.object(streaming_core, "stream_chunks", return_value=iter(chunks)),
+            patch.object(chat_module, "_finalize_pdf_side_effects", MagicMock()),
+            patch.object(chat_module, "render_reference_list", MagicMock()),
+            patch.object(chat_module, "render_generation_expander", MagicMock()),
+            patch.object(chat_module, "_render_references_content", MagicMock()),
+            patch.object(streaming_core, "_note_reference_prewarm", MagicMock()),
+        ):
+            chat_module._render_streaming_with_write_stream(
+                {"msg_id": mid, "query": "q", "content": ""}, sid, "q"
+            )
+    finally:
+        set_lang(original)
+
+    assert captions, "live status caption must paint during streaming"
+    assert not any("인용 3개" in c for c in captions), captions
+    assert any("인용 2개" in c for c in captions), captions

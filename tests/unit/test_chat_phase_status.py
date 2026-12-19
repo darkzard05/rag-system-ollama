@@ -21,7 +21,31 @@ def test_final_status_marks_evidence_phase_when_citations_exist() -> None:
 def test_final_status_leaves_evidence_phase_unmarked_without_citations() -> None:
     line = _final_status_line(_SEARCH_AND_GENERATE, [], {"total_time": 31.6})
 
-    assert line.count("✓") == 2, line
+    assert line.count("✓") == 2
+
+
+def test_final_status_citation_count_excludes_placeholder_holes() -> None:
+    """Gapped citations_add merge keeps ``{}`` slots; they are not citations.
+
+    A hallucinated doc_id dropped mid-array splits the dispatch into gapped
+    batches, and the UI merge preserves the skipped slot as a ``{}`` hole
+    (round-12/13 pin). The status-line count must match the reference rows
+    that actually render (2 here), not the raw list length (3).
+    """
+    original = strings_module.LANG
+    try:
+        set_lang("ko")
+        citations = [
+            {"page": 1, "doc_id": "docA"},
+            {},  # placeholder hole for the dropped hallucinated id
+            {"page": 2, "doc_id": "docB"},
+        ]
+        line = _final_status_line(_SEARCH_AND_GENERATE, citations, {"total_time": 1.0})
+    finally:
+        set_lang(original)
+
+    assert "인용 2개" in line, line
+    assert "인용 3개" not in line, line
 
 
 def test_live_status_line_uses_one_phase_and_short_fallback() -> None:
@@ -80,7 +104,7 @@ def test_final_status_line_uses_short_phase_labels() -> None:
         set_lang("ko")
         line = _final_status_line(
             _SEARCH_AND_GENERATE,
-            [{"page": 1}] * 3,
+            [{"page": 1, "doc_id": f"doc-{i}"} for i in range(3)],
             {"total_time": 12.3},
         )
     finally:
