@@ -1640,8 +1640,12 @@ async def _bg_rebuild_task(
                 session_id=session_id,
             )
         else:
+            # Reuse a live non-terminal state for continuity. Do NOT clear
+            # rebuild_cancelled here: a cancel that arrived during the defer/
+            # flush window is a legitimate request for THIS build and must
+            # survive to the checkpoints below. A genuinely new build clears
+            # the flag via init_build_state.
             SessionManager.set("is_building_rag", True, session_id=session_id)
-            SessionManager.set("rebuild_cancelled", False, session_id=session_id)
 
         _started_state = SessionManager.get_build_state(session_id=session_id)
         # Per-build identity is the uuid build_token, never started_at: rapid
