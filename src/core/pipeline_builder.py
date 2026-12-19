@@ -408,17 +408,29 @@ class PipelineBuilder:
                 and committed_now == baseline
                 and owner_now == build_owner
             ):
-                SessionManager.set(
-                    file_hash=baseline.file_hash,
-                    pdf_file_path=baseline.pdf_file_path,
-                    last_uploaded_file_name=baseline.file_name,
-                    session_id=self.session_id,
-                )
+                # Only restore the previous committed identity when one exists.
+                # On a FIRST build the baseline is empty (_CommittedFile(None,...))
+                # and wiping file_hash/name/path would delete the document the
+                # user just uploaded, hiding the ERROR panel + Retry and the
+                # viewer (there is no prior engine to mismatch on a first build,
+                # so the phantom "new hash + old engine" cannot occur here).
+                if baseline.file_hash:
+                    SessionManager.set(
+                        file_hash=baseline.file_hash,
+                        pdf_file_path=baseline.pdf_file_path,
+                        last_uploaded_file_name=baseline.file_name,
+                        session_id=self.session_id,
+                    )
+                    logger.warning(
+                        "[RAG] [INDEX] 파이프라인 구축 실패 — file_hash 롤백: "
+                        f"{resolved_hash!r} -> {baseline.file_hash!r}"
+                    )
+                else:
+                    logger.warning(
+                        "[RAG] [INDEX] 파이프라인 구축 실패 — 첫 빌드: 업로드된 문서 "
+                        "신원 유지 (ERROR 패널/Retry/뷰어 유지)"
+                    )
                 SessionManager.set("is_building_rag", False, session_id=self.session_id)
-                logger.warning(
-                    "[RAG] [INDEX] 파이프라인 구축 실패 — file_hash 롤백: "
-                    f"{resolved_hash!r} -> {baseline.file_hash!r}"
-                )
             else:
                 logger.warning(
                     "[RAG] [INDEX] 파이프라인 구축 실패 — 새 업로드가 세션을 소유해 "
