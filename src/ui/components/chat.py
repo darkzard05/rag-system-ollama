@@ -386,7 +386,11 @@ def _final_status_line(
     빈 문자열을 반환하고 호출자는 캡션을 그리지 않는다 (팬텀 캡션 금지).
     """
     steps = [s for s in as_list(process_steps) if isinstance(s, str) and s.strip()]
-    n_cit = len([c for c in as_list(citations) if isinstance(c, dict)])
+    # Count referenceable citations only: gapped citations_add merges keep {}
+    # placeholder holes (round-12/13 pin), and those must not inflate the count
+    # beyond the reference rows that actually render (is_referenceable is the
+    # renderer's single-source criterion).
+    n_cit = sum(1 for c in as_list(citations) if is_referenceable(c))
     # Boundary normalization: a corrupt persisted metrics (str/list/int) degrades
     # to empty instead of crashing .get (same contract as as_list above).
     total = as_dict(metrics).get("total_time", 0)
@@ -916,7 +920,9 @@ def _render_streaming_with_write_stream(
                 # 실제 목록은 tail에서 하단에 1회 확정한다.
                 if _is_stale_ghost(aux, msg_id):
                     return
-                n = len(aux.get("citations") or [])
+                # Same referenceable criterion as the tail caption: {} holes
+                # from gapped citations_add must not inflate the live count.
+                n = sum(1 for c in as_list(aux.get("citations")) if is_referenceable(c))
                 if n != live["n_cit"]:
                     live["n_cit"] = n
                     _repaint_live()
@@ -1116,6 +1122,7 @@ def _render_streaming_with_write_stream(
 from ui.components.chat_references import (  # noqa: E402
     _handle_page_jump,
     _render_references_content,
+    is_referenceable,
     normalize_excerpt,
     render_generation_expander,
     render_reference_list,

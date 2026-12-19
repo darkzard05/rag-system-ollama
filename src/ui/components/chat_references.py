@@ -40,6 +40,7 @@ __all__ = [
     "_render_references_content",
     "clear_reference_rows_cache",
     "is_ghost_state",
+    "is_referenceable",
     "normalize_excerpt",
     "ordered_reference_entries",
     "ordered_reference_view",
@@ -270,6 +271,19 @@ def is_ghost_state(
     return bool(as_list(documents)) and not as_list(citations)
 
 
+def is_referenceable(citation: Any) -> bool:
+    """``citations`` 리스트 항목이 실제 인용인지 판정하는 단일 소스.
+
+    참조 행 렌더(``ordered_reference_view``)와 상태 줄 카운트
+    (``chat._final_status_line`` / 라이브 ``_on_aux``)가 동일 판정을 공유한다:
+    dict이면서 ``doc_id``가 있으면 인용으로 간주하고, 그 외(``{}` placeholder
+    hole, 비-dict, doc_id 없음)는 행에도 카운트에도 포함하지 않는다. gapped
+    ``citations_add`` 가 병합에서 남긴 hole 가 카운트를 부풀리지 않게 하는 것이
+    핵심이다 (round-12/13 slot-preservation pin과 함께).
+    """
+    return isinstance(citation, dict) and citation.get("doc_id") is not None
+
+
 def ordered_reference_view(
     documents: list[Any] | None,
     citations: list[dict[str, Any]] | None,
@@ -296,9 +310,7 @@ def ordered_reference_view(
     docs_list = as_list(documents)
     citations_list = as_list(citations)
     # 1. 인용 데이터 수집
-    doc_citations = [
-        c for c in citations_list if isinstance(c, dict) and c.get("doc_id") is not None
-    ]
+    doc_citations = [c for c in citations_list if is_referenceable(c)]
     if not doc_citations and docs_list:
         seen_keys = set()
         fallback_citations = []
