@@ -41,6 +41,14 @@ def test_content_generator_error_not_overwritten_by_finally():
             "동시 스트림 실행 한도를 초과했습니다. 잠시 후 다시 시도해 주세요.",
             "try again",
         ),
+        # Hard-ceiling path (streaming_core UI_STREAMING_HARD_TIMEOUT): the
+        # wording is "타임아웃이 초과", not "시간이 초과", so it needs its own
+        # signature or it collapses to the generic fallback.
+        (
+            "스트리밍 절대 상한 타임아웃이 초과되었습니다. "
+            "네트워크 및 모델 상태를 확인해주세요.",
+            "timed out",
+        ),
     ],
 )
 def test_korean_stream_errors_keep_specific_cause(message: str, expected: str) -> None:
