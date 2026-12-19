@@ -91,6 +91,22 @@ SYNTHETIC_MISTAKES: list[str] = [
     "src/__pycache__/core.cpython-311.pyc",
     "reports/stash_backups/fix.patch",
     "reports/query_bench_20261201_010101.json",
+    # Bypass shapes proven against the first checker round: subdirectory
+    # secrets, case-variant families (git index paths keep the recorded
+    # case), suffix-less .bak, and nested tool state.
+    "src/.env",
+    ".ENV",
+    ".env.production",
+    "src/.env.production",
+    "src/.cache_hmac_key",
+    ".OpenCode/lsp.json",
+    "src/.opencode/lsp.json",
+    "config.yml.bak",
+    "DATA/cache.db",
+    ".Agents/rules/graphify.md",
+    "Brainstorm/x.html",
+    "src/__PYCACHE__/core.cpython-311.pyc",
+    "src/.ulw_notepad.md",
 ]
 
 
@@ -171,6 +187,26 @@ def test_negation_guard_rejects_the_lsp_json_vector() -> None:
         "!reports/query_bench_baseline.json\n"
     )
     assert not allowed, f"approved negations were flagged: {allowed}"
+
+
+def test_negation_guard_rejects_glob_evasions() -> None:
+    """Char classes, case variants, and ``**/`` prefixes may not hide a family.
+
+    The first checker round expanded only ``*``/``**``, so
+    ``!.ulw_notepa[d].md`` (literal hidden in a class), ``!.OpenCode/...``
+    (case), ``!**/.opencode/...`` (prefix) and ``!src/.env`` (depth) sailed
+    through the negation scan.
+    """
+    for pattern in (
+        "!.ulw_notepa[d].md\n",
+        "!.ulw_notepa[a-d].md\n",
+        "!.OpenCode/lsp.json\n",
+        "!src/.env\n",
+        "!**/.opencode/lsp.json\n",
+        "!reports/t[0-9]*.txt\n",
+    ):
+        flagged = checker.negation_violations(pattern)
+        assert flagged, f"glob evasion not caught: {pattern.strip()!r}"
 
 
 def test_ci_parity_declares_one_hygiene_step() -> None:

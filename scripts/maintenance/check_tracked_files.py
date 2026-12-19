@@ -39,10 +39,11 @@ from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 
-# Top-level directories that hold tool/agent state or local workspace dumps.
-# First-segment matching only: ``tests/data/`` is legitimate evidence data
-# while a top-level ``data/`` is local runtime data.
-DENIED_TOP_LEVEL_DIRS: frozenset[str] = frozenset(
+# Directory names that hold tool/agent state. Denied at ANY path depth: the
+# same tool state nested under src/ is still tool state, and git index paths
+# keep the recorded case, so matching is case-insensitive (``.OpenCode/``,
+# ``DATA/`` bypassed the exact-case sets).
+DENIED_TOOL_STATE_DIRS: frozenset[str] = frozenset(
     {
         # Agent/session tooling state (79debc0, d5864cf, 62393c0)
         ".agents",
@@ -63,7 +64,14 @@ DENIED_TOP_LEVEL_DIRS: frozenset[str] = frozenset(
         ".vscode",
         "brainstorm",
         "graphify-out",
-        # Local runtime data / uploads / experiment workspace
+    }
+)
+
+# Local runtime data / uploads / experiment workspace. Top-level matching
+# only: ``tests/data/`` is legitimate evidence data while a top-level
+# ``data/`` is local runtime data.
+DENIED_RUNTIME_DATA_DIRS: frozenset[str] = frozenset(
+    {
         "data",
         "logs",
         "qa_evidence",
@@ -86,17 +94,22 @@ DENIED_PATH_SEGMENTS: frozenset[str] = frozenset(
     }
 )
 
-# (compiled regex over the normalized path, reason). Matched against paths
-# with forward slashes. Keep each entry tied to the mistake it rejects.
+# (compiled regex over the casefolded normalized path, reason). Matched
+# against paths with forward slashes. Keep each entry tied to the mistake
+# it rejects.
 DENIED_PATH_PATTERNS: tuple[tuple[str, str], ...] = (
-    # Secrets / credentials must never enter history.
-    (r"^\.env$", "tracked .env carries real credentials; ship .env.example only"),
-    (r"^\.cache_hmac_key$", "local HMAC key material"),
+    # Secrets / credentials must never enter history. Denied at any depth:
+    # a nested .env is still a tracked credential. ``.env.example`` is the
+    # shippable template and stays allowed.
+    (r"(^|/)\.env$", "tracked .env carries real credentials; ship .env.example only"),
+    (r"(^|/)\.env\.(?!example)", "tracked .env.<variant> carries real credentials"),
+    (r"(^|/)\.cache_hmac_key$", "local HMAC key material"),
     (r"\.(pem|p12)$", "key/certificate material"),
     # Runtime junk and editor/OS scratch.
     (r"\.(pid|swp|tmp|orig|rej)$", "runtime/editor scratch file"),
     (r"\.log$", "local log capture"),
     (r"\.bak[-.]", "local backup snapshot (config.yml.bak-* family)"),
+    (r"\.bak$", "local backup snapshot"),
     # Model binaries: huge, regenerable, never reviewable.
     (r"\.(onnx|pt|gguf|safetensors)$", "model binary artifact"),
     # Root-level scratch scripts and notepads (79debc0, d5864cf).
@@ -107,7 +120,7 @@ DENIED_PATH_PATTERNS: tuple[tuple[str, str], ...] = (
     (r"^smoke_test\.py$", "root scratch script"),
     (r"^test_(patch_behavior|selectors)\.py$", "root scratch script"),
     (r"^verify_preprocessing\.py$", "root scratch script"),
-    (r"^\.(ulw_notepad|plan_)", "agent notepad / plan scratch"),
+    (r"(^|/)\.(ulw_notepad|plan_)", "agent notepad / plan scratch"),
     (r"^(checklist|context-notes)\.md$", "agent scratch notes"),
     (r"^test_(dummy\.pdf|output\.txt|write\.txt)$", "scratch probe output"),
     (r"^streamlit_.*\.txt$", "Streamlit stdout/stderr capture"),
@@ -147,11 +160,24 @@ def _normalize(path: str) -> str:
     return path.replace("\\", "/").removeprefix("./").lstrip("/")
 
 
+#: Casefolded approved exceptions (git index paths keep the recorded case, so
+#: matching must be case-insensitive).
+_ALLOWED_CASEFOLD: frozenset[str] = frozenset(key.casefold() for key in ALLOWED_PATHS)
+
+
 def _denied_dir_reason(path: str) -> str | None:
+    """Match ``path`` (already casefolded) against the directory denylists.
+
+    Tool/agent state directories are denied at any depth; local runtime data
+    directories stay top-level only so ``tests/data/`` evidence remains
+    allowed.
+    """
     parts = path.split("/")
-    if parts[0] in DENIED_TOP_LEVEL_DIRS:
+    if parts[0] in DENIED_TOOL_STATE_DIRS or parts[0] in DENIED_RUNTIME_DATA_DIRS:
         return f"'{parts[0]}/' is tool/agent state or local workspace data"
     for segment in parts[:-1]:
+        if segment in DENIED_TOOL_STATE_DIRS:
+            return f"'{segment}/' is tool/agent state at a nested path"
         if segment in DENIED_PATH_SEGMENTS or segment.endswith(".egg-info"):
             return f"'{segment}/' is a local cache/tool directory"
     return None
@@ -160,20 +186,21 @@ def _denied_dir_reason(path: str) -> str | None:
 def violation(path: str) -> str | None:
     """Return the deny reason for ``path``, or ``None`` when tracking is fine.
 
-    ``path`` may use backslashes or a leading ``./``; it is normalized first.
-    ``ALLOWED_PATHS`` wins over every deny rule so an approved exception can
-    never be regressed by a pattern widening.
+    ``path`` may use backslashes or a leading ``./``; it is normalized and
+    casefolded first. ``ALLOWED_PATHS`` wins over every deny rule so an
+    approved exception can never be regressed by a pattern widening.
     """
     normalized = _normalize(path)
-    if normalized in ALLOWED_PATHS:
+    if normalized.casefold() in _ALLOWED_CASEFOLD:
         return None
     if not normalized:
         return None
-    dir_reason = _denied_dir_reason(normalized)
+    folded = normalized.casefold()
+    dir_reason = _denied_dir_reason(folded)
     if dir_reason is not None:
         return dir_reason
     for pattern, reason in DENIED_PATH_PATTERNS:
-        if re.search(pattern, normalized):
+        if re.search(pattern, folded):
             return reason
     return None
 
@@ -188,29 +215,86 @@ def violations(paths: list[str]) -> list[tuple[str, str]]:
     return found
 
 
-def _de_glob(pattern: str) -> str:
-    """Approximate a gitignore glob by a concrete path for deny matching."""
-    return pattern.replace("**", "X").replace("*", "X")
+#: Upper bound on literal candidates expanded from one negation glob, so a
+#: pathological pattern ([0-9][0-9]...) cannot explode the scan.
+_MAX_GLOB_CANDIDATES = 256
+
+
+def _glob_candidates(pattern: str) -> list[str]:
+    """Expand a gitignore glob into bounded concrete candidate paths.
+
+    ``*``/``?`` collapse to a one-char placeholder; ``[...]`` classes expand
+    to their members (``[0-9]`` yields all ten, ``[a-d]`` all four) so a
+    class cannot hide a denied literal (``!.ulw_notepa[d].md``). A leading
+    ``**/`` is stripped because ``a/**/b`` re-includes ``a/b``-shaped
+    top-level state. Negated classes (``[!...]``) are approximated by the
+    placeholder: their complement is unbounded.
+    """
+    if pattern.startswith("**/"):
+        pattern = pattern[3:]
+    segments: list[list[str]] = []
+    i = 0
+    while i < len(pattern):
+        ch = pattern[i]
+        if ch == "[":
+            end = pattern.find("]", i + 1)
+            if end == -1:
+                segments.append(["X"])
+                i += 1
+                continue
+            body = pattern[i + 1 : end]
+            negated = body[:1] in ("!", "^")
+            if negated:
+                body = body[1:]
+            chars: list[str] = []
+            j = 0
+            while j < len(body):
+                if j + 2 < len(body) and body[j + 1] == "-":
+                    lo, hi = body[j], body[j + 2]
+                    chars.extend(chr(code) for code in range(ord(lo), ord(hi) + 1))
+                    j += 3
+                else:
+                    chars.append(body[j])
+                    j += 1
+            segments.append(["X"] if negated else (chars or ["X"]))
+            i = end + 1
+        elif ch in "*?":
+            segments.append(["X"])
+            i += 1
+        else:
+            j = i
+            while j < len(pattern) and pattern[j] not in "*?[":
+                j += 1
+            segments.append([pattern[i:j]])
+            i = j
+    candidates: list[str] = [""]
+    for segment in segments:
+        candidates = [prefix + member for prefix in candidates for member in segment]
+        if len(candidates) > _MAX_GLOB_CANDIDATES:
+            candidates = candidates[:_MAX_GLOB_CANDIDATES]
+    return candidates
 
 
 def negation_violations(gitignore_text: str) -> list[tuple[str, str]]:
     """Return ``(pattern, reason)`` for ``!`` negations that un-ignore denied
     state (the ``!.opencode/lsp.json`` vector from ``62393c0``).
 
-    A negation whose de-globbed form matches a deny rule must instead be an
-    exact, reasoned entry in ``ALLOWED_PATHS``.
+    A negation with any expanded candidate matching a deny rule must instead
+    be an exact, reasoned entry in ``ALLOWED_PATHS``.
     """
     found: list[tuple[str, str]] = []
     for raw_line in gitignore_text.splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#") or not line.startswith("!"):
             continue
-        candidate = _de_glob(_normalize(line[1:]))
-        if candidate in ALLOWED_PATHS:
-            continue
-        reason = violation(candidate)
-        if reason is not None:
-            found.append((line, reason))
+        pattern = _normalize(line[1:])
+        for candidate in _glob_candidates(pattern):
+            if candidate.casefold() in _ALLOWED_CASEFOLD:
+                continue
+            reason = violation(candidate)
+            if reason is not None:
+                found.append((line, reason))
+                break
     return found
 
 
