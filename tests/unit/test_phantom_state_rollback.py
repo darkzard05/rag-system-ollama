@@ -93,8 +93,12 @@ async def test_build_failure_restores_file_hash_on_vector_build_error():
 
 
 @pytest.mark.asyncio
-async def test_build_failure_on_fresh_session_leaves_no_file_hash():
-    """이전 문서가 없는 세션에서 빌드 실패 시 file_hash가 남지 않아야 한다."""
+async def test_build_failure_on_fresh_session_retains_uploaded_identity():
+    """이전 문서가 없는 세션에서 첫 빌드 실패 시에도 업로드 신원을 유지한다.
+
+    첫 빌드에는 이전 엔진이 없어 "새 해시 + 이전 엔진" 팬텀이 불가능하다.
+    신원을 지우면 ERROR 패널/Retry/뷰어가 사라지므로(F2) 신원은 유지된다.
+    """
     sid = "phantom_fresh_fail"
     SessionManager.reset()
     SessionManager.init_session(sid)
@@ -119,15 +123,16 @@ async def test_build_failure_on_fresh_session_leaves_no_file_hash():
             embedder=MagicMock(model="fake-model"),
         )
 
-    assert SessionManager.get("file_hash", session_id=sid) is None
+    assert SessionManager.get("file_hash", session_id=sid) == "new_hash"
 
 
 @pytest.mark.asyncio
-async def test_first_build_failure_rolls_back_speculative_upload_hash():
+async def test_first_build_failure_keeps_speculative_upload_identity():
     """UI fast-path가 게시한 투기 해시는 커밋 기준선이 아니다.
 
-    업로드 시 세션에 새 해시/경로가 먼저 게시된 뒤 첫 빌드가 실패하면
-    롤백 대상은 게시된 해시가 아니라 없음(None)이어야 한다.
+    업로드 시 세션에 새 해시/경로가 먼저 게시된 뒤 첫 빌드가 실패해도
+    이전 커밋 문서가 없으므로(팬텀 불가능) 게시된 신원은 유지된다. 커밋
+    기준선은 계속 비어 있어야 한다(성공 시에만 커밋).
     """
     sid = "phantom_speculative_fail"
     SessionManager.reset()
@@ -156,8 +161,8 @@ async def test_first_build_failure_rolls_back_speculative_upload_hash():
             embedder=MagicMock(model="fake-model"),
         )
 
-    assert SessionManager.get("file_hash", session_id=sid) is None
-    assert SessionManager.get("pdf_file_path", session_id=sid) is None
+    assert SessionManager.get("file_hash", session_id=sid) == "hash-new"
+    assert SessionManager.get("pdf_file_path", session_id=sid) == "new.pdf"
     committed = SessionManager.get("pipeline_committed_file", session_id=sid)
     assert committed is None or committed.file_hash is None
 

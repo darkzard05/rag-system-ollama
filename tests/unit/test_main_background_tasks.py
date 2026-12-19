@@ -85,15 +85,15 @@ class TestMainBackgroundTasks(unittest.TestCase):
             "pdf_processing_error", session_id="test_session"
         )
         # 새 스펙: 원시 예외 대신 정제된 사용자 안내 메시지가 기록된다.
-        assert (
-            error_msg
-            == "문서 분석 중 오류가 발생했습니다. 파일 상태를 확인하신 후 다시 업로드해 주세요."
-        )
+        # 안내 문구는 활성 로케일의 i18n 테이블을 따른다(단일 언어 고정 금지).
+        from ui.strings import t
+
+        assert error_msg == t("build_error_generic")
         assert "RAG Build Failed Mock Error" not in error_msg
 
         # 시스템 메시지에 에러가 추가되었는지 확인
         messages = SessionManager.get_messages(session_id="test_session")
-        assert any("문서 분석 중 오류가 발생했습니다" in m["content"] for m in messages)
+        assert any(t("build_error_generic") in m["content"] for m in messages)
 
     def test_bg_rebuild_setup_exception_terminalizes_instead_of_stranding(self):
         """Flush machinery exploding before the main try must not strand the panel."""
