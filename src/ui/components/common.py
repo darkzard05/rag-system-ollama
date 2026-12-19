@@ -154,6 +154,24 @@ def as_list(value: object) -> list[Any]:
     return list(value) if isinstance(value, (list, tuple)) else []
 
 
+def as_dict(value: object) -> dict[Any, Any]:
+    """Dict payloads pass through; anything else (corrupt ``metrics=5``/``"x"``)
+    degrades to an empty dict instead of crashing ``.get`` at every consumer.
+
+    Mirror of :func:`as_list` for the metrics boundary.
+    """
+    return value if isinstance(value, dict) else {}
+
+
+def as_text(value: object) -> str:
+    """Str payloads pass through; anything else (corrupt ``content=5``) degrades
+    to empty string instead of crashing ``.replace``/``.strip`` downstream.
+
+    Mirror of :func:`as_list` for the text boundary.
+    """
+    return value if isinstance(value, str) else ""
+
+
 def coerce_page(value: object) -> int | None:
     """메타데이터/인용/점프 토큰의 페이지 값을 1 이상 정수로 정규화한다.
 

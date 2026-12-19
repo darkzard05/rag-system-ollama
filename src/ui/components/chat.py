@@ -30,7 +30,9 @@ from core.session import SessionManager
 from ui.components.chat_autoscroll import render_autoscroll_sentinel
 from ui.components.common import (
     AVATARS,
+    as_dict,
     as_list,
+    as_text,
     format_chat_display_text,
     resolve_pdf_annotations,
     retry_actions,
@@ -385,7 +387,9 @@ def _final_status_line(
     """
     steps = [s for s in as_list(process_steps) if isinstance(s, str) and s.strip()]
     n_cit = len([c for c in as_list(citations) if isinstance(c, dict)])
-    total = (metrics or {}).get("total_time", 0)
+    # Boundary normalization: a corrupt persisted metrics (str/list/int) degrades
+    # to empty instead of crashing .get (same contract as as_list above).
+    total = as_dict(metrics).get("total_time", 0)
     has_time = isinstance(total, (int, float)) and total > 0
     if not steps and n_cit == 0 and not has_time:
         return ""
@@ -488,6 +492,13 @@ def _draw_streaming_message(msg: dict[str, Any], current_sid: str) -> None:
     그 아래에 본문을 그린다. 내용이 없는(■ 중지로 영속을 건너뛴) 플레이스홀더는
     [UX-3] 조기 분기에서 중립 캡션("생성이 중단되었습니다")으로 처리한다.
     """
+    # Boundary normalization: a corrupt snapshot's content/thought degrades to
+    # empty instead of crashing .replace/.strip downstream (as_list contract).
+    if not isinstance(msg.get("content", ""), str):
+        msg = {**msg, "content": as_text(msg.get("content"))}
+    if msg.get("thought") is not None and not isinstance(msg.get("thought"), str):
+        msg = {**msg, "thought": as_text(msg.get("thought"))}
+
     # 스트리밍 중 오류가 실린 메시지는 즉시 표면화
     if msg.get("error"):
         ui_error(str(msg.get("error")))
