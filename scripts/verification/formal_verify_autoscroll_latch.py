@@ -640,7 +640,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     if args.json:
         report = {
             "generated_at": datetime.now(timezone.utc).isoformat(),
-            "sync_commit": "58cd80156ecde6a3fdd98e8d8dc1a93a15a3d0b4",
+            "sync_commit": "7553ec08e27aaac94f31e83864530690cd8c229c",
             "layer_a_failures": tether_failures,
             "layer_b": summary,
             "findings": findings,
