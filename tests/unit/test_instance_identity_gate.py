@@ -11,16 +11,23 @@ change (``5f79319``/``5909fb7``) re-introduced ``id(fut)`` inside a tuple key
 
 Every nameless identity now comes from ``common.identity
 .stable_instance_identity`` (monotonic token + weakref check). This gate fails
-an f-string that formats ``id()`` *and* an ``id()`` used as a dict key or
-subscript index, both of which store a recycled address as a durable key. It
-also fails an ``id()`` call nested directly inside a collection literal
-(list/tuple/set/dict display) that is stored as a composite registry key.
+an f-string that formats ``id()`` and an ``id()`` used as a dict-display key,
+both of which store a recycled address as a durable key. It also fails an
+``id()`` call nested directly inside a collection literal (list/tuple/set/dict
+display) stored as a composite registry key, and an ``id()`` value written
+into a module-level (UPPER_SNAKE) registry through a subscript store — the
+``_PREWARM_TURN_FUTURE[(sid, msg_id)] = id(future)`` regression shape. Within
+a single call, subscript reads/stores and comprehensions keyed by ``id()``
+are deliberately not flagged: the objects are alive for the whole call, so
+the address cannot be recycled mid-use (chunking's ``by_parent[id(pd)]``
+family).
 """
 
 from __future__ import annotations
 
 import ast
 import pathlib
+import re
 import textwrap
 import weakref
 
@@ -100,12 +107,44 @@ def _id_in_collection_literal(source: str) -> list[str]:
     return problems
 
 
+def _id_registry_store_violations(source: str) -> list[str]:
+    """Return one message per ``id()`` stored into a module-level registry.
+
+    ``REGISTRY[key] = id(obj)`` writes a recycled address into a registry
+    that outlives the object (the ``_PREWARM_TURN_FUTURE`` regression). Only
+    UPPER_SNAKE subscript targets are flagged: within-a-call stores such as
+    chunking's ``base_meta['_overflow_parent'] = id(d)`` are read back while
+    the objects are alive, so they are not durable identity.
+    """
+    problems: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Assign):
+            continue
+        if not _calls_builtin_id(node.value):
+            continue
+        for target in node.targets:
+            for sub in ast.walk(target):
+                if (
+                    isinstance(sub, ast.Subscript)
+                    and isinstance(sub.value, ast.Name)
+                    and re.fullmatch(r"[A-Z_][A-Z0-9_]*", sub.value.id)
+                ):
+                    problems.append(
+                        f"line {node.lineno}: id() stored into registry {sub.value.id}"
+                    )
+                    break
+    return problems
+
+
 def _id_identity_violations(source: str) -> list[str]:
     """Return one message per ``id()`` used as a durable identity.
 
     Catches f-strings that format ``id()`` as well as ``id()`` used as a dict
-    key, subscript index, or element of a collection literal (list/tuple/set/dict
-    display) — all of which store a recycled address.
+    key, element of a collection literal (list/tuple/set/dict display), or
+    value stored into a module-level (UPPER_SNAKE) registry through a
+    subscript store — all of which store a recycled address. Within-a-call
+    subscript reads/stores and comprehensions are excluded on purpose: the
+    objects are alive for the whole call.
     """
     problems: list[str] = []
     for node in ast.walk(ast.parse(source)):
@@ -116,6 +155,7 @@ def _id_identity_violations(source: str) -> list[str]:
             problems.append(f"line {node.lineno}: id()-derived f-string")
     problems.extend(_id_as_key_violations(source))
     problems.extend(_id_in_collection_literal(source))
+    problems.extend(_id_registry_store_violations(source))
     return problems
 
 
@@ -215,7 +255,31 @@ def test_gate_rejects_the_pre_fix_implementations() -> None:
         _PREWARM_CALLBACK_ATTACHED.add(key)
         """
     )
+    # Regression form: id(future) stamped into a module-level registry by a
+    # subscript store — the shape the display-only gate let through.
+    old_turn_future_store = "_PREWARM_TURN_FUTURE[(sid, msg_id)] = id(future)"
     assert _id_identity_violations(old_pipeline)
     assert _id_identity_violations(old_chunker)
     assert _id_identity_violations(old_dict_key)
     assert _id_identity_violations(old_prewarm_tuple)
+    assert _id_identity_violations(old_turn_future_store)
+
+
+def test_within_call_id_uses_stay_allowed() -> None:
+    """Single-call id() subscript stores/reads and comprehensions are not durable.
+
+    These are the chunking/hydration shapes that must keep passing the scan
+    (``test_no_src_identity_is_derived_from_id``), so the registry-store rule
+    may not widen onto them.
+    """
+    allowed = [
+        "base_meta['_overflow_parent'] = id(d)",
+        "bucket = by_parent.pop(id(d), [])",
+        "seen = {id(x) for x in xs}",
+        "blocks = {id(d): _render(d) for d in docs}",
+        "normal_pairs.get(id(_pd), [])",
+    ]
+    for source in allowed:
+        assert not _id_identity_violations(source), (
+            f"flagged a within-call use: {source}"
+        )
