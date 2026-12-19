@@ -56,8 +56,11 @@ models:
   allow_concurrent_inference: false
 
   # Ollama HTTP 요청 및 추론 세마포어 획득 타임아웃 (초)
-  # 120초는 긴 생성(158초+)에서 httpx.ReadTimeout을 유발해 스트리밍이 중단된다.
-  # ui.streaming.hard_timeout_seconds(600s)가 절대 상한이므로 300s로 상향해도 안전하다.
+  # 120초는 첫 토큰 전 긴 추론 대기(무음 구간)에서 httpx.ReadTimeout을 유발해
+  # 스트리밍이 중단된다. 300s는 ui.streaming.setup_timeout_seconds(300s)와
+  # 일치하며, ui.streaming.hard_timeout_seconds(600s)가 절대 상한이다.
+  # 참고: 첫 청크 이후의 무음 구간은 이 값이 아니라
+  # ui.streaming.timeout_seconds(60s)×3 워치독(180s)이 먼저 중단시킨다.
   timeout: 300
 
   # Ollama 모델 상주 시간 — 유휴 시 VRAM 자동 반납까지의 대기.

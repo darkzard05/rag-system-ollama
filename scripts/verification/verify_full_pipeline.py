@@ -27,7 +27,7 @@ Usage
     python scripts/verification/verify_full_pipeline.py --ollama-timeout 300  # cold start
 
 Requires a live Ollama with the models from ``config.yml``. A cold model load can
-exceed the configured 120s read timeout; ``--ollama-timeout`` raises it for the run.
+exceed the configured 300s read timeout; ``--ollama-timeout`` raises it for the run.
 Heavy imports are kept inside ``main`` so importing this module (e.g. path-guard
 tests) stays cheap.
 """
@@ -198,7 +198,7 @@ def parse_args() -> argparse.Namespace:
         "--ollama-timeout",
         type=int,
         default=None,
-        help="ChatOllama read timeout in seconds (sets OLLAMA_TIMEOUT; config default 120)",
+        help="ChatOllama read timeout in seconds (sets OLLAMA_TIMEOUT; config default 300)",
     )
     parser.add_argument(
         "--check-cache",
