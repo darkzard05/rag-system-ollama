@@ -249,6 +249,21 @@ async def upload_document(
             session_id, embedding_model
         )
 
+        # Publish the upload identity BEFORE the build (speculative pre-publish,
+        # same contract the UI fast-path uses). pdf_library_path must be set
+        # with pdf_file_path so a rejected/failed build's session cleanup does
+        # not delete a content-addressed library file shared with other owners.
+        srv.SessionManager.set(
+            "last_uploaded_file_name", file.filename, session_id=session_id
+        )
+        srv.SessionManager.set("file_hash", file_hash, session_id=session_id)
+        srv.SessionManager.set(
+            "pdf_file_path", str(persisted_path), session_id=session_id
+        )
+        srv.SessionManager.set(
+            "pdf_library_path", str(persisted_path), session_id=session_id
+        )
+
         # [중요] RAGSystem 클래스를 통해 세션 격리 보장
         rag_sys = srv.RAGSystem(session_id=session_id)
         # Pin the exact embedder passed to the build. A model-name pin can
@@ -260,16 +275,6 @@ async def upload_document(
                 embedder=embedder,
             )
 
-        srv.SessionManager.set(
-            "last_uploaded_file_name", file.filename, session_id=session_id
-        )
-        srv.SessionManager.set("file_hash", file_hash, session_id=session_id)
-        srv.SessionManager.set(
-            "pdf_file_path", str(persisted_path), session_id=session_id
-        )
-        srv.SessionManager.set(
-            "pdf_library_path", str(persisted_path), session_id=session_id
-        )
         # The viewer caches total_pages per document; a replaced document
         # must not inherit the previous file's page count (round-6 pin).
         _sm_delete = getattr(srv.SessionManager, "delete", None)
