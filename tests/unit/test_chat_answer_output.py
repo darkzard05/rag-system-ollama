@@ -80,7 +80,7 @@ def _drive_turn(sid: str, stream_factory) -> str:
                     accumulated += delta
                 else:
                     accumulated += chunk.content
-        except Exception as exc:  # noqa: BLE001 - 스트림 레벨 오류 보존
+        except Exception as exc:
             from ui.components.streaming import friendly_error_message
 
             error_msg = friendly_error_message(exc)
@@ -123,6 +123,7 @@ def test_raw_json_chain_builds_processed_content():
 
     # 경량 Mock을 통한 markdown 렌더링 검증 (AppTest 배제: 2.7s -> 0.002s)
     from unittest.mock import MagicMock, patch
+
     from ui.components.chat import render_message
 
     mock_st = MagicMock()
@@ -180,6 +181,7 @@ def test_answer_xss_escaped_once():
     _drive_turn(sid, _stream)
 
     from unittest.mock import MagicMock, patch
+
     from ui.components.chat import render_message
 
     mock_st = MagicMock()
@@ -197,8 +199,8 @@ def test_answer_xss_escaped_once():
 
 
 def test_streaming_error_preserves_partial():
-    """연결 오류 시 부분 응답 보존 + Ollama 미실행 친화 메시지."""
-    from common.config import MSG_ERROR_OLLAMA_NOT_RUNNING
+    """연결 오류 시 부분 응답 보존 + Ollama 미실행 친화 메시지 (i18n)."""
+    from ui.strings import t
 
     sid = "test_err_partial"
 
@@ -210,7 +212,7 @@ def test_streaming_error_preserves_partial():
     msg = _target_message(sid, msg_id)
 
     assert "부분 응답" in msg["content"]
-    assert msg["error"] == MSG_ERROR_OLLAMA_NOT_RUNNING
+    assert msg["error"] == t("stream_err_ollama")
     assert msg["msg_type"] == "general"
     assert SessionManager.get("is_generating_answer", True, sid) is False
 
@@ -240,6 +242,7 @@ def test_thought_not_rendered_by_default():
     마크다운으로 방출되지 않아 XSS 노출 경로가 차단된다.
     """
     from unittest.mock import MagicMock, patch
+
     from ui.components.chat import render_message
 
     mock_st = MagicMock()

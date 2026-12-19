@@ -1380,16 +1380,12 @@ _INITIAL_PAINT_WINDOW_S = 2.5
 _MIN_BUILD_RERUN_INTERVAL_S = 2.0
 _BUILD_RERUN_LAST: dict[str, tuple[float, str]] = {}
 
-_BUILD_ERROR_GENERIC = (
-    "문서 분석 중 오류가 발생했습니다. 파일 상태를 확인하신 후 다시 업로드해 주세요."
-)
-
 
 def _build_failure_message(exc: BaseException) -> str:
     """User-facing build failure message; specific when the cause is known."""
     if isinstance(exc, EmptyPDFError):
         return t("build_error_no_text")
-    return _BUILD_ERROR_GENERIC
+    return t("build_error_generic")
 
 
 # [PAINT-GRACE] 신규 업로드 직후 빌드 워커의 CPU 작업(임베더 로드/파싱)이
@@ -1729,12 +1725,10 @@ async def _bg_rebuild_task(
             return
         _BUILD_RERUN_LAST.pop(session_id, None)
         SessionManager.set("rebuild_cancelled", False, session_id=session_id)
-        SessionManager.add_status_log(
-            "Document analysis cancelled.", session_id=session_id
-        )
+        SessionManager.add_status_log(t("build_cancelled_doc"), session_id=session_id)
         SessionManager.add_message(
             "system",
-            "Document analysis cancelled",
+            t("build_cancelled_doc"),
             msg_type="build_error",
             msg_id=build_msg_id,
             error=reason,
@@ -1757,7 +1751,7 @@ async def _bg_rebuild_task(
         # Check cancellation before starting build
         if SessionManager.get("rebuild_cancelled", False, session_id=session_id):
             logger.info(f"[MAIN] Rebuild cancelled by user for session {session_id}")
-            _finalize_cancelled("Document analysis cancelled.")
+            _finalize_cancelled(t("build_cancelled_doc"))
             return
 
         rag_sys = RAGSystem(session_id=session_id)
@@ -1765,7 +1759,7 @@ async def _bg_rebuild_task(
         # Check cancellation again before expensive build_pipeline call
         if SessionManager.get("rebuild_cancelled", False, session_id=session_id):
             logger.info(f"[MAIN] Rebuild cancelled by user for session {session_id}")
-            _finalize_cancelled("cancelled by the user")
+            _finalize_cancelled(t("build_cancelled_by_user"))
             return
 
         def _is_cancelled() -> bool:
@@ -1833,7 +1827,7 @@ async def _bg_rebuild_task(
         logger.info(
             f"[MAIN] Rebuild pipeline cancelled mid-build for session {session_id}"
         )
-        _finalize_cancelled("async task cancelled")
+        _finalize_cancelled(t("build_cancelled_async"))
     except Exception as e:
         logger.error(f"Background RAG rebuild error: {e}", exc_info=True)
         if not _is_current_build():

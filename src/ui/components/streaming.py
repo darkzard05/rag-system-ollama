@@ -18,7 +18,6 @@ from collections.abc import Callable
 from typing import Any
 
 from api.stream_pipeline import chunk_to_stream_events
-from common.config import MSG_ERROR_OLLAMA_NOT_RUNNING
 from common.utils import (
     doc_stable_id,
     extract_annotations_from_docs,
@@ -55,6 +54,7 @@ from ui.components.streaming_core import (
     stream_chunks,
     stream_content,
 )
+from ui.strings import t
 
 __all__ = [
     "_AUX_STATE_KEY",
@@ -79,49 +79,45 @@ logger = logging.getLogger(__name__)
 
 _GENERIC_STREAMING_MSG = "An error occurred while generating the answer."
 
-# 원시 예외 서명 → (원인 설명, 재시도 가능 여부) 매핑 (config.yml errors 영역 상수 활용)
-# (signature_substring, cause_description, retryable)
+# 원시 예외 서명 → (i18n 키, 재시도 가능 여부) 매핑. cause 텍스트는 활성 로케일로
+# t()가 호출 시점에 해석한다(단일 언어 하드코딩 금지 — F5 i18n 우회 수정).
+# (signature_substring, cause_i18n_key, retryable)
 _ERROR_SIGNATURES: tuple[tuple[str, str, bool], ...] = (
-    ("connection refused", MSG_ERROR_OLLAMA_NOT_RUNNING, True),
-    ("connection reset", MSG_ERROR_OLLAMA_NOT_RUNNING, True),
-    ("cannot connect", MSG_ERROR_OLLAMA_NOT_RUNNING, True),
-    ("failed to connect", MSG_ERROR_OLLAMA_NOT_RUNNING, True),
-    ("max retries exceeded", MSG_ERROR_OLLAMA_NOT_RUNNING, True),
-    ("연결할 수 없", MSG_ERROR_OLLAMA_NOT_RUNNING, True),
-    (
-        "timed out",
-        "Request timed out. The model may be overloaded — please try again.",
-        True,
-    ),
-    (
-        "timeout",
-        "Request timed out. The model may be overloaded — please try again.",
-        True,
-    ),
-    (
-        "시간이 초과",
-        "Request timed out. The model may be overloaded — please try again.",
-        True,
-    ),
-    (
-        "동시 스트림 실행 한도",
-        "Too many answers are being generated. Please try again in a moment.",
-        True,
-    ),
-    ("cancelled", "Generation was stopped by the user.", False),
-    (
-        "invalid pdf",
-        "The PDF file appears to be corrupted or in an unsupported format.",
-        False,
-    ),
-    ("pdf", "A PDF processing error occurred. Please try re-uploading the file.", True),
-    ("embedding", "The embedding model encountered an error. Please try again.", True),
-    (
-        "memory",
-        "Insufficient memory to complete the operation. Try a smaller document.",
-        False,
-    ),
+    ("connection refused", "stream_err_ollama", True),
+    ("connection reset", "stream_err_ollama", True),
+    ("cannot connect", "stream_err_ollama", True),
+    ("failed to connect", "stream_err_ollama", True),
+    ("max retries exceeded", "stream_err_ollama", True),
+    ("연결할 수 없", "stream_err_ollama", True),
+    ("timed out", "stream_err_timeout", True),
+    ("timeout", "stream_err_timeout", True),
+    ("시간이 초과", "stream_err_timeout", True),
+    ("동시 스트림 실행 한도", "stream_err_concurrency", True),
+    ("cancelled", "stream_err_stopped", False),
+    ("invalid pdf", "stream_err_invalid_pdf", False),
+    ("pdf", "stream_err_pdf", True),
+    ("embedding", "stream_err_embedding", True),
+    ("memory", "stream_err_memory", False),
 )
+
+
+def _stream_error_texts() -> dict[str, str]:
+    """Cause text per signature key for the ACTIVE language.
+
+    Literal ``t()`` calls keep the i18n AST gate green; the dict is built at
+    call time (not import) so a language switch takes effect immediately.
+    """
+    return {
+        "stream_err_ollama": t("stream_err_ollama"),
+        "stream_err_timeout": t("stream_err_timeout"),
+        "stream_err_concurrency": t("stream_err_concurrency"),
+        "stream_err_stopped": t("stream_err_stopped"),
+        "stream_err_invalid_pdf": t("stream_err_invalid_pdf"),
+        "stream_err_pdf": t("stream_err_pdf"),
+        "stream_err_embedding": t("stream_err_embedding"),
+        "stream_err_memory": t("stream_err_memory"),
+        "stream_err_generic": t("stream_err_generic"),
+    }
 
 
 class FriendlyError(dict[str, Any]):
@@ -172,14 +168,16 @@ class FriendlyError(dict[str, Any]):
 def friendly_error_message(exc: Exception) -> FriendlyError:
     """Map raw exception to structured user-friendly error. Never exposes stack traces."""
     text = str(exc).lower()
-    for signature, cause, retryable in _ERROR_SIGNATURES:
+    texts = _stream_error_texts()
+    for signature, cause_key, retryable in _ERROR_SIGNATURES:
         if signature in text:
+            cause = texts.get(cause_key, texts["stream_err_generic"])
             cta = ["Retry"] if retryable else []
             return FriendlyError(
                 message=cause, cause=cause, retryable=retryable, cta=cta
             )
     return FriendlyError(
-        message=_GENERIC_STREAMING_MSG,
+        message=texts["stream_err_generic"],
         cause=str(exc)[:200],
         retryable=True,
         cta=["Retry", "New Chat"],

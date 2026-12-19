@@ -13,7 +13,6 @@ from typing import Any
 
 import streamlit as st
 
-from common.config import MSG_PDF_VIEWER_NO_FILE
 from common.exceptions import PDFProcessingError
 from common.pdf_utils import get_pdf_page_count, open_pdf_document
 from common.utils import fast_hash, finite_coord_value, safe_cache_data
@@ -678,7 +677,7 @@ def render_pdf_area():
             if pdf_path and os.path.exists(os.path.abspath(str(pdf_path))):
                 show_pdf_error("open")
             else:
-                st.info(MSG_PDF_VIEWER_NO_FILE)
+                st.info(t("viewer_no_pdf"))
             return
         render_pdf_viewer(state["pdf_path"], state["current_page"], state["file_hash"])
         render_pdf_controls(state["current_page"], state["total_pages"])

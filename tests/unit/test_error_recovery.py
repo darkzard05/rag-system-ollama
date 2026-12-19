@@ -31,12 +31,12 @@ class TestFriendlyErrorMessageCoverage:
     """friendly_error_message이 다양한 예외 유형을 매핑해야 한다."""
 
     def test_maps_connection_refused_to_ollama_message(self) -> None:
-        """연결 거부 예외 → Ollama 실행 안내 메시지."""
-        from common.config import MSG_ERROR_OLLAMA_NOT_RUNNING
+        """연결 거부 예외 → Ollama 실행 안내 메시지 (활성 로케일 i18n)."""
+        from ui.strings import t
 
         exc = ConnectionRefusedError("Connection refused to localhost:11434")
         result = friendly_error_message(exc)
-        assert result == MSG_ERROR_OLLAMA_NOT_RUNNING
+        assert result == t("stream_err_ollama")
 
     def test_maps_timeout_error(self) -> None:
         """타임아웃 예외 → 사용자 친화 메시지 (현재: 제네릭으로 실패)."""
