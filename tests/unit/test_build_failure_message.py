@@ -30,7 +30,6 @@ def test_unknown_failure_falls_back_to_generic(
 
     monkeypatch.setattr(strings, "LANG", "en")
     msg = _build_failure_message(ValueError("boom"))
-    assert (
-        msg
-        == "문서 분석 중 오류가 발생했습니다. 파일 상태를 확인하신 후 다시 업로드해 주세요."
-    )
+    # The generic fallback must follow the active locale, not a fixed language.
+    assert msg == strings.t("build_error_generic")
+    assert "문서" not in msg
