@@ -25,6 +25,7 @@ from common.utils import (
     normalize_latex_delimiters,
     strip_context_tokens,  # noqa: F401 — legacy test patch seam
 )
+from core.build_state import BuildPhase
 from core.session import SessionManager
 from ui.components.chat_autoscroll import render_autoscroll_sentinel
 from ui.components.common import (
@@ -679,6 +680,12 @@ def _resolve_chat_input_state(sid: str) -> tuple[str, bool]:
     # 4. 문서가 아직 업로드되지 않음
     if not has_file:
         return t("chat_placeholder_no_pdf"), True
+
+    # 4b. 터미널 빌드 실패/취소: 사용자 행동(retry/재업로드)이 필요하므로
+    # "기다려 주세요"로 오도하지 않고 진실하게 안내한다.
+    build = SessionManager.get_build_state(session_id=sid)
+    if build is not None and build.phase in (BuildPhase.ERROR, BuildPhase.CANCELLED):
+        return t("chat_placeholder_build_failed"), True
 
     # 5. 문서는 올라왔으나 파이프라인 준비 미완료 (오류 등)
     if not is_ready:

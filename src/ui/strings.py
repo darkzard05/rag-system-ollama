@@ -244,6 +244,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         # gives the sidebar upload direction) instead of repeating it.
         "chat_placeholder_no_pdf": "Upload a PDF document to begin.",
         "chat_placeholder_not_ready": "Preparing the document index. Please wait a moment.",
+        "chat_placeholder_build_failed": "Analysis failed or was cancelled. Retry the analysis or upload a new PDF.",
         "chat_placeholder_ready": "Ask anything about the document.",
         "chat_placeholder_next": "Type a follow-up question...",
         # Focus-order notice (chat.render_chat_input_area, WCAG 2.4.3 mitigation):
@@ -399,6 +400,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "chat_placeholder_building": "문서 지식을 분석하고 있습니다... (완료 후 질문 가능)",
         "chat_placeholder_no_pdf": "PDF 문서를 업로드하면 시작할 수 있습니다.",
         "chat_placeholder_not_ready": "문서 인덱스를 준비 중입니다. 잠시만 기다려 주세요.",
+        "chat_placeholder_build_failed": "분석에 실패하거나 취소했습니다. 분석을 다시 시도하거나 새 PDF를 업로드해 주세요.",
         "chat_placeholder_ready": "문서 내용에 대해 궁금한 점을 질문해 보세요.",
         "chat_placeholder_next": "이어서 추가 질문을 입력하세요...",
         # 포커스 순서 고지 (chat.render_chat_input_area, WCAG 2.4.3 완화책):
