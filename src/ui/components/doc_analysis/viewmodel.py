@@ -174,7 +174,9 @@ def to_viewmodel(
     if build.phase == BuildPhase.CANCELLED:
         # 2B: cancelled is terminal — error chrome + retry, no spinner/stepper.
         return BuildVM(
-            label=f"{file_name} · {t('build_cancelled').replace('...', '').strip()}",
+            # Terminal state: a completed-cancel label, not the in-flight
+            # "Cancelling analysis..." caption reused by stripping the ellipsis.
+            label=f"{file_name} · {t('build_cancelled_status')}",
             status_state="error",
             expanded=True,
             progress=None,
