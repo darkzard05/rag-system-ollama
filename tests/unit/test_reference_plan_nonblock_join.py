@@ -156,7 +156,7 @@ def test_done_callback_forgets_own_subscription_key() -> None:
     plan = _seed_plan(sid, msg_id, docs, cits)
     SessionManager.set("file_hash", "hash-sub", session_id=sid)
     fut: Future[list[dict[str, Any]]] = Future()
-    key = (plan.docs_signature, plan.plan_hash, sid, msg_id, id(fut))
+    key = (plan.docs_signature, plan.plan_hash, sid, msg_id, fut)
     with rp_mod._registry_lock:
         rp_mod._PREWARM_FUTURES[plan.docs_signature] = fut
     try:
