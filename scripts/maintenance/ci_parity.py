@@ -218,6 +218,13 @@ GATING_INTEGRATION_FILES: tuple[str, ...] = (
     "tests/integration/test_input_boundaries.py",
     "tests/integration/test_defects_verification.py",
     "tests/integration/test_rag_resource_manager_retirement.py",
+    # Orphaned deterministic AppTest coverage promoted to gating. These were in
+    # no CI group: verify_b was gated but its Lane A sibling verify_a was not,
+    # and the streaming empty-body contract test was unlisted. Both are
+    # Ollama-free (IS_CI_TEST stubs) and reset SessionManager per test via
+    # tests/conftest.py, so they meet the deterministic-Ollama-free bar above.
+    "tests/integration/test_chat_expander_verify_a.py",
+    "tests/integration/test_streaming_status_empty_body.py",
 )
 
 # Real-model integration: needs a running Ollama + pulled models. Never gating;
