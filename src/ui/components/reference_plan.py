@@ -92,7 +92,10 @@ _PREWARM_TURN_PDF_PATH: dict[tuple[str, str], str | None] = {}
 _PREWARM_TURN_GEN: dict[tuple[str, str], int] = {}
 #: 턴별 최신 prewarm future identity. 재제출(세션 해시 변경 등)이 같은 턴의
 #: future를 교체하면, 뒤늦게 끝나는 옛 future는 이 기록과 어긋나므로 버린다.
-_PREWARM_TURN_FUTURE: dict[tuple[str, str], int] = {}
+#: future 객체 자체를 저장한다 — id(fut) 정수는 CPython 주소 재사용으로 죽은
+#: future의 등록을 새 future가 물려받게 한다 (41efa65과 동일 계열, tombstone
+#: 센티널 -1/-2는 int로 유지).
+_PREWARM_TURN_FUTURE: dict[tuple[str, str], Future[Any] | int] = {}
 #: 턴별 제출 순번과 세션별 최신 순번. 새 턴이 제출된 뒤 늦게 완료되는 이전
 #: 턴의 future는 세션 최신 순번과 어긋나므로 pdf_annotations를 덮어쓰지 못한다
 #: (per-turn 검사는 같은 턴 안의 재제출만 막을 수 있었다).
@@ -458,12 +461,14 @@ def note_stream_references(
             _evict_if_needed_locked()
         # Stamp a fresh sequence only when this turn's future actually
         # changes. A finalize re-note reusing the pending future must not
-        # supersede its own already-attached callback.
-        if _PREWARM_TURN_FUTURE.get((sid, msg_id)) != id(future):
+        # supersede its own already-attached callback. Compare the future
+        # object by identity: a recycled id() address would make a new
+        # future read as the dead one and lose its fresh sequence stamp.
+        if _PREWARM_TURN_FUTURE.get((sid, msg_id)) is not future:
             _PREWARM_SUBMIT_SEQ += 1
             _PREWARM_TURN_SEQ[(sid, msg_id)] = _PREWARM_SUBMIT_SEQ
             _PREWARM_SESSION_SEQ[sid] = _PREWARM_SUBMIT_SEQ
-        _PREWARM_TURN_FUTURE[(sid, msg_id)] = id(future)
+        _PREWARM_TURN_FUTURE[(sid, msg_id)] = future
         file_hash = own_file_hash
 
     _attach_prewarm_done_callback(
@@ -647,8 +652,8 @@ def _make_prewarm_done_callback(
         # Scoped per (session, turn) so cross-session sharing is unaffected.
         if msg_id is not None:
             with _registry_lock:
-                latest_future_id = _PREWARM_TURN_FUTURE.get((sid, msg_id))
-            if latest_future_id is not None and latest_future_id != id(fut):
+                latest_turn_future = _PREWARM_TURN_FUTURE.get((sid, msg_id))
+            if latest_turn_future is not None and latest_turn_future is not fut:
                 logger.debug(
                     "[PREFETCH] 같은 턴의 새 future로 대체된 prewarm 생략: %s", msg_id
                 )
@@ -735,8 +740,8 @@ def _make_prewarm_done_callback(
                     # Recheck supersession at write time: a resubmission
                     # may have landed between the outer check and now.
                     with _registry_lock:
-                        latest_future_id = _PREWARM_TURN_FUTURE.get((sid, msg_id))
-                    if latest_future_id is not None and latest_future_id != id(fut):
+                        latest_turn_future = _PREWARM_TURN_FUTURE.get((sid, msg_id))
+                    if latest_turn_future is not None and latest_turn_future is not fut:
                         logger.debug(
                             "[PREFETCH] 같은 턴의 새 future로 대체된 prewarm 생략: %s",
                             msg_id,
