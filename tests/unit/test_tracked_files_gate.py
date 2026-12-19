@@ -45,8 +45,10 @@ def _load_module(name: str, path: Path) -> ModuleType:
 checker = _load_module("check_tracked_files", CHECKER)
 ci_parity = _load_module("ci_parity_for_tracked_files_gate", CI_PARITY)
 
-# Real tracked paths removed by the three cleanup commits (paths only; the
-# contents were local tool state, dumps, and pid files).
+# Real tracked paths removed by the three cleanup commits — every one of
+# them (git show --name-status <rev>), so the AGENTS.md claim "re-flags
+# every path from the three cleanups" is literally true and no single
+# cleaned path can ever be un-denied by a pattern narrowing.
 PAST_MISTAKES: list[str] = [
     # 62393c0: stop tracking .opencode/lsp.json
     ".opencode/lsp.json",
@@ -54,18 +56,58 @@ PAST_MISTAKES: list[str] = [
     ".agents/rules/graphify.md",
     ".agents/workflows/graphify.md",
     ".plan_split_expander.md",
-    # 79debc0: stop tracking agent scratch and report dumps
+    # 79debc0: stop tracking agent scratch and report dumps (52 paths)
+    ".superpowers/brainstorm/1089-1778513180/content/current-state.html",
+    ".superpowers/brainstorm/1089-1778513180/content/initial-options-v2.html",
+    ".superpowers/brainstorm/1089-1778513180/content/left-column-options.html",
+    ".superpowers/brainstorm/1089-1778513180/state/server-info",
     ".superpowers/brainstorm/1089-1778513180/state/server.pid",
+    ".superpowers/brainstorm/1589-1778488314/content/initial-options-v2.html",
+    ".superpowers/brainstorm/1589-1778488314/content/initial-options.html",
+    ".superpowers/brainstorm/1589-1778488314/state/server-info",
+    ".superpowers/brainstorm/1589-1778488314/state/server.pid",
+    ".superpowers/brainstorm/session-1/content/advanced-settings-plan.html",
+    ".superpowers/brainstorm/session-1/content/critique-result.html",
+    ".superpowers/brainstorm/session-1/content/current-logo.html",
+    ".superpowers/brainstorm/session-1/content/initial-screens.html",
+    ".superpowers/brainstorm/session-1/content/logo-gallery.html",
+    ".superpowers/brainstorm/session-1/content/logo-options.html",
+    ".superpowers/brainstorm/session-1/content/ollama-layout.html",
+    ".superpowers/brainstorm/session-1/content/one-line-layout.html",
+    ".superpowers/brainstorm/session-1/content/system-status-plan.html",
+    ".superpowers/brainstorm/session-1/content/viewer-options.html",
+    ".superpowers/brainstorm/session-1/state/server-stopped",
+    ".superpowers/brainstorm/sidebar-fix/content/invisible-cause.html",
+    ".superpowers/brainstorm/sidebar-fix/content/problem-analysis.html",
     ".superpowers/brainstorm/sidebar-fix/state/events",
-    "brainstorm/content/layout_analysis.html",
+    ".superpowers/brainstorm/sidebar-fix/state/server-stopped",
     ".ulw_notepad.md",
     ".ulw_notepad_path",
+    "brainstorm/content/alternative_evaluation.html",
+    "brainstorm/content/layout_analysis.html",
+    "reports/f3_app_err.txt",
+    "reports/f3_app_out.txt",
+    "reports/highlight_scenario_1_ondemand.png",
+    "reports/highlight_scenario_1_ondemand_cleaned.png",
+    "reports/highlight_scenario_2_metadata_sequence_success.png",
+    "reports/highlight_verification.png",
+    "reports/t10_serde_test.txt",
+    "reports/t11_filter_proof.txt",
     "reports/t2_warmup_proof.txt",
+    "reports/t4_app_err.txt",
+    "reports/t4_app_log.txt",
+    "reports/t4_run_err.txt",
+    "reports/t4_run_out.txt",
+    "reports/t4_streamlit_pid.txt",
+    "reports/t5_bench_run.txt",
+    "reports/t7_sthtml_probe.txt",
+    "reports/t7_sthtml_proof.txt",
+    "reports/t8_app_err.txt",
+    "reports/t8_app_log.txt",
     "reports/t8_probe.py",
     "reports/t8_streamlit.pid",
-    "reports/t8_app_log.txt",
-    "reports/f3_app_err.txt",
-    "reports/highlight_verification.png",
+    "reports/t8_verify_result.txt",
+    "reports/t9_serde_probe.txt",
     "reports/test_highlight_result.png",
 ]
 
