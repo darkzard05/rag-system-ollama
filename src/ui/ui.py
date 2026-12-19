@@ -357,6 +357,12 @@ def inject_custom_css() -> None:
                         const dist = container.scrollHeight - container.scrollTop - container.clientHeight;
                         if (dist <= {BOTTOM_STICK_PX}) {{
                             scrollState.userScrolledUp = false;
+                            // Refresh the dedupe baseline when the wheel resumes
+                            // auto-follow: the latch now tracks the current
+                            // position, so a stale __lastScrollTop cannot let the
+                            // position-only scroll dedupe swallow a later genuine
+                            // scroll-up back to it (which the next token yanks).
+                            container.__lastScrollTop = container.scrollTop;
                         }} else if (!container.__wheelResumePending) {{
                             // wheel 이벤트는 스크롤 적용 전(pre-scroll)에
                             // 동기적으로 발생하므로, 이번 펄스로 바닥에
@@ -369,6 +375,9 @@ def inject_custom_css() -> None:
                                 const landed = container.scrollHeight - container.scrollTop - container.clientHeight;
                                 if (landed <= {BOTTOM_STICK_PX}) {{
                                     scrollState.userScrolledUp = false;
+                                    // Same baseline refresh as the immediate
+                                    // wheel-down resume (see above).
+                                    container.__lastScrollTop = container.scrollTop;
                                 }}
                             }}, 80);
                         }}

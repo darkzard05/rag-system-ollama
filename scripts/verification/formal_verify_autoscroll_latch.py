@@ -347,7 +347,10 @@ def apply_event(state: State, event: Event, faults: Faults) -> tuple[State, list
     if kind == "wheel_down":
         dist = state.h - state.t - CLIENT_H
         if dist <= STICK:
-            return replace(state, up=False), violations
+            # Resuming auto-follow at the bottom refreshes the dedupe baseline
+            # so a later genuine scroll-up back to a stale position is not
+            # swallowed by the position-only scroll dedupe.
+            return replace(state, up=False, last_scroll_top=state.t), violations
         if not state.wheel_resume:
             return replace(state, wheel_resume=True), violations
         return state, violations
@@ -356,11 +359,14 @@ def apply_event(state: State, event: Event, faults: Faults) -> tuple[State, list
         if not state.wheel_resume:
             return state, violations
         landed = state.h - state.t - CLIENT_H
+        cleared = landed <= STICK
         return (
             replace(
                 state,
                 wheel_resume=False,
-                up=False if landed <= STICK else state.up,
+                up=False if cleared else state.up,
+                # Same baseline refresh as the immediate wheel-down resume.
+                last_scroll_top=state.t if cleared else state.last_scroll_top,
             ),
             violations,
         )
