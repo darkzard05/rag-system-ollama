@@ -64,6 +64,10 @@ def test_session_accessors_return_copies_not_stored_state() -> None:
         "init_build_state": "copy.copy(build)",
         "update_build_state": "copy.copy(build)",
         "finalize_build_state": "copy.copy(stored)",
+        # doc_pool entries leave the owner as per-entry copies (multi-doc
+        # collection read surface); a live dict would let UI callers rewrite
+        # the SSoT pool outside the lock.
+        "get_doc_pool": "dict(entry)",
     }
     for name, token in expectations.items():
         body = _segment(source, name)

@@ -1268,6 +1268,171 @@ class SessionManager:
         cls.delete("pdf_target_page", session_id)
         cls.add_status_log("새 문서 분석 시작", session_id)
 
+    # ------------------------------------------------------------------
+    # doc_pool: 세션 문서 컬렉션 (멀티 문서 관리)
+    # ------------------------------------------------------------------
+    # 항목 스키마(JSON 안전 스칼라 dict, 삽입 순서 유지):
+    #   {"file_hash": str, "file_name": str, "pdf_path": str,
+    #    "total_pages": int | None, "ready": bool, "added_at": float}
+    # ready는 빌드 완료(풀에서 리트리버 서빙 가능)를 의미한다.
+
+    @classmethod
+    def add_doc_to_pool(
+        cls,
+        file_hash: str,
+        file_name: str,
+        pdf_path: str,
+        *,
+        total_pages: int | None = None,
+        ready: bool = False,
+        session_id: str | None = None,
+    ) -> dict[str, Any]:
+        """세션 doc_pool에 문서를 등록/갱신한다 (file_hash 기준 upsert).
+
+        같은 해시의 재등록은 삽입 순서를 유지한 채 필드를 갱신한다. 저장은
+        1단계 복사본이라 호출자가 반환값을 사후 변이해도 SSoT가 덮어써지지
+        않는다.
+        """
+        if not isinstance(file_hash, str) or not file_hash.strip():
+            raise ValueError("add_doc_to_pool requires a non-empty file_hash")
+        if not isinstance(pdf_path, str) or not pdf_path.strip():
+            raise ValueError("add_doc_to_pool requires a non-empty pdf_path")
+        sid = cls._resolve_sid(session_id)
+        entry: dict[str, Any] = {
+            "file_hash": file_hash,
+            "file_name": str(file_name or ""),
+            "pdf_path": pdf_path,
+            "total_pages": int(total_pages) if total_pages is not None else None,
+            "ready": bool(ready),
+            "added_at": time.time(),
+        }
+        with cls._session_lock_ctx(sid):
+            state = cls._get_state(sid)
+            pool = state.get("doc_pool")
+            if not isinstance(pool, dict):
+                pool = {}
+                state["doc_pool"] = pool
+            stored = cls._copy_value_for_write(entry)
+            # 기존 키 재할당은 위치를 유지한다(dict insertion order).
+            pool[file_hash] = stored
+            cls._mark_dirty_locked(state, {"doc_pool"})
+            return dict(stored)
+
+    @classmethod
+    def get_doc_pool(cls, session_id: str | None = None) -> list[dict[str, Any]]:
+        """doc_pool을 삽입 순서 list의 항목별 복사본으로 반환한다."""
+        sid = cls._resolve_sid(session_id)
+        with cls._session_lock_ctx(sid, create=False) as lock:
+            if lock is None:
+                return []
+            state = cls._fallback_sessions.get(sid)
+            if state is None:
+                return []
+            pool = state.get("doc_pool")
+            if not isinstance(pool, dict):
+                return []
+            return [dict(entry) for entry in pool.values() if isinstance(entry, dict)]
+
+    @classmethod
+    def get_doc_entry(
+        cls, file_hash: str, session_id: str | None = None
+    ) -> dict[str, Any] | None:
+        """단일 doc_pool 항목 복사본을 반환한다 (없으면 None)."""
+        for entry in cls.get_doc_pool(session_id=session_id):
+            if entry.get("file_hash") == file_hash:
+                return entry
+        return None
+
+    @classmethod
+    def remove_doc_from_pool(
+        cls, file_hash: str, session_id: str | None = None
+    ) -> bool:
+        """doc_pool에서 문서를 제거한다. 존재했으면 True."""
+        sid = cls._resolve_sid(session_id)
+        with cls._session_lock_ctx(sid, create=False) as lock:
+            if lock is None:
+                return False
+            state = cls._fallback_sessions.get(sid)
+            if state is None:
+                return False
+            pool = state.get("doc_pool")
+            if not isinstance(pool, dict) or file_hash not in pool:
+                return False
+            del pool[file_hash]
+            cls._mark_dirty_locked(state, {"doc_pool"})
+            return True
+
+    @classmethod
+    def mark_doc_pool_ready(
+        cls,
+        file_hash: str,
+        *,
+        total_pages: int | None = None,
+        session_id: str | None = None,
+    ) -> bool:
+        """문서의 빌드 완료(ready)를 표시한다. 항목이 없으면 False."""
+        sid = cls._resolve_sid(session_id)
+        with cls._session_lock_ctx(sid, create=False) as lock:
+            if lock is None:
+                return False
+            state = cls._fallback_sessions.get(sid)
+            if state is None:
+                return False
+            pool = state.get("doc_pool")
+            if not isinstance(pool, dict):
+                return False
+            entry = pool.get(file_hash)
+            if not isinstance(entry, dict):
+                return False
+            entry["ready"] = True
+            if total_pages is not None:
+                entry["total_pages"] = int(total_pages)
+            cls._mark_dirty_locked(state, {"doc_pool"})
+            return True
+
+    @classmethod
+    def activate_doc(cls, file_hash: str, session_id: str | None = None) -> bool:
+        """세션의 활성 문서를 doc_pool 항목으로 전환한다.
+
+        전환에 성공하면 새 문서 업로드와 동일하게 대화/빌드 상태를 리셋한다
+        (reset_for_new_file) — 이전 문서의 답변은 그 문서 소속이고 크로스
+        문서 인용 점프는 아직 미지원이므로, 대화 유지 시 참조 점프가
+        잘못된 문서를 가리키게 된다.
+
+        - ready 항목: 리빌드 플래그를 세우지 않는다. 다음 쿼리의 prepare가
+          리트리버 풀에서 적중하고, 엔진은 file_hash 불일치로 무효화된 뒤
+          지연 재컴파일된다.
+        - non-ready 항목: needs_rag_rebuild=True를 세워 메인 루프의
+          디스패치 분기가 진행률 패널과 함께 빌드하게 한다.
+
+        항목이 없으면 False를 반환하고 상태를 건드리지 않는다. 이미 활성
+        문서면 리셋 없이 True.
+        """
+        entry = cls.get_doc_entry(file_hash, session_id=session_id)
+        if entry is None:
+            return False
+        current = cls.get("file_hash", session_id=session_id)
+        if current == file_hash:
+            return True
+        cls.reset_for_new_file(session_id)
+        total_pages = entry.get("total_pages")
+        cls.set(
+            session_id=session_id,
+            file_hash=file_hash,
+            pdf_file_path=entry.get("pdf_path"),
+            last_uploaded_file_name=entry.get("file_name") or None,
+            total_pages=total_pages,
+            total_pages_file_hash=file_hash if total_pages is not None else None,
+            pdf_processed=bool(entry.get("ready")),
+            needs_rag_rebuild=not entry.get("ready"),
+        )
+        # 이전 문서의 리트리버 포인터는 남으면 안 된다 (A1 self-heal이 풀에서
+        # 대상 문서 항목을 다시 도출). reset_for_new_file은 faiss/bm25/embedder
+        # 키만 지우므로 해시/스토어 신원 키는 여기서 제거한다.
+        cls.delete("active_retriever_hash", session_id)
+        cls.delete("active_retriever_store_id", session_id)
+        return True
+
     @classmethod
     def get_build_state(cls, session_id: str | None = None) -> BuildState | None:
         """단일 빌드 상태 스냅샷을 반환한다 (없으면 None).
@@ -1737,10 +1902,24 @@ class SessionManager:
 
     @classmethod
     def get_all_pdf_paths(cls) -> list[str]:
-        """모든 활성 세션의 임시 PDF 경로를 반환합니다. (종료 핸들러용)"""
+        """모든 활성 세션이 참조하는 임시 PDF 경로를 반환합니다. (종료/GC용)
+
+        활성 문서(``pdf_file_path``)뿐 아니라 ``doc_pool``의 비활성 항목
+        경로도 포함한다 — 고아 업로드 스위프/이전 업로드 정리가 풀에 대기한
+        문서의 파일을 삭제하면 문서 전환 시 파일이 없어지므로, 참조 판정의
+        단일 진원인 이 메서드가 풀 경로를 함께 보호해야 한다.
+        """
+        paths: list[str] = []
         with cls._map_lock:
-            return [
-                path
-                for state in cls._fallback_sessions.values()
-                if (path := state.get("pdf_file_path"))
-            ]
+            for state in cls._fallback_sessions.values():
+                path = state.get("pdf_file_path")
+                if path:
+                    paths.append(path)
+                pool = state.get("doc_pool")
+                if isinstance(pool, dict):
+                    for entry in pool.values():
+                        if isinstance(entry, dict):
+                            pooled = entry.get("pdf_path")
+                            if pooled:
+                                paths.append(pooled)
+        return paths
