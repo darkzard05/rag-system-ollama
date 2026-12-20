@@ -22,7 +22,7 @@ import socket
 import threading
 import time
 from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, TypeVar
 from urllib.parse import urlparse
 
 if TYPE_CHECKING:
@@ -50,12 +50,19 @@ from common.config import (
     OLLAMA_TOP_P,
     is_test_env,
 )
+from common.exceptions import LLMInferenceError
 from services.monitoring.performance_monitor import (
     OperationType,
     get_performance_monitor,
 )
 
 T = TypeVar("T")
+
+# 프리워밍 결과. "failed"/"skipped"는 앱 래퍼(src/main.py)만 생성하며,
+# 코어 _warmup_models는 나머지 중 하나를 반환하거나 예외를 전파한다.
+WarmupOutcome = Literal[
+    "completed", "yielded", "ollama_down", "contended", "failed", "skipped"
+]
 
 
 def _build_offloop(builder: Callable[[], T]) -> T:
@@ -516,8 +523,14 @@ def bind_warmup_llm(llm: Any, *, num_predict: int = 1) -> Any:
     )
 
 
-async def _warmup_models() -> None:
-    """시스템 추론 세마포어를 보호하며 자원 누수 없이 실행되는 안정적 프리워밍."""
+async def _warmup_models() -> WarmupOutcome:
+    """시스템 추론 세마포어를 보호하며 자원 누수 없이 실행되는 안정적 프리워밍.
+
+    결과를 ``WarmupOutcome``으로 반환한다: "completed"(성공), "yielded"(사용자
+    작업 양보), "ollama_down"(서버 미연결), "contended"(추론 슬롯 대기 초과로
+    LLM 단계 양보). 호출부(앱 래퍼/재시도 오케스트레이터)는 이 결과로 재시도를
+    결정한다. 예상 외 실패는 기존대로 예외를 전파한다.
+    """
     from common.config import DEFAULT_OLLAMA_MODEL
     from core.model_loader import ModelManager
     from core.resource_manager import get_resource_manager
@@ -525,13 +538,13 @@ async def _warmup_models() -> None:
 
     if not _is_ollama_server_up():
         logger.debug("[WARMUP] Ollama 미연결 상태 — 프리워밍 건너뜀")
-        return
+        return "ollama_down"
 
     coordinator = get_resource_manager()
 
     if SessionManager.any_session_flag("is_generating_answer", "is_building_rag"):
         logger.info("[WARMUP] 사용자 작업 우선 — 임베더 워밍업 양보")
-        return
+        return "yielded"
 
     # 1. 임베더 웜업
     try:
@@ -546,7 +559,7 @@ async def _warmup_models() -> None:
 
     if SessionManager.any_session_flag("is_generating_answer", "is_building_rag"):
         logger.info("[WARMUP] 사용자 작업 우선 — LLM 워밍업 양보")
-        return
+        return "yielded"
 
     # 2. LLM 웜업 (단일 1-토큰 invoke로 안전 완결)
     try:
@@ -558,8 +571,15 @@ async def _warmup_models() -> None:
             warm_llm = bind_warmup_llm(llm)
             await warm_llm.ainvoke("warmup")
         logger.info("[WARMUP] LLM+임베더 프리웜 정상 완료")
-    except TimeoutError as e:
-        logger.debug(f"[WARMUP] LLM 프리웜 건너뜀 (타임아웃 또는 양보): {e}")
+        return "completed"
+    except LLMInferenceError as e:
+        # acquire_inference_lock 타임아웃은 LLMInferenceError이지 TimeoutError가
+        # 아니다 — 기존 `except TimeoutError` 분기는 죽은 코드였다. 단일 추론
+        # 슬롯을 사용자 작업이 잡고 있던 경우는 실패가 아닌 양보로 분류한다.
+        if e.details.get("operation") == "acquire_inference_lock":
+            logger.debug(f"[WARMUP] LLM 프리웜 건너뜀 (추론 슬롯 대기 시간 초과): {e}")
+            return "contended"
+        raise
     except Exception as e:
         logger.debug(f"[WARMUP] LLM 프리웜 실패: {e}")
         raise

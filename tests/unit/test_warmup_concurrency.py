@@ -24,6 +24,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 import core.resource_manager as resource_manager_mod
+from common.exceptions import LLMInferenceError
 from core.model_loader import ModelManager, _warmup_models
 from core.resource_manager import get_resource_manager
 
@@ -214,6 +215,72 @@ async def test_warmup_propagates_llm_load_failure(
 
     with pytest.raises(RuntimeError, match="llm load boom"):
         await _warmup_models()
+
+
+# ---------------------------------------------------------------------------
+# (a) 보강 2 — acquire 타임아웃은 "양보(contended)"로 분류, 전파하지 않는다.
+#     회귀 배경: acquire_inference_lock 타임아웃은 LLMInferenceError이지
+#     TimeoutError가 아니어서 `_warmup_models`의 `except TimeoutError` 분기가
+#     죽은 코드였고, 슬롯 경합이 일반 실패로 오분류된 채 재발생됐다.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_warmup_reports_contended_when_inference_slot_busy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """단일 추론 슬롯이 사용자 작업에 잡혀 있으면 acquire 타임아웃 → "contended"."""
+    from core.session import SessionManager
+
+    SessionManager.reset()
+    monkeypatch.setattr("core._loaders._is_ollama_server_up", lambda: True)
+    monkeypatch.setattr(
+        ModelManager, "get_embedder", AsyncMock(return_value=_FakeEmbedder())
+    )
+    get_llm_mock = AsyncMock(return_value=_FakeLLM())
+    monkeypatch.setattr(ModelManager, "get_llm", get_llm_mock)
+    slot_busy = LLMInferenceError(
+        reason="timeout",
+        details={
+            "operation": "acquire_inference_lock",
+            "timeout_seconds": 2.0,
+        },
+    )
+    monkeypatch.setattr(
+        resource_manager_mod.ResourceCoordinator,
+        "acquire_inference_lock",
+        AsyncMock(side_effect=slot_busy),
+    )
+
+    outcome = await _warmup_models()
+
+    assert outcome == "contended"
+    # LLM 단계는 슬롯 획득에 실패했으므로 진입하지 않는다.
+    get_llm_mock.assert_not_awaited()
+    SessionManager.reset()
+
+
+@pytest.mark.asyncio
+async def test_warmup_propagates_non_acquire_inference_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """acquire 타임아웃 이외의 LLMInferenceError(생성 실패 등)는 양보가 아니라 전파."""
+    from core.session import SessionManager
+
+    SessionManager.reset()
+    monkeypatch.setattr("core._loaders._is_ollama_server_up", lambda: True)
+    monkeypatch.setattr(
+        ModelManager, "get_embedder", AsyncMock(return_value=_FakeEmbedder())
+    )
+    monkeypatch.setattr(
+        ModelManager,
+        "get_llm",
+        AsyncMock(side_effect=LLMInferenceError(reason="connection_error")),
+    )
+
+    with pytest.raises(LLMInferenceError):
+        await _warmup_models()
+    SessionManager.reset()
 
 
 # ---------------------------------------------------------------------------
