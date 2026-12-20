@@ -122,18 +122,6 @@ class OllamaV2MoeEmbeddings:
             raise ValueError("[chonkie] v2-moe embedding returned empty result")
         return out[0]
 
-    async def aembed(self, text: str) -> np.ndarray:
-        """Async single embed (thread-offloaded, loop-safe)."""
-        import asyncio
-
-        return await asyncio.to_thread(self.embed, text)
-
-    async def aembed_batch(self, texts: list[str]) -> list[np.ndarray]:
-        """Async batch embed (thread-offloaded, loop-safe)."""
-        import asyncio
-
-        return await asyncio.to_thread(self.embed_batch, texts)
-
     @staticmethod
     def similarity(u: np.ndarray, v: np.ndarray) -> np.float32:
         """Cosine similarity (mirrors chonkie BaseEmbeddings default)."""
