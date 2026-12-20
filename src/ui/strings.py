@@ -120,6 +120,13 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "sidebar_upload_help": (
             "The PDF is split into chunks and indexed as answer sources."
         ),
+        # Document collection list (components/doc_list.py — multi-doc management)
+        "doc_list_title": "Documents",
+        "doc_switch": "Switch",
+        "doc_delete": "Delete",
+        "doc_pending": "indexing",
+        "doc_pages_fmt": "{n} pages",
+        "doc_active_badge": "active",
         "sidebar_settings": "Settings",
         "sidebar_settings_help": (
             "Open the language, model, and session settings in a compact dialog."
@@ -301,6 +308,13 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "sidebar_upload_help": (
             "PDF를 청크로 나누어 인덱싱하고 답변 근거로 사용합니다."
         ),
+        # 문서 컬렉션 목록 (components/doc_list.py — 멀티 문서 관리)
+        "doc_list_title": "문서",
+        "doc_switch": "전환",
+        "doc_delete": "삭제",
+        "doc_pending": "인덱싱 중",
+        "doc_pages_fmt": "{n}쪽",
+        "doc_active_badge": "활성",
         "sidebar_settings": "설정",
         "sidebar_settings_help": (
             "언어·모델·세션 설정을 화면 중앙의 작은 창에서 엽니다."

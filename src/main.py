@@ -669,6 +669,12 @@ def _rollback_pending_upload(
     SessionManager.delete("total_pages_file_hash", session_id)
     SessionManager.delete("file_hash", session_id)
     SessionManager.delete("last_uploaded_file_name", session_id)
+    # [COLLECTION] 지연 쓰기가 실패한 업로드의 풀 항목은 존재하지 않는 파일을
+    # 가리키므로 제거한다 (문서 전환이 없는 파일을 고르지 못하게). 해시 가드가
+    # 위쪽에 있어 newer upload의 항목은 여기서 살아남는다. 해시가 없는 pending
+    # 은 등록도 되지 않았으므로(등록 측 빈 해시 스킵) 제거할 항목도 없다.
+    if expected_file_hash:
+        SessionManager.remove_doc_from_pool(expected_file_hash, session_id)
     SessionManager.set("new_file_uploaded", False, session_id=session_id)
     SessionManager.set("is_building_rag", False, session_id=session_id)
     SessionManager.reset_build_state(session_id)
@@ -929,6 +935,19 @@ def _process_uploaded_file(uploaded_file) -> None:
             "new_file_uploaded": True,
         }
         SessionManager.set(session_id=sid, **publish_updates)
+        # [COLLECTION] 문서를 세션 doc_pool에 등록한다: 이후 업로드가 세션을
+        # 대체해도 파일은 보존되고, 문서 목록에서 언제든 다시 활성화할 수
+        # 있다. ready는 빌드 성공 시 _bg_rebuild_task 꼬리가 True로 표시한다.
+        # 실패한 지연 쓰기는 _rollback_pending_upload이 항목을 제거한다.
+        if uploaded_hash:
+            SessionManager.add_doc_to_pool(
+                uploaded_hash,
+                uploaded_file.name,
+                tmp_path,
+                total_pages=page_count,
+                ready=False,
+                session_id=sid,
+            )
         SystemNotifier.success(f"Document uploaded: {uploaded_file.name}")
     else:
         SystemNotifier.success(f"'{uploaded_file.name}' was already uploaded.")
@@ -1810,6 +1829,10 @@ async def _bg_rebuild_task(
             },
             session_id=session_id,
         )
+        # [COLLECTION] 빌드 성공 시 풀 항목을 ready로 표시한다: 문서 전환 시
+        # 리트리버 풀 적중이 보장되어 activate_doc이 리빌드 플래그를 세우지
+        # 않는다. 항목이 없는 세션(API 업로드 등)은 no-op(False 반환).
+        SessionManager.mark_doc_pool_ready(worker_file_hash, session_id=session_id)
         # 타임라인 진행 메시지 완료 처리 (동일 msg_id)
         SessionManager.add_message(
             "system",

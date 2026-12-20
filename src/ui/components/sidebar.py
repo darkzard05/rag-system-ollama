@@ -158,6 +158,11 @@ def _render_upload_section(file_uploader_callback, is_generating: bool) -> None:
             help=t("sidebar_upload_help"),
             disabled=is_generating or is_building,
         )
+        # [COLLECTION] 업로더 바로 아래 문서 컬렉션 목록 (풀이 비었으면 생략).
+        # lazy import: doc_list → common 체인의 사이드바 순환 임포트 방지.
+        from ui.components.doc_list import render_doc_list
+
+        render_doc_list()
 
 
 def render_settings_content(

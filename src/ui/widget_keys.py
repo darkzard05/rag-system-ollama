@@ -93,6 +93,16 @@ def reset_all_key(sid: str) -> str:
     return f"reset_all_{sid}"
 
 
+def doc_switch_key(sid: str, file_hash: str) -> str:
+    """Widget key for a document-list switch button (components/doc_list.py)."""
+    return f"doc_switch_{sid}_{file_hash[:16]}"
+
+
+def doc_delete_key(sid: str, file_hash: str) -> str:
+    """Widget key for a document-list delete button (components/doc_list.py)."""
+    return f"doc_delete_{sid}_{file_hash[:16]}"
+
+
 def pdf_viewer_key(file_hash: str, page: int, annotations_sig: str = "") -> str:
     """Widget key for the PDF viewer component (components/viewer.py).
 
