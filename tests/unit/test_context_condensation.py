@@ -21,6 +21,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from common.config import OLLAMA_NUM_CTX
 from core.graph._retrieval import preprocess
 from core.session import SessionManager
 
@@ -85,6 +86,35 @@ class TestCondensationFires:
         prompt = inner.ainvoke.call_args[0][0]
         assert "What is CM3?" in prompt
         assert "CM3 is a multimodal model." in prompt
+
+    async def test_condense_bind_requests_generation_num_ctx(self):
+        """The condensation request must carry the same num_ctx as generate/grade.
+
+        langchain-ollama sends ONLY the bound ``options`` dict (instance fields
+        are not merged), so a condense bind without ``num_ctx`` reaches Ollama
+        with its default context: the runner prewarmed at OLLAMA_NUM_CTX is
+        torn down and reloaded at the default, then the next grade/generate
+        call reloads it again — two full model reloads per context-dependent
+        follow-up that waste the startup prewarm.
+        """
+        sid = "condense-numctx-sid"
+        _seed_history(
+            sid,
+            [
+                ("user", "What is CM3?"),
+                ("assistant", "CM3 is a multimodal model."),
+                ("user", "그거 더 설명해줘"),
+            ],
+        )
+        llm, _inner = _mock_llm("CM3의 내부 아키텍처를 더 자세히 설명해줘")
+
+        await _run(sid, "그거 더 설명해줘", llm)
+
+        bind_kwargs = llm.bind.call_args.kwargs
+        assert bind_kwargs.get("options", {}).get("num_ctx") == OLLAMA_NUM_CTX, (
+            "condense bind must pin num_ctx to OLLAMA_NUM_CTX like the warmup, "
+            "grade, and generate binds (see test_grade_context_bind)"
+        )
 
     async def test_current_turn_query_is_excluded_from_history_block(self):
         sid = "condense-excl-sid"
