@@ -448,7 +448,7 @@ def _build_steps() -> list[Step]:
         Step(
             name="docs-drift",
             group="nightly",
-            argv=(py, "scripts/maintenance/update_readme.py", "--check"),
+            argv=(py, "scripts/maintenance/update_docs.py", "--check"),
             timeout=60,
         ),
         Step(

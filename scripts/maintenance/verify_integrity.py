@@ -243,11 +243,11 @@ def main():
     print_header("Step 3b: Query Latency Regression Guard (optional)")
     results["Regression: Query Latency"] = run_query_latency_regression()
 
-    # 4. 문서 자동 업데이트 (Documentation)
-    print_header("Step 4: Documentation Update")
-    results["Docs: README Update"] = run_command(
-        ["python", "scripts/maintenance/update_readme.py", "--check"],
-        "README Auto-update",
+    # 4. 문서 드리프트 점검 (Documentation)
+    print_header("Step 4: Documentation Drift Check")
+    results["Docs: Drift Check"] = run_command(
+        ["python", "scripts/maintenance/update_docs.py", "--check"],
+        "Docs Drift Check",
     )
 
     # 5. 결과 요약 리포트

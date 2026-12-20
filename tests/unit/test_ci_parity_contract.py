@@ -139,6 +139,16 @@ def test_verify_requirements_runs_as_nightly_step() -> None:
     assert "scripts/maintenance/verify_requirements.py" in matches[0].argv
 
 
+def test_docs_drift_step_uses_unified_docs_sync() -> None:
+    """The nightly docs-drift check runs the unified docs sync (readme.md +
+    scripts/README.md + docs/README.md), not the readme-only tool."""
+    steps = ci_parity._build_steps()
+    matches = [s for s in steps if s.name == "docs-drift"]
+    assert len(matches) == 1
+    assert matches[0].group == "nightly"
+    assert "scripts/maintenance/update_docs.py" in matches[0].argv
+
+
 def test_demoted_checks_stay_out_of_gating_groups() -> None:
     """pip-audit (network/CVE churn), docs-drift (README cosmetics), and
     verify-requirements run nightly only. A push must not block on checks
