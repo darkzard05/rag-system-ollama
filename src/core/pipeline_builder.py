@@ -100,6 +100,10 @@ _preload_lock: asyncio.Lock | None = None
 _preload_loop: asyncio.AbstractEventLoop | None = None
 _preload_scheduled: bool = False
 _preload_task: asyncio.Task[None] | None = None
+# 스케줄된(또는 완료된) 프리로드의 대상 모델. 세션 선택 모델이 다르면
+# 재스케줄링해야 한다 — 프로세스당 1회 하드 가드는 비기본 모델 세션의
+# 첫 쿼리가 항상 콜드 스타트를 지불하게 한다.
+_preload_target_model: str | None = None
 # 사용자 작업 중 프리로드 단계 진입 시 idle 대기 간격/전체 데드라인(초).
 _PRELOAD_IDLE_POLL_S = 0.5
 _PRELOAD_IDLE_WAIT_DEADLINE_S = 120.0
@@ -120,8 +124,14 @@ async def _warmup_flashranker(ranker: Any) -> None:
     await asyncio.to_thread(ranker.rerank, request)
 
 
-async def _preload_model() -> None:
-    """임베딩·FlashRank·LLM을 프리로드합니다. 실패해도 앱을 중단하지 않으며 태스크 예외를 누출하지 않습니다."""
+async def _preload_model(model_name: str | None = None) -> None:
+    """임베딩·FlashRank·LLM을 프리로드합니다. 실패해도 앱을 중단하지 않으며 태스크 예외를 누출하지 않습니다.
+
+    ``model_name``은 LLM 프리로드 단계의 대상 모델(세션 선택 모델)이며,
+    생략 시 ``DEFAULT_OLLAMA_MODEL``입니다. 임베딩·FlashRank 단계는 세션과
+    무관하므로 기존대로 동작합니다.
+    """
+    target_model = model_name or DEFAULT_OLLAMA_MODEL
     try:
         from core.model_loader import ModelManager, bind_warmup_llm
 
@@ -160,8 +170,9 @@ async def _preload_model() -> None:
 
         def _abandon_preload() -> None:
             """데드라인 만료로 포기할 때 다음 스케줄링에서 재시도하게 한다."""
-            global _preload_scheduled
+            global _preload_scheduled, _preload_target_model
             _preload_scheduled = False
+            _preload_target_model = None
 
         if not await _wait_until_idle("임베딩"):
             _abandon_preload()
@@ -205,8 +216,8 @@ async def _preload_model() -> None:
         # bind_warmup_llm은 실제 생성과 같은 num_ctx를 포함해야 합니다. 옵션이
         # 다르면 Ollama가 첫 질의에서 모델을 재로드해 TTFT가 다시 ~10s 늘어납니다.
         # invoke는 블로킹 HTTP 호출이므로 to_thread로 실행해 이벤트 루프를 막지 않습니다.
-        async with coordinator.use_llm(model_name=DEFAULT_OLLAMA_MODEL):
-            llm = await ModelManager.get_llm(DEFAULT_OLLAMA_MODEL)
+        async with coordinator.use_llm(model_name=target_model):
+            llm = await ModelManager.get_llm(target_model)
             warm_llm = bind_warmup_llm(llm)
             # Serialize warmup against user inference on the same semaphore.
             # Without it, warmup and the first real query pile into one Ollama
@@ -216,20 +227,27 @@ async def _preload_model() -> None:
             async with ModelManager.inference_session():
                 await asyncio.to_thread(warm_llm.invoke, "warmup")
         logger.info("[RAG] [PRELOAD] LLM 워밍 추론 완료")
-        logger.info(f"[RAG] [PRELOAD] 모델 프리로드 완료: {DEFAULT_OLLAMA_MODEL}")
+        logger.info(f"[RAG] [PRELOAD] 모델 프리로드 완료: {target_model}")
     except Exception:
         logger.warning(
-            f"[RAG] [PRELOAD] 모델 프리로드 실패: {DEFAULT_OLLAMA_MODEL}",
+            f"[RAG] [PRELOAD] 모델 프리로드 실패: {target_model}",
             exc_info=True,
         )
 
 
-async def _schedule_model_preload() -> None:
-    """모델 프리로드 태스크를 1회만 스케줄링합니다. (이벤트 루프 변경 시 락 재생성)"""
+async def _schedule_model_preload(model_name: str | None = None) -> None:
+    """모델 프리로드 태스크를 대상 모델당 1회 스케줄링합니다. (이벤트 루프 변경 시 락 재생성)
+
+    ``model_name``은 프리로드할 LLM(세션 선택 모델)이며 생략 시 기본 모델입니다.
+    가드가 대상 모델 키잉이 아닌 프로세스/루프당 1회면 비기본 모델 세션이
+    영원히 프리로드되지 못합니다.
+    """
     # 테스트 환경(CI/유닛)에서는 pytest-asyncio가 테스트마다 이벤트 루프를 교체하므로
     # 프리로드 태스크가 루프 닫힘 시 모델별 Lock을 잡은 채 좌초되어 후속 테스트가
     # Lock.acquire에서 영원히 대기하는 데드락을 유발합니다.
-    global _preload_lock, _preload_loop, _preload_scheduled, _preload_task
+    global _preload_lock, _preload_loop, _preload_scheduled
+    global _preload_target_model, _preload_task
+    target_model = model_name or DEFAULT_OLLAMA_MODEL
     if is_test_env():
         logger.info("[RAG] [PRELOAD] 테스트 환경 — 프리로드 스킵")
         return
@@ -257,18 +275,27 @@ async def _schedule_model_preload() -> None:
         task = _preload_task
         if task is not None and not task.done():
             # Still running — on this loop or a live foreign one. Scheduling
-            # a second warmup would only duplicate work.
+            # a second warmup would only duplicate work. A different target
+            # model requested while this runs is picked up by the next
+            # scheduling call once this task finishes (eventual re-aim).
             return
-        if _preload_scheduled and scheduled_loop is current_loop:
-            # Already scheduled (and finished) on this loop: once per loop.
-            # A finished task on a since-closed loop must not block here —
-            # its cancellation never reset the flag, so fall through and
-            # schedule fresh on the new loop.
+        if (
+            _preload_scheduled
+            and scheduled_loop is current_loop
+            and _preload_target_model == target_model
+        ):
+            # Already scheduled (and finished) on this loop for THIS target:
+            # once per loop per model. A finished task on a since-closed loop
+            # must not block here — its cancellation never reset the flag, so
+            # fall through and schedule fresh on the new loop.
             return
         _preload_scheduled = True
+        _preload_target_model = target_model
         try:
-            _preload_task = asyncio.create_task(_preload_model())
+            _preload_task = asyncio.create_task(_preload_model(target_model))
         except Exception:
+            _preload_scheduled = False
+            _preload_target_model = None
             logger.warning("[RAG] [PRELOAD] 프리로드 태스크 생성 실패", exc_info=True)
 
 
@@ -794,8 +821,10 @@ class PipelineBuilder:
         if fresh_build:
             await self._invalidate_caches_on_index()
 
-        # 모델 프리로드 (1회성, 비차단 — 첫 쿼리 콜드 스타트 완화)
-        await _schedule_model_preload()
+        # 모델 프리로드 (세션 선택 모델 대상, 비차단 — 첫 쿼리 콜드 스타트 완화)
+        await _schedule_model_preload(
+            SessionManager.get("last_selected_model", session_id=self.session_id)
+        )
 
     async def _invalidate_caches_on_index(self) -> None:
         """신규 인덱싱 후 쿼리 캐시·grade 메모 무효화 (실패해도 커밋 차단 안 함)."""

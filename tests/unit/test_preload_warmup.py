@@ -156,6 +156,20 @@ async def test_preload_warmup_matches_generation_num_ctx(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_preload_warms_requested_model(monkeypatch):
+    """프리로드는 요청된(세션 선택) 모델을 웜한다 — 기본 모델 하드코딩 금지."""
+    recording_llm = _RecordingLLM()
+    _patch_model_manager(monkeypatch, recording_llm)
+
+    await pb._preload_model("custom-model-x")
+
+    ModelManager.get_llm.assert_awaited_with("custom-model-x")
+    assert len(recording_llm.invoke_calls) == 1
+    prompt, _kwargs = recording_llm.invoke_calls[0]
+    assert prompt == "warmup"
+
+
+@pytest.mark.asyncio
 async def test_preload_yields_when_user_is_generating(monkeypatch):
     """사용자 생성/빌드가 시작되면 프리로드는 모델 로드 전에 중단한다."""
     _patch_model_manager(monkeypatch, llm_fake=MagicMock())
