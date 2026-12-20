@@ -7,6 +7,7 @@
 """
 
 import asyncio
+import contextlib
 import copy
 import logging
 import re
@@ -20,9 +21,15 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.types import StreamWriter
 
 from api.schemas import AggregatedSearchResult, GraphState
-from common.config import GRADING_CONFIG, QUERY_CACHE_ENABLED, QUERY_CACHE_MIN_CONF
+from common.config import (
+    GRADING_CONFIG,
+    QUERY_CACHE_ENABLED,
+    QUERY_CACHE_MIN_CONF,
+    QUERY_CONDENSATION_CONFIG,
+)
 from common.constants import is_reference_section
 from common.query_signals import (
+    is_context_dependent,
     is_greeting_only,
     is_keyword_heavy_query,
     is_semantic_heavy_query,
@@ -85,10 +92,137 @@ async def _precompute_query_embedding(
     return [float(x) for x in vec]
 
 
+# --- query condensation (맥락 의존 후속 질의 → 독립 질의) -------------------
+# 게이트는 common.query_signals.is_context_dependent 단일 소유권이다 (인라인
+# 지시어 패턴 금지). 압축 실패는 원문 쿼리 폴백 — 검색을 절대 차단하지 않는다.
+
+# 압축 결과 상한: 독립 질의가 이보다 길면 프롬프트 팽창 신호이므로 절단한다.
+_CONDENSED_QUERY_MAX_CHARS = 500
+
+
+def _parse_condensed_query(text: str) -> str:
+    """LLM 압축 출력에서 첫 비어 있지 않은 줄을 따옴표 벗겨 반환한다."""
+    for line in text.splitlines():
+        candidate = line.strip().strip("\"'").strip()
+        if candidate:
+            return candidate[:_CONDENSED_QUERY_MAX_CHARS]
+    return ""
+
+
+def _recent_history_lines(sid: str, current_query: str) -> str:
+    """최근 대화 턴을 'User:/Assistant:' 텍스트 블록으로 조립한다.
+
+    현재 턴의 user 메시지(제출 경로가 그래프 호출 전에 추가)는 제외한다.
+    msg_type="general"만 대화로 본다 (build_error/build_progress/system
+    메시지는 대화가 아니다 — 폐지된 _get_recent_history와 동일 필터).
+    """
+    limit = int(QUERY_CONDENSATION_CONFIG.get("max_history_messages", 6))
+    max_chars = int(QUERY_CONDENSATION_CONFIG.get("max_content_chars", 400))
+    if limit <= 0:
+        return ""
+    raw = SessionManager.get_messages(session_id=sid)
+    pairs = [
+        m
+        for m in raw
+        if m.get("msg_type") == "general"
+        and m.get("role") in ("user", "assistant")
+        and str(m.get("content") or "").strip()
+    ]
+    current = current_query.strip()
+    while (
+        pairs
+        and pairs[-1].get("role") == "user"
+        and str(pairs[-1].get("content") or "").strip() == current
+    ):
+        pairs.pop()
+    pairs = pairs[-limit:]
+    lines: list[str] = []
+    for m in pairs:
+        who = "User" if m.get("role") == "user" else "Assistant"
+        content = str(m.get("content") or "").strip().replace("\n", " ")
+        if len(content) > max_chars:
+            content = content[:max_chars] + "..."
+        lines.append(f"{who}: {content}")
+    return "\n".join(lines)
+
+
+async def _condense_with_history(
+    llm: Any,
+    sid: str,
+    query: str,
+    *,
+    config: RunnableConfig,
+    writer: StreamWriter | None,
+) -> str:
+    """맥락 의존 후속 질의를 대화 히스토리 기반 독립 질의로 압축한다.
+
+    LLM 없음/히스토리 비어 있음/호출 실패/출력 이상 시 원문 쿼리를 반환한다
+    (폴백도 무음은 아니다 — 경고 로그를 남긴다). 압축 성공 시 raw→condensed를
+    INFO 로그로 관측 가능하게 한다.
+    """
+    if llm is None:
+        return query
+    history = _recent_history_lines(sid, query)
+    if not history:
+        return query
+    system = QUERY_CONDENSATION_CONFIG.get("system_message", "")
+    template = QUERY_CONDENSATION_CONFIG.get("human_message_template", "")
+    if not template:
+        return query
+    try:
+        prompt = (
+            f"{system}\n\n{template.format(history=history, query=query)}"
+            if system
+            else template.format(history=history, query=query)
+        )
+    except (KeyError, IndexError, ValueError) as e:
+        logger.warning(
+            f"[RAG] [PREPROCESS] 압축 프롬프트 조립 실패 — 원문 쿼리 사용: {e}"
+        )
+        return query
+    if writer is not None:
+        with contextlib.suppress(Exception):
+            await adispatch_custom_event(
+                "graph_status",
+                {"status": "질의를 맥락에 맞게 재구성 중..."},
+                config=config,
+            )
+    try:
+        from core.model_loader import ModelManager
+
+        async with ModelManager.inference_session():
+            cond_llm = (
+                llm.bind(
+                    reasoning=False,
+                    options={
+                        "think": False,
+                        "num_predict": int(
+                            QUERY_CONDENSATION_CONFIG.get("num_predict", 256)
+                        ),
+                        "temperature": float(
+                            QUERY_CONDENSATION_CONFIG.get("temperature", 0.0)
+                        ),
+                    },
+                )
+                if hasattr(llm, "bind")
+                else llm
+            )
+            result = await cond_llm.ainvoke(prompt)
+        text = result.content if hasattr(result, "content") else str(result)
+        condensed = _parse_condensed_query(str(text))
+        if condensed and condensed != query.strip():
+            logger.info("[RAG] [PREPROCESS] 질의 압축: %r -> %r", query, condensed)
+            return condensed
+        return query
+    except Exception as e:
+        logger.warning(f"[RAG] [PREPROCESS] 질의 압축 실패 — 원문 쿼리 사용: {e}")
+        return query
+
+
 async def preprocess(
     state: GraphState, config: RunnableConfig, *, writer: StreamWriter
 ) -> dict[str, Any]:
-    """의도 분류 및 캐시 확인을 수행합니다."""
+    """의도 분류, 맥락 의존 질의 압축, 캐시 확인을 수행합니다."""
     # [TIMING] 매 쿼리 시작 시 스테이지 누적 버퍼 초기화 (preprocess는 항상 최초 실행)
     _reset_stage_timings()
     _preprocess_op = _enter_stage(OperationType.QUERY_PROCESSING)
@@ -164,17 +298,37 @@ async def preprocess(
     )
     has_doc = bool(file_hash)
 
+    # [CONTEXT] 맥락 의존 후속 질의를 독립 질의로 압축한다 (query condensation).
+    # 파이프라인은 쿼리당 무상태다 — chat_history 채널은 operator.add 누적
+    # 버그로 폐지됐고(test_checkpoint_thread_cleanup이 부재를 고정), 대명사
+    # 질의("그거 더 설명해줘")는 원문만 검색돼 맥락이 유실됐다. 분류는
+    # query_signals.is_context_dependent 단일 소유권에 위임하고, 압축 결과는
+    # `input` 채널을 덮어써 retrieve/grade/generate와 쿼리 캐시 쓰기 경로
+    # (_generate가 state["input"] 사용)가 동일 키를 공유하게 한다. LLM 없음/
+    # 실패는 원문 폴백이라 기존 무상태 동작과 완전히 동일하다.
+    effective_query = query
+    if intent != "general" and QUERY_CONDENSATION_CONFIG.get("enabled", True):
+        cfg = config.get("configurable", {}) if config else {}
+        if is_context_dependent(query):
+            effective_query = await _condense_with_history(
+                cfg.get("llm"), sid, query, config=config, writer=writer
+            )
+
     if has_doc and intent != "general":
-        query_embedding = await _precompute_query_embedding(config, query)
+        query_embedding = await _precompute_query_embedding(config, effective_query)
 
     if QUERY_CACHE_ENABLED and has_doc:
         await _ensure_query_cache_embedder()
         try:
             # D17 — cache key namespaced by file_hash so cross-document queries
             # can't collide; the model segment prevents cross-model answer reuse.
+            # The condensed query keys the cache (when condensation fired) so
+            # the same raw follow-up under a different conversation context
+            # cannot reuse another context's answer; the write path in
+            # _generate reads state["input"], which carries the same value.
             cache_key = _query_cache_key(
                 file_hash,
-                query,
+                effective_query,
                 query_cache_model(sid),
                 query_cache_embedder(sid),
             )
@@ -203,6 +357,10 @@ async def preprocess(
 
     return {
         "intent": intent,
+        # [CONTEXT] 압축이 발화한 턴은 독립 질의로 채널을 갱신한다 (미발화
+        # 턴은 원문과 동일 값 — 무상태 회귀 없음). 선언된 input 채널이라
+        # 스키마 커버리지 게이트의 부분집합 계약을 만족한다.
+        "input": effective_query,
         "is_cached": is_cached,
         "cached_response": cached_response,
         "cached_citations": cached_citations,
@@ -210,8 +368,10 @@ async def preprocess(
         # [최적화-01] retrieve 노드가 재임베딩 없이 재사용할 선계산 쿼리 벡터.
         "query_embedding": query_embedding,
         # 초단문 쿼리(<5자)는 그레이더 과해석(오타/타 문서에서의 환각) 위험이 커
-        # strict 모드로 다룬다. grade_documents에서 활용한다.
-        "short_query": len(query) < 5,
+        # strict 모드로 다룬다. grade_documents에서 활용한다. 압축이 발화한
+        # 턴은 검색에 실제로 쓰이는 질의 길이를 본다 (모호 해소 후 strict 대상
+        # 아님).
+        "short_query": len(effective_query) < 5,
         # 턴 시작 시 이전 턴의 재작성 쿼리 잔재 제거 (reset_or_append 리듀서의 리셋 신호)
         "search_queries": [],
         # 턴 시작 시 이전 턴의 검색 문서 잔재 제거 (B7: retrieve_and_rerank/grade가
