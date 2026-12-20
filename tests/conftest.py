@@ -113,14 +113,6 @@ def _reset_session_manager_per_test():
 
 
 @pytest.fixture
-def mock_llm():
-    """Returns a mock LLM for testing."""
-    from unittest.mock import MagicMock
-
-    return MagicMock()
-
-
-@pytest.fixture
 def session_context():
     return f"test_session_{uuid.uuid4().hex[:8]}"
 
