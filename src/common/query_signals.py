@@ -51,6 +51,33 @@ def is_greeting_only(query: str) -> bool:
     return not _has_content(rest)
 
 
+# 맥락 의존(지시/대명사) 신호 — query condensation 게이트.
+# 한국어 지시어는 조사 결합("그거에", "이것들")이 일반적이라 단어 경계 대신
+# 부분 문자열로 매칭하고, 라틴 대명사는 오탐(리터럴 단어 안의 "it" 등) 방지를
+# 위해 단어 경계를 필수로 한다.
+_ANAPHORA_KO_RE = re.compile(
+    r"그것|그거|그건|그 부분|거기|이것|이거|이건|저거|저건|저것"
+)
+_ANAPHORA_LATIN_RE = re.compile(
+    r"\b(?:it|that|those|they|them)\b|aforementioned|above-mentioned",
+    re.IGNORECASE,
+)
+
+
+def is_context_dependent(query: str) -> bool:
+    """질의가 검색에 대화 맥락을 필요로 할 가능성이 있으면 True.
+
+    대명사/지시어 신호만 본다 (생략형 후속 질의는 v1 범위 밖). 의도적으로
+    재현(recall) 편향이다: 불필요한 압축(위양성)은 자기완결 질의를 그대로
+    반환하는 LLM 호출 1회 비용에 그치지만, 맥락 의존 질의의 미탐지는 후속
+    질의의 맥락 유실(검색 품질 저하)을 조용히 일으킨다. 분류 소유권은 이
+    모듈 단일 출처이며 preprocess는 반드시 여기에 위임한다 (인라인 복사 금지).
+    """
+    if not query or not query.strip():
+        return False
+    return bool(_ANAPHORA_KO_RE.search(query) or _ANAPHORA_LATIN_RE.search(query))
+
+
 def _is_bare_identifier(query: str) -> bool:
     """Return True for a single, whitespace-free technical identifier token.
 

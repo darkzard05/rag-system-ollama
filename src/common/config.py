@@ -412,6 +412,7 @@ GRADE_PROMPT_CONFIG: dict = _prompts_config.get("grade", {})
 VERIFY_PROMPT_CONFIG: dict = _prompts_config.get("verify", {})
 GENERATE_PROMPT_CONFIG: dict = _prompts_config.get("generate", {})
 GENERATION_VALIDATION_CONFIG: dict = _prompts_config.get("generation_validation", {})
+QUERY_CONDENSATION_CONFIG: dict = _prompts_config.get("query_condensation", {})
 
 # --- 6. 보안 및 캐시 (Security & Global Cache) ---
 _cache_security_config = _config.get("cache_security", {})

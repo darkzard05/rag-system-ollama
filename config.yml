@@ -321,6 +321,36 @@ rag:
         2. 컨텍스트에 없는 정보를 추측하여 답변했는가?
         3. 인용된 내용이 실제 컨텍스트와 일치하는가?
 
+    # 7. 질의 압축 (query condensation — 맥락 의존 후속 질의 → 독립 질의)
+    # 그래프는 쿼리당 무상태다(chat_history 채널 폐지 — operator.add 누적
+    # 버그, test_checkpoint_thread_cleanup이 부재를 고정). 대명사 후속 질의
+    # ("그거 더 설명해줘")는 원문만 검색되어 맥락이 유실된다. preprocess는
+    # 순수 분류기(common.query_signals.is_context_dependent)가 발화한 쿼리에
+    # 한해 LLM 압축을 수행한다 — 자기완결 질의에는 LLM 호출 비용이 0이고,
+    # 압축 실패/LLM 없음은 원문 쿼리로 폴백해 검색을 절대 차단하지 않는다.
+    query_condensation:
+      enabled: true
+      system_message: "당신은 대화형 QA의 검색 쿼리 재작성 전문가입니다."
+      human_message_template: |
+        [최근 대화]
+        {history}
+
+        [현재 질문]
+        {query}
+
+        [작업]
+        현재 질문을 대화 없이도 이해할 수 있는 독립 질문으로 재작성하세요.
+        - 현재 질문이 이미 자기완결적이라면 그대로 반환하세요.
+        - 대명사/지시어/생략(예: "그것", "위에 나온 부분")만 지시식으로 풀어내세요.
+        - 대화에 없는 새 정보나 질문을 추가하지 마세요.
+        - 재작성된 질문 한 줄만 출력하고, 인용부호나 설명은 붙이지 마세요.
+      # 대화 히스토리 메시지 수 상한 (user/assistant, 현재 턴 질문 제외).
+      max_history_messages: 6
+      # 메시지당 본문 절단 길이 — 긴 답변의 prefill 팽창 방지.
+      max_content_chars: 400
+      num_predict: 256
+      temperature: 0.0
+
     # 2. 문서 평가(grading) 설정 (Todo 4 — FlashRank 실측 분포 기반, 근거: .omo/evidence/task-4-rag-answer-quality.md)
     grading:
       # FlashRank(sigmoid) short-circuit 임계값 — max_rerank_score가 이 값 이상이면 LLM grade 생략.
