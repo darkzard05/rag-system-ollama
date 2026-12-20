@@ -116,6 +116,9 @@ python -m pytest tests/integration/test_pipeline_build_once.py
 #   python scripts/verification/verify_full_pipeline.py
 # Stream tail / citation gates:
 #   python scripts/measure_tail.py && python scripts/verify_citation_tail.py && python scripts/gate_tail.py
+# Key-docs drift check / unified sync (readme.md + scripts/README.md + docs/README.md):
+#   python scripts/maintenance/update_docs.py --check   # nightly docs-drift gate command
+#   python scripts/maintenance/update_docs.py --write   # converge after adding/renaming scripts or docs
 
 # CI also enforces (see .github/workflows/ci.yml)
 bandit -r src/ -ll

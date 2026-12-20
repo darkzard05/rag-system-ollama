@@ -31,7 +31,7 @@
 
 ### 🛡️ **Reliability & Integrity**
 <!-- TEST_COUNTS_START -->
-- **515 unit test files** (plus 32 integration test files) covering Graph Flow, RAG Orchestration, Document Processing, Advanced Citations, concurrency, and streaming.
+- **539 unit test files** (plus 32 integration test files) covering Graph Flow, RAG Orchestration, Document Processing, Advanced Citations, concurrency, and streaming.
 - **CI-enforced integrity:** `ruff check`, `ruff format --check`, `mypy src`, `bandit`, and 32 integration test files (auth/ownership/PDF/SSE). Unit coverage is reported by the test gate but does not block merges.
 <!-- TEST_COUNTS_END -->
 - **Ghosting-Free UI:** Advanced `st.fragment` and `st.empty` placeholder management prevents visual glitches during real-time streaming.
@@ -117,7 +117,7 @@ python scripts/gate_tail.py
 python scripts/maintenance/verify_integrity.py
 ```
 
-CI gating runs `ruff`, `mypy`, `bandit`, and the integration tests under `tests/integration/`. The unit gate reports coverage without a blocking floor. `pip-audit`, requirements verification, and the README drift check run nightly as non-gating checks.
+CI gating runs `ruff`, `mypy`, `bandit`, and the integration tests under `tests/integration/`. The unit gate reports coverage without a blocking floor. `pip-audit`, requirements verification, and the docs drift check (`scripts/maintenance/update_docs.py --check` over readme.md, scripts/README.md, and docs/README.md) run nightly as non-gating checks; run `update_docs.py --write` to converge them.
 
 Install the local hooks once per clone so the pre-push gate (same commands as CI) runs on every push: after `pip install -r requirements/ci-tools.txt`, run `git config core.hooksPath .githooks`. The tracked `.githooks/pre-push` refuses refspecs that do not target the checked-out HEAD, then delegates to the pre-push gates; `.githooks/pre-commit` delegates to the pre-commit hooks.
 
