@@ -129,3 +129,69 @@ class TestRunInBackgroundWorker:
             callback = mock_future.add_done_callback.call_args[0][0]
 
             callback(mock_future)
+
+    def test_callback_surfaces_worker_body_error_as_build_error(self):
+        # D4: status_logs는 UI가 렌더링하지 않으므로, 워커 본체 실패는
+        # build_error 타임라인 메시지로 표면화되어야 한다.
+        mock_ctx = MagicMock()
+        mock_ctx.session_id = "test_sid"
+        mock_future = MagicMock()
+        mock_future.result.side_effect = RuntimeError("async task failed")
+
+        with (
+            patch(
+                "streamlit.runtime.scriptrunner.get_script_run_ctx",
+                return_value=mock_ctx,
+            ),
+            patch("common.async_worker.AsyncWorker") as mock_worker_cls,
+            patch("common.async_worker.request_session_rerun", return_value=True),
+        ):
+            mock_worker = MagicMock()
+            mock_worker.submit.return_value = mock_future
+            mock_worker_cls.return_value = mock_worker
+
+            run_in_background_worker(AsyncMock(), "test_sid")
+            callback = mock_future.add_done_callback.call_args[0][0]
+
+            from core.session import SessionManager
+
+            SessionManager.reset()
+            callback(mock_future)
+
+            messages = SessionManager.get_messages("test_sid")
+            build_errors = [m for m in messages if m.get("msg_type") == "build_error"]
+            assert len(build_errors) == 1
+            assert (
+                "백그라운드 작업 중 오류가 발생했습니다" in build_errors[0]["content"]
+            )
+
+    def test_callback_surfaces_rerun_failure_as_build_error(self):
+        # D4: rerun 요청 실패(세션 미발견)도 build_error 메시지로 표면화된다.
+        mock_ctx = MagicMock()
+        mock_ctx.session_id = "test_sid"
+        mock_future = MagicMock()
+
+        with (
+            patch(
+                "streamlit.runtime.scriptrunner.get_script_run_ctx",
+                return_value=mock_ctx,
+            ),
+            patch("common.async_worker.AsyncWorker") as mock_worker_cls,
+            patch("common.async_worker.request_session_rerun", return_value=False),
+        ):
+            mock_worker = MagicMock()
+            mock_worker.submit.return_value = mock_future
+            mock_worker_cls.return_value = mock_worker
+
+            run_in_background_worker(AsyncMock(), "test_sid")
+            callback = mock_future.add_done_callback.call_args[0][0]
+
+            from core.session import SessionManager
+
+            SessionManager.reset()
+            callback(mock_future)
+
+            messages = SessionManager.get_messages("test_sid")
+            build_errors = [m for m in messages if m.get("msg_type") == "build_error"]
+            assert len(build_errors) == 1
+            assert "페이지를 새로고침해 주세요" in build_errors[0]["content"]

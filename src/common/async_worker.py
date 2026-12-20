@@ -173,9 +173,19 @@ def run_in_background_worker(coro: Awaitable[Any], session_id: str) -> None:
                     SessionManager.set("is_swapping_model", False, ctx.session_id)
                     SessionManager.set("is_generating_answer", False, ctx.session_id)
                     detail = f"{type(e).__name__}: {e}"[:200]
-                    SessionManager.add_status_log(
+                    surface_msg = (
                         "백그라운드 작업 완료 후 화면 갱신에 실패했습니다. "
-                        f"페이지를 새로고침해 주세요. ({detail})",
+                        f"페이지를 새로고침해 주세요. ({detail})"
+                    )
+                    SessionManager.add_status_log(
+                        surface_msg, session_id=ctx.session_id
+                    )
+                    # status_logs는 UI가 렌더링하지 않으므로(D4), 실제 표면은
+                    # build_error 타임라인 메시지다 (main.py QA/업로드 에러와 동일 패턴).
+                    SessionManager.add_message(
+                        "assistant",
+                        surface_msg,
+                        msg_type="build_error",
                         session_id=ctx.session_id,
                     )
                 except Exception as inner:
@@ -186,9 +196,15 @@ def run_in_background_worker(coro: Awaitable[Any], session_id: str) -> None:
                 from core.session import SessionManager
 
                 SessionManager.set_session_id(ctx.session_id)
-                SessionManager.add_status_log(
-                    "백그라운드 작업 중 오류가 발생했습니다: "
-                    f"{str(worker_error)[:200]}",
+                surface_msg = (
+                    f"백그라운드 작업 중 오류가 발생했습니다: {str(worker_error)[:200]}"
+                )
+                SessionManager.add_status_log(surface_msg, session_id=ctx.session_id)
+                # status_logs는 렌더링되지 않으므로 build_error 메시지로 표면화.
+                SessionManager.add_message(
+                    "assistant",
+                    surface_msg,
+                    msg_type="build_error",
                     session_id=ctx.session_id,
                 )
             except Exception as inner:
