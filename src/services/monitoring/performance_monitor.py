@@ -356,7 +356,6 @@ class PerformanceMonitor:
         self._enable_memory = enable_memory_tracking
         self._response_tracker = ResponseTimeTracker()
         self._memory_monitor = MemoryMonitor()
-        self._token_counter = TokenCounter()
         self._operations: list[OperationMetrics] = []
         self._max_operations = 10000
 
@@ -405,22 +404,6 @@ class PerformanceMonitor:
                 self._response_tracker.record_duration(
                     metrics.operation_type, metrics.duration_seconds
                 )
-
-    # ========================================================================
-    # Manual Recording
-    # ========================================================================
-
-    def record_response_time(
-        self, operation_type: OperationType, duration_seconds: float
-    ) -> None:
-        """
-        Manually record response time.
-
-        Args:
-            operation_type: Type of operation
-            duration_seconds: Duration in seconds
-        """
-        self._response_tracker.record_duration(operation_type, duration_seconds)
 
     # ========================================================================
     # Statistics Retrieval
@@ -729,36 +712,3 @@ def get_performance_monitor() -> PerformanceMonitor:
                 logger.debug("[Monitor] [Init] Global PerformanceMonitor created")
 
     return _global_monitor
-
-
-# ============================================================================
-# Convenience Functions
-# ============================================================================
-
-
-def track_operation(
-    operation_type: OperationType, metadata: dict[str, Any] | None = None
-):
-    """
-    Track an operation using global monitor.
-
-    Usage:
-        with track_operation(OperationType.LLM_INFERENCE) as op:
-            # do work
-            op.tokens = 150
-
-    Args:
-        operation_type: Type of operation
-        metadata: Optional metadata
-
-    Returns:
-        Context manager
-    """
-    return get_performance_monitor().track_operation(operation_type, metadata)
-
-
-def record_response_time(
-    operation_type: OperationType, duration_seconds: float
-) -> None:
-    """Record response time to global monitor."""
-    get_performance_monitor().record_response_time(operation_type, duration_seconds)
