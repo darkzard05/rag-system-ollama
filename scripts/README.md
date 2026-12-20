@@ -38,7 +38,6 @@ python scripts/benchmarks/total_rag_perf.py
 | **`benchmark_aggregator.py`** | 벤치마크 결과 취합 | 보고서 집계 자료 |
 | **`compare_qwen_models.py`** | Qwen 모델 간 지연/품질 비교 | 모델별 벤치마크 비교표 |
 | **`compare_chunking_methods.py`** | Recursive vs 현재 설정(시맨틱/chonkie) 청킹 비교 | 청크 수·길이·토큰 p95 비교표 |
-| **`bench_params.py`** | 공용 벤치마크 상수 | (모듈, 직접 실행 아님) |
 
 > 과거 일회성 벤치마크(`benchmark_parallel_retrieval`, `benchmark_serialization`, `benchmark_streaming_sim`, `benchmark_ttft`, `test_retriever_leak` 등)는 `scripts/benchmarks/archive/`에 보관되어 있습니다.
 
