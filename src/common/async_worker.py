@@ -10,7 +10,6 @@ Usage::
 
     worker = AsyncWorker()                          # singleton
     future = worker.submit(some_coroutine())        # non-blocking
-    result = worker.run_sync(some_coroutine())      # blocking
 """
 
 from __future__ import annotations
@@ -88,22 +87,6 @@ class AsyncWorker:
         if not self._loop.is_running():
             raise RuntimeError("AsyncWorker event loop is not running")
         return asyncio.run_coroutine_threadsafe(coro, self._loop)
-
-    def run_sync(self, coro: Any) -> Any:
-        """Submit a coroutine and **block** until it completes.
-
-        Useful when the caller is on a synchronous thread (e.g. Streamlit's
-        main thread) and needs the result before proceeding.
-        """
-        future = self.submit(coro)
-        return future.result()
-
-    def shutdown(self) -> None:
-        """Gracefully stop the event loop and join the background thread."""
-        if self._loop.is_running():
-            self._loop.call_soon_threadsafe(self._loop.stop)
-        self._thread.join(timeout=5)
-        logger.info("[ASYNC_WORKER] Event loop stopped")
 
 
 def request_session_rerun(session_id: str) -> bool:
