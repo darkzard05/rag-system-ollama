@@ -1,9 +1,17 @@
-"""OPT-02: 프로세스 전역 프리웜 1회 + Ollama 모델 목록 TTL 캐시 검증."""
+"""OPT-02: 프로세스 전역 프리웜 라이프사이클 + Ollama 모델 목록 TTL 캐시 검증.
+
+프리웜 가드는 "제출 1회 = 완료" 일회성이 아니라 상태 기계다: running 중
+중복 제출 금지, 양보/경합 시 유한 백오프 재시도, 유휴 VRAM 언로드 후 re-arm.
+모두 프로세스 전역(st.cache_resource) 상태에서 관찰 가능해야 한다.
+"""
 
 from __future__ import annotations
 
 import inspect
-from unittest.mock import MagicMock, patch
+import time
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
 
 import src.main as main_module
 
@@ -73,27 +81,102 @@ def test_clear_available_models_cache_forces_refetch() -> None:
 
 
 def test_warmup_guard_is_process_global_not_session_scoped() -> None:
-    """프리웜 1회 가드는 session_state가 아니라 프로세스 전역 리소스 캐시여야 한다."""
-    source = inspect.getsource(main_module._trigger_global_warmup_once)
-    assert "_async_worker.submit" in source
-    assert "_warmup_submitted" not in source
-    assert hasattr(main_module._trigger_global_warmup_once, "clear"), (
-        "st.cache_resource 싱글턴이어야 프로세스 단위 1회가 보장된다"
+    """프리웜 상태는 session_state가 아니라 프로세스 전역 리소스 캐시여야 한다."""
+    assert hasattr(main_module._warmup_lifecycle, "clear"), (
+        "st.cache_resource 싱글턴이어야 프로세스 단위 상태가 보장된다"
     )
+    trigger_source = inspect.getsource(main_module._trigger_global_warmup)
+    assert "_async_worker.submit" in trigger_source
+    assert "_warmup_submitted" not in trigger_source
     main_source = inspect.getsource(main_module)
     assert 'st.session_state.get("_warmup_submitted"' not in main_source
 
 
-def test_warmup_guard_submits_once_across_sessions() -> None:
-    """clear 후 두 번 호출해도 submit은 1회만 발생한다."""
-    main_module._trigger_global_warmup_once.clear()
-    with patch.object(main_module, "_async_worker") as worker:
-        worker.submit.side_effect = lambda coro: coro.close()
-        main_module._trigger_global_warmup_once()
-        main_module._trigger_global_warmup_once()
+def test_warmup_guard_submits_once_while_running_then_rearms() -> None:
+    """running 중 중복 제출은 막고, needs-rearm(언로드 후)은 재제출을 허용한다."""
+    main_module._warmup_lifecycle.clear()
+    state = main_module._warmup_lifecycle()
+    state["status"] = "pending"
+    try:
+        with patch.object(main_module, "_async_worker") as worker:
+            worker.submit.side_effect = lambda coro: coro.close()
+            main_module._trigger_global_warmup()  # pending -> running, submit 1
+            main_module._trigger_global_warmup()  # running -> skip
+            assert worker.submit.call_count == 1
+            state["status"] = "needs-rearm"
+            main_module._trigger_global_warmup()  # needs-rearm -> running, submit 2
+            assert worker.submit.call_count == 2
+    finally:
+        main_module._warmup_lifecycle.clear()
 
-    assert worker.submit.call_count == 1
-    main_module._trigger_global_warmup_once.clear()
+
+@pytest.mark.asyncio
+async def test_warmup_retry_completes_after_transient_yields(monkeypatch) -> None:
+    """1회 양보/yield는 영구 포기가 아니다: 백오프 재시도 후 완료로 수렴한다."""
+    monkeypatch.setattr(main_module, "_WARMUP_RETRY_BACKOFF_S", (0.0, 0.0, 0.0))
+    outcomes = iter(["yielded", "ollama_down", "completed"])
+
+    async def fake_attempt() -> str:
+        return next(outcomes)
+
+    monkeypatch.setattr(main_module, "_warmup_models", fake_attempt)
+    main_module._warmup_lifecycle.clear()
+    state = main_module._warmup_lifecycle()
+    state["status"] = "running"  # 트리거가 설정한 상태로 간주
+    try:
+        await main_module._warmup_with_retry()
+        assert state["status"] == "completed"
+    finally:
+        main_module._warmup_lifecycle.clear()
+
+
+@pytest.mark.asyncio
+async def test_warmup_retry_budget_exhaustion_marks_aborted(monkeypatch) -> None:
+    """예산 소진 시 aborted를 남기고 종료한다 (이후 re-arm으로 재제출 가능)."""
+    monkeypatch.setattr(main_module, "_WARMUP_RETRY_BACKOFF_S", (0.0, 0.0))
+    attempts = 0
+
+    async def fake_attempt() -> str:
+        nonlocal attempts
+        attempts += 1
+        return "yielded"
+
+    monkeypatch.setattr(main_module, "_warmup_models", fake_attempt)
+    main_module._warmup_lifecycle.clear()
+    state = main_module._warmup_lifecycle()
+    state["status"] = "running"
+    try:
+        await main_module._warmup_with_retry()
+        assert state["status"] == "aborted"
+        assert attempts == 3  # backoff 2개 -> 시도 3회
+    finally:
+        main_module._warmup_lifecycle.clear()
+
+
+def test_idle_vram_unload_rearms_warmup() -> None:
+    """유휴 VRAM 언로드 완료 후 status가 needs-rearm이 되고 다음 트리거가 재제출한다."""
+    from core.session import SessionManager
+
+    SessionManager.reset()
+    main_module._warmup_lifecycle.clear()
+    state = main_module._warmup_lifecycle()
+    state["status"] = "completed"  # 프리웜이 모델을 올려둔 상태
+    try:
+        with patch("core.model_loader.ModelManager.clear_vram", new_callable=AsyncMock):
+            main_module._check_windows_integrity(uptime_seconds=3600.0)
+            deadline = time.monotonic() + 5.0
+            while state["status"] != "needs-rearm" and time.monotonic() < deadline:
+                time.sleep(0.05)
+        assert state["status"] == "needs-rearm", (
+            "clear_vram 완료 콜백이 프리워밍 re-arm 상태를 설정해야 한다"
+        )
+        with patch.object(main_module, "_async_worker") as worker:
+            worker.submit.side_effect = lambda coro: coro.close()
+            main_module._trigger_global_warmup()
+            assert worker.submit.call_count == 1
+    finally:
+        main_module._warmup_lifecycle.clear()
+        SessionManager.reset()
 
 
 def test_model_list_cache_is_process_global_core_ttl() -> None:

@@ -140,6 +140,13 @@ def _check_windows_integrity(uptime_seconds: float | None = None):
                 from common.async_worker import AsyncWorker
                 from core.model_loader import ModelManager
 
+                # 언로드 완료 시 프리워밍을 re-arm한다: 프로세스당 1회 제출
+                # 가드만 있으면 재방문 사용자의 첫 질의가 콜드 스타트를 다시
+                # 지불한다(clear_vram이 keep_alive=0으로 명시 언로드하므로).
+                # 언로드 자체는 유지하고(유휴 VRAM 반납이 목적), 재워밍은
+                # 다음 rerun(사용자 재접속)에서 재제출한다 — 즉각 재제출이
+                # 아니라야 언로드/리로드 쓰래싱을 만들지 않는다.
+                _warmup_state = _warmup_lifecycle()
                 _unload_fut = AsyncWorker().submit(ModelManager.clear_vram())
 
                 def _log_unload_done(fut):
@@ -151,6 +158,7 @@ def _check_windows_integrity(uptime_seconds: float | None = None):
                         )
                     else:
                         logger.info("[SYSTEM] [CLEANUP] 유휴 VRAM 언로드 완료")
+                        _warmup_state["status"] = "needs-rearm"
 
                 _unload_fut.add_done_callback(_log_unload_done)
         except Exception as ue:
@@ -435,12 +443,18 @@ from ui.session_sync import StreamlitSessionSync
 SessionManager.set_ui_sync(StreamlitSessionSync())
 
 
-async def _warmup_models() -> None:
-    """사용자 상호작용 발생 시 즉각 양보하는 안전한 백그라운드 프리워밍."""
+async def _warmup_models() -> str:
+    """사용자 상호작용 발생 시 즉각 양보하는 안전한 백그라운드 프리워밍 (1회 시도).
+
+    ``core._loaders.WarmupOutcome`` 값 중 하나를 반환한다: "completed",
+    "yielded"(상호작용 감지/코어 양보), "ollama_down", "contended",
+    "failed"(코어 예외), "skipped"(테스트 환경). 재시도는
+    ``_warmup_with_retry``가 이 결과로 결정한다.
+    """
     from common.config import is_test_env
 
     if is_test_env():
-        return
+        return "skipped"
 
     # 2.5초 대기를 100ms 단위 폴링으로 분할해 사용자 상호작용을 즉시 감지한다.
     # 프리로드/모델 로드가 첫 질의를 막지 않도록 업로드·빌드·생성 시작 시 중단.
@@ -453,30 +467,79 @@ async def _warmup_models() -> None:
             "is_generating_answer",
         ):
             logger.info("[WARMUP] 사용자 상호작용 감지 — 프리워밍 즉시 중단")
-            return
+            return "yielded"
 
     from core.model_loader import _warmup_models as _core_warmup
 
     try:
-        await _core_warmup()
+        return await _core_warmup()
     except Exception as e:
         logger.debug(f"[WARMUP] warmup interrupted or failed: {e}")
+        return "failed"
 
 
-# [WARMUP] 프로세스(서버) 단위 1회 프리웜.
+# [WARMUP] 프로세스(서버) 단위 프리웜 라이프사이클.
 # Streamlit은 스크립트 rerun 시 모듈 최상위 코드를 새 모듈 네임스페이스에서
 # 재실행하고, 새 탭/새로고침은 별도 세션(st.session_state)을 만든다. 따라서
-# 모듈 전역 변수나 세션 플래그는 프로세스 단위 보장이 안 된다(세션마다 프리웜이
-# 재제출되어 MAX_CONCURRENT_INFERENCE=1 락을 점유, 첫 질의가 대기). 프로세스
-# 전역인 st.cache_resource 싱글턴을 1회 제출 가드로 사용한다.
+# 모듈 전역 변수나 세션 플래그는 프로세스 단위 보장이 안 된다. 프로세스
+# 전역인 st.cache_resource 싱글턴을 상태 보관소로 사용한다.
+#
+# "제출 1회 = 완료" 일회성 가드는 양보/중단/슬롯 경합 시 프리웜을 프로세스
+# 생애 영구 소진시켜 첫 질의가 콜드 스타트를 지불하게 하고, 유휴 VRAM
+# 언로드(clear_vram) 후에는 재워밍 경로가 전혀 없었다. 일회성 가드 대신
+# 상태 기계로 변경: pending/needs-rearm/aborted → (재)제출,
+# running/completed → 스킵.
+_WARMUP_RETRY_BACKOFF_S = (2.0, 4.0, 8.0, 16.0, 30.0, 30.0, 30.0, 30.0, 30.0)
+
+
 @st.cache_resource(show_spinner=False)
-def _trigger_global_warmup_once() -> bool:
-    """서버 라이프사이클당 정확히 1회만 프리웜을 제출합니다."""
-    coro = _warmup_models()
+def _warmup_lifecycle() -> dict[str, Any]:
+    """프로세스 전역 프리워밍 상태: {"status": str, "lock": threading.Lock}.
+
+    status 전이: pending → running → completed | aborted; 유휴 VRAM 언로드
+    완료 시 스윕이 needs-rearm을 설정한다. lock은 스크립트 스레드들 사이의
+    check-then-set 경쟁(두 세션 동시 rerun)을 막는다.
+    """
+    return {"status": "pending", "lock": threading.Lock()}
+
+
+async def _warmup_with_retry() -> None:
+    """프리워밍이 완료되거나 예산 소진까지 유한 백오프로 재시도합니다.
+
+    1회 양보(사용자 상호작용/Ollama 미연결/추론 슬롯 경합)는 영구 포기가
+    아니다: 백오프 후 다시 확인해 유휴가 되면 웜한다. 예산 소진 시
+    "aborted" 상태를 남기고 종료하며, 이후 re-arm(유휴 VRAM 언로드 등)이
+    재제출할 수 있다.
+    """
+    state = _warmup_lifecycle()
+    outcome = "failed"
+    for attempt in range(len(_WARMUP_RETRY_BACKOFF_S) + 1):
+        outcome = await _warmup_models()
+        if outcome in ("completed", "skipped"):
+            state["status"] = "completed"
+            return
+        if attempt < len(_WARMUP_RETRY_BACKOFF_S):
+            await asyncio.sleep(_WARMUP_RETRY_BACKOFF_S[attempt])
+    state["status"] = "aborted"
+    logger.info(
+        "[WARMUP] 프리워밍 재시도 예산 소진 (마지막 결과: %s) — 이후 첫 쿼리에서 로드됨",
+        outcome,
+    )
+
+
+def _trigger_global_warmup() -> bool:
+    """상태당 프리웜을 최대 1회 제출합니다 (re-arm 시 재제출)."""
+    state = _warmup_lifecycle()
+    with state["lock"]:
+        if state["status"] in ("running", "completed"):
+            return True
+        state["status"] = "running"
+    coro = _warmup_with_retry()
     try:
         _async_worker.submit(coro)
     except Exception as e:
         coro.close()  # 미제출 코루틴의 "never awaited" 경고 방지
+        state["status"] = "pending"
         logger.warning(f"[WARMUP] 모델 프리웜 실패 — 첫 쿼리에서 로드됨: {e}")
     return True
 
@@ -1380,7 +1443,7 @@ def main() -> None:
         SessionManager.set("is_first_run", False)
 
     # [FIX-DEFER-WARMUP] 첫 프레임 UI(온보딩 가이드 패널 포함)가 완벽히 그려진 후 유휴 시간에 프리웜 실행
-    _trigger_global_warmup_once()
+    _trigger_global_warmup()
     logger.debug(
         "[PERF] main(): TOTAL first paint complete in %.3fs",
         time.perf_counter() - _t_main,
