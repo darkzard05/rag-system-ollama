@@ -9,7 +9,7 @@ F4 검증: Ollama 인지형 리소스 퇴출 폴백.
 common.config 를 모두 스텁 — 실 모델/네트워크/GPU 호출 없이 CI 에서 green 이어야 함.
 """
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -61,6 +61,55 @@ async def test_baseline_no_cuda_no_eviction(monkeypatch):
         pool = _make_pool()
         result = await pool.check_vram_pressure()
     assert result is False
+
+
+# ---------------------------------------------------------------------------
+# F6: torch 미임포트 상태 — reserved는 정의상 0이므로 검사는 스킵(콜드 임포트 회피)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_skip_cuda_check_when_torch_not_imported(monkeypatch):
+    """torch가 sys.modules에 없으면 CUDA 압력 검사는 스킵된다.
+
+    회귀 배경: 체크가 콜드 `import torch`(~5s 실측)를 직렬화시켜 첫 모델
+    빌드/임베더 프리워밍을 지연시켰다. 미임포트 상태에서 reserved는
+    정의상 0(할당자 부재)이라 검사 결과는 항상 "압력 없음"과 동일하다.
+    """
+    import sys
+
+    monkeypatch.delitem(sys.modules, "torch", raising=False)
+    monkeypatch.delitem(sys.modules, "torch.cuda", raising=False)
+    pool = _make_pool()
+    with patch.object(pool, "_evict_one") as evict:
+        result = await pool.check_vram_pressure()
+    assert result is False
+    evict.assert_not_called()
+    assert "torch" not in sys.modules, "check must not cold-import torch"
+
+
+@pytest.mark.asyncio
+async def test_cuda_pressure_fires_when_torch_present():
+    """torch가 이미 임포트된 상태에서는 CUDA 압력 경로가 기존대로 발동한다 (스킵 쌍)."""
+    import torch  # noqa: F401 — presence guarantee
+
+    pool = _make_pool()
+    fake_props = MagicMock()
+    fake_props.total_memory = 1000 * 1024 * 1024  # 1000 MB
+    with (
+        patch("torch.cuda.is_available", return_value=True),
+        patch("torch.cuda.current_device", return_value=0),
+        patch("torch.cuda.get_device_properties", return_value=fake_props),
+        patch("torch.cuda.memory_reserved", return_value=950 * 1024 * 1024),  # 95%
+        patch("core.resource_manager.eviction_allowed", return_value=True),
+        # AsyncMock (patch.object default for async methods) — awaiting the
+        # mock consumes its coroutine; a side_effect lambda returning a
+        # coroutine would leak it un-awaited under AsyncMock semantics.
+        patch.object(pool, "_evict_one", new_callable=AsyncMock) as evict,
+    ):
+        result = await pool.check_vram_pressure()
+    assert result is True
+    evict.assert_awaited_once()
 
 
 # ---------------------------------------------------------------------------

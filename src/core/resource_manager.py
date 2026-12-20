@@ -418,23 +418,33 @@ class ModelPool(BaseResourcePool[Any]):
         # 서로 다른 모듈 객체를 볼 수 있어 패치가 누수된다).
 
         try:
-            import torch
-            import torch.cuda
+            # torch.cuda.memory_reserved는 이 프로세스에서 torch가 임포트되기
+            # 이전에는 정의상 0(할당자가 존재하지 않음)이라 이 검사는 발동할
+            # 수 없다. 그런데 콜드 torch 임포트(~5s 실측)가 직렬화되어 첫 모델
+            # 빌드/프리워밍(임베더 stage)을 지연시켰므로, 미임포트 상태에서는
+            # 검사 자체를 건너뛴다. 호스트 RAM 폴백 경로는 torch와 무관하다.
+            if "torch" in sys.modules:
+                import torch
+                import torch.cuda
 
-            if torch.cuda.is_available():
-                device = torch.cuda.current_device()
-                total = torch.cuda.get_device_properties(device).total_memory / (
-                    1024**2
-                )
-                reserved = torch.cuda.memory_reserved(device) / (1024**2)
-                if (reserved / total) * 100 > 90:
-                    if not eviction_allowed(self.name):
-                        return False
-                    logger.warning(
-                        "[ModelPool] VRAM pressure detected. Triggering eviction."
+                if torch.cuda.is_available():
+                    device = torch.cuda.current_device()
+                    total = torch.cuda.get_device_properties(device).total_memory / (
+                        1024**2
                     )
-                    await self._evict_one()
-                    return True
+                    reserved = torch.cuda.memory_reserved(device) / (1024**2)
+                    if (reserved / total) * 100 > 90:
+                        if not eviction_allowed(self.name):
+                            return False
+                        logger.warning(
+                            "[ModelPool] VRAM pressure detected. Triggering eviction."
+                        )
+                        await self._evict_one()
+                        return True
+            else:
+                logger.debug(
+                    "[ModelPool] torch 미임포트 — CUDA 압력 검사 스킵 (reserved=0)"
+                )
         except Exception as e:
             logger.warning(f"VRAM check failed: {e}")
 
