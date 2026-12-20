@@ -1,0 +1,300 @@
+"""Korean/English codebase hygiene: reject stray CJK/kana/Cyrillic contamination.
+
+Background
+----------
+A manual audit found 15 sites across ``src/``, ``scripts/`` and ``tests/``
+where Japanese/Chinese characters had been embedded *inside* Korean comments,
+docstrings and messages (generation artifacts, not content): ``렌더済``,
+``컴파일済``, ``좌표なし``, ``압력閾値``, ``逐차``, ``...付与``,
+``Reference見出``, ``포함済み``, ``회避``, ``错误地``. They were fixed in
+``4d569ad``. Nothing stopped them from being introduced — or re-introduced —
+again, so this gate pins the fix.
+
+What counts as "foreign" (the actual contamination vectors)
+-----------------------------------------------------------
+- CJK ideographs (Extension A / Unified / Compatibility / supplementary) —
+  Chinese or Japanese kanji slipped into Korean prose.
+- Hiragana / Katakana (+ phonetic extensions / supplement) — Japanese kana.
+- Cyrillic — Russian and similar.
+
+Deliberately NOT flagged, because this repo legitimately uses them and flagging
+would be a false positive:
+- Greek letters (β, λ, σ, Δ) used as scientific / mathematical notation in
+  quoted paper excerpts and docs.
+- CJK punctuation (``, 、。「」『』``, U+3000–U+303F) used in regexes and quotes.
+- Fullwidth forms, emoji, arrows, middle dots, and all Latin / Hangul text.
+
+Scan scope
+----------
+Every tracked text file (``git ls-files``) EXCEPT:
+- ``reports/``    — dated historical report artifacts (frozen snapshots).
+- ``tests/data/`` — evaluation corpus (quoted external text).
+- this detector module itself — it legitimately embeds the pinned snapshots and
+  the reconstructed pre-fix fixtures below, so it would trip its own scanner.
+- binary / non-text extensions.
+- files that are not valid UTF-8 (e.g. the UTF-16-encoded
+  ``docs/api/openapi.json``): this gate polices UTF-8 text, and mis-encoded
+  files are skipped rather than mangled into false positives.
+
+Allowlist: exact character-set snapshot
+---------------------------------------
+Three files intentionally contain foreign scripts (the Japanese prompt-injection
+defense regex in ``_generate.py`` and two multilingual test fixtures). Instead of
+blanket-exempting them, this gate PINS the exact set of foreign characters each
+one may contain (``ALLOWED_FOREIGN_CHARS``). Consequences:
+- New contamination inside an allowlisted file (a character outside the pinned
+  set) fails the build.
+- Silently dropping intentional content from an allowlisted file (the pinned set
+  no longer matches, including the file going clean) also fails, so a stale or
+  abused allowlist entry cannot hide a regression.
+Legitimately changing one of those files requires updating the snapshot here —
+a deliberate, reviewable step.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+# This detector module (repo-relative, forward slashes). It embeds foreign
+# characters on purpose (pinned snapshots + pre-fix fixtures) and must not be
+# flagged by its own scanner.
+_SELF = "tests/unit/test_text_hygiene_gate.py"
+
+# Path prefixes excluded from the scan (historical artifacts / corpus data).
+_EXCLUDED_PREFIXES = ("reports/", "tests/data/")
+
+# Binary / non-text extensions are never read as text.
+_BINARY_EXTENSIONS = frozenset(
+    {
+        ".pdf",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".ico",
+        ".bmp",
+        ".webp",
+        ".woff",
+        ".woff2",
+        ".ttf",
+        ".otf",
+        ".eot",
+        ".so",
+        ".dll",
+        ".dylib",
+        ".exe",
+        ".pyd",
+        ".pyc",
+        ".pyo",
+        ".zip",
+        ".gz",
+        ".bz2",
+        ".xz",
+        ".7z",
+        ".rar",
+        ".tar",
+        ".mp3",
+        ".mp4",
+        ".wav",
+        ".avi",
+        ".mov",
+        ".webm",
+        ".pdb",
+        ".bin",
+        ".dat",
+        ".db",
+        ".sqlite",
+        ".pickle",
+        ".pkl",
+        ".npy",
+        ".npz",
+        ".pt",
+        ".pth",
+        ".onnx",
+        ".safetensors",
+    }
+)
+
+# Foreign-script ranges: CJK ideographs, kana, Cyrillic. See module docstring
+# for what is intentionally excluded (Greek math, CJK punctuation, fullwidth).
+_FOREIGN_RANGES = (
+    (0x3400, 0x4DBF),  # CJK Extension A
+    (0x4E00, 0x9FFF),  # CJK Unified Ideographs
+    (0xF900, 0xFAFF),  # CJK Compatibility Ideographs
+    (0x20000, 0x2FFFF),  # CJK Extensions B–F and beyond
+    (0x3040, 0x309F),  # Hiragana
+    (0x30A0, 0x30FF),  # Katakana
+    (0x31F0, 0x31FF),  # Katakana Phonetic Extensions
+    (0x1B000, 0x1B0FF),  # Kana Supplement
+    (0x0400, 0x04FF),  # Cyrillic
+    (0x0500, 0x052F),  # Cyrillic Supplement
+)
+
+
+def _is_foreign(ch: str) -> bool:
+    cp = ord(ch)
+    return any(lo <= cp <= hi for lo, hi in _FOREIGN_RANGES)
+
+
+def foreign_chars_in(text: str) -> frozenset[str]:
+    """Return the distinct foreign-script characters present in *text*."""
+    return frozenset(ch for ch in text if _is_foreign(ch))
+
+
+def _read_utf8_or_none(path: Path) -> str | None:
+    """Return *path*'s contents decoded as UTF-8, or ``None`` when it is not
+    valid UTF-8 text (e.g. a UTF-16-encoded file). Non-UTF-8 files are out of
+    scope for this gate and the caller skips them.
+
+    Decoding strictly (never ``errors="replace"``) is deliberate: replacing bad
+    bytes would *mangle* a UTF-16 file into spurious characters and manufacture
+    false positives, whereas skipping it keeps the scan honest.
+    """
+    try:
+        return path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+# Pinned allowlist: repo-relative path -> exact set of foreign characters the
+# file may contain. These are the intentional Japanese prompt-injection defense
+# patterns and the multilingual test fixtures. Snapshots verified against the
+# tree at the time of writing; update (after review) only when one of these
+# files legitimately changes.
+_ALLOWED_FOREIGN_CHARS: dict[str, frozenset[str]] = {
+    "src/core/graph/_generate.py": frozenset(
+        "こってにのをシステトプムロン上以効従指無示視記降"
+    ),
+    "tests/unit/test_greeting_signal_gate.py": frozenset("адеиклмр"),
+    "tests/unit/test_injection_defense.py": frozenset(
+        "いくさしだてのを上回指無示答視記"
+    ),
+}
+
+
+def _tracked_text_files() -> list[str]:
+    """Tracked file paths (forward slashes), via git so scratch/ignored files
+    (repomix dumps, brainstorm/, caches) are never scanned."""
+    out = subprocess.run(
+        ["git", "-c", "core.quotePath=false", "ls-files", "-z"],
+        cwd=str(ROOT),
+        capture_output=True,
+        check=True,
+    ).stdout.decode("utf-8", errors="replace")
+    return [p for p in out.split("\0") if p]
+
+
+def _locate(text: str, found: frozenset[str]) -> str:
+    """First few ``line L col C 'ch'`` positions of foreign chars (message aid)."""
+    out: list[str] = []
+    for i, line in enumerate(text.splitlines(), 1):
+        for j, ch in enumerate(line, 1):
+            if ch in found:
+                out.append(f"line {i} col {j} {ch!r}")
+                if len(out) >= 5:
+                    return "; ".join(out) + "; ..."
+    return "; ".join(out)
+
+
+def _scan() -> tuple[list[str], list[str]]:
+    """Scan the tracked tree.
+
+    Returns ``(violations, snapshot_mismatches)`` where:
+    - ``violations``: non-allowlisted files containing foreign characters.
+    - ``snapshot_mismatches``: allowlisted files whose foreign-character set
+      drifted from the pinned snapshot (added, removed, or file went clean).
+    """
+    violations: list[str] = []
+    mismatches: list[str] = []
+    for path in _tracked_text_files():
+        norm = path.replace("\\", "/")
+        if norm == _SELF or norm.startswith(_EXCLUDED_PREFIXES):
+            continue
+        if Path(norm).suffix.lower() in _BINARY_EXTENSIONS:
+            continue
+        text = _read_utf8_or_none(ROOT / norm)
+        if text is None:
+            continue  # not valid UTF-8 text (e.g. UTF-16): out of scope
+        found = foreign_chars_in(text)
+        if norm in _ALLOWED_FOREIGN_CHARS:
+            expected = _ALLOWED_FOREIGN_CHARS[norm]
+            if found != expected:
+                added = "".join(sorted(found - expected))
+                removed = "".join(sorted(expected - found))
+                mismatches.append(
+                    f"{norm}: foreign-char snapshot drift "
+                    f"(added={added!r}, removed={removed!r}; "
+                    f"pinned={''.join(sorted(expected))!r})"
+                )
+        elif found:
+            violations.append(
+                f"{norm}: unexpected foreign characters "
+                f"{''.join(sorted(found))!r} @ {_locate(text, found)}"
+            )
+    return violations, mismatches
+
+
+def test_no_stray_foreign_characters() -> None:
+    """The tracked tree carries no CJK/kana/Cyrillic outside the pinned allowlist.
+
+    This is the regression gate: a Korean comment that slips a ``済``/``逐``/
+    ``見出``-style character (or an allowlisted file gaining a new one) fails here.
+    """
+    violations, mismatches = _scan()
+    assert not violations and not mismatches, (
+        "Stray CJK/kana/Cyrillic contamination in a Korean/English codebase.\n"
+        + "\n".join(f"  - {m}" for m in violations + mismatches)
+        + "\nFix: replace with Korean wording. If the foreign script is truly "
+        "intentional, pin its exact character set in ALLOWED_FOREIGN_CHARS "
+        "after review (do not blanket-exempt the file)."
+    )
+
+
+# --- Prove the scanner catches the real past mistakes (pre-fix 4d569ad) ------
+# Each fragment is a verbatim slice of a line that existed BEFORE the fix; the
+# scanner must flag the named contamination character. This pins the gate against
+# the exact shapes that shipped, so the rule cannot be narrowed into silence.
+_PAST_MISTAKES: list[tuple[str, str]] = [
+    ("각 probe는 렌더済", "済"),  # _generate.py (was "렌더済")
+    ("컴파일済 패턴 고정", "済"),  # text_utils.py
+    ("호출부가 좌표なし로 남기게 한다", "な"),  # document_hydrator.py
+    ("VRAM·RAM 압력閾値", "閾"),  # resource_manager.py
+    ("(逐차 per-item wait_for", "逐"),  # semantic_chunker.py
+    ("...付与: 발췌원 trailing", "付"),  # chat_references.py
+    ("Reference見出 + 발췌/페이지", "見"),  # chat_references.py
+    ("베이스라인 포함済み", "済"),  # main.css
+    ("ONNX 이슈 회避를 위해", "避"),  # embedding_perf.py
+    ("rather than错误地 raising", "错"),  # test_coord_cache_read_failure.py
+    ("저hit율)逐차 per-item", "逐"),  # test_perf_chunk_embed.py
+    ("모두 비면 見出 없이 False", "見"),  # test_reference_list.py
+    ("Reference 見出이 없습니다", "見"),  # test_ui_components.py
+]
+
+
+@pytest.mark.parametrize(("fragment", "contamination_char"), _PAST_MISTAKES)
+def test_scanner_catches_past_contamination(
+    fragment: str, contamination_char: str
+) -> None:
+    found = foreign_chars_in(fragment)
+    assert contamination_char in found, (
+        f"scanner failed to catch {contamination_char!r} in pre-fix fragment "
+        f"{fragment!r} (found={sorted(found)!r})"
+    )
+
+
+def test_scanner_ignores_korean_english_math_and_punctuation() -> None:
+    """No false positives on the symbols/notations this repo legitimately uses:
+    Hangul, Latin, Greek math letters, CJK punctuation, fullwidth, emoji/arrows.
+    """
+    clean = (
+        "안녕하세요 hello world 12345 — "  # Hangul + Latin + em dash
+        "β1 = 0.9, ΔscrollTop, λ, σ "  # Greek scientific notation
+        "→ ✅ · … 。、「」『』 "  # arrows / emoji / midot / CJK punctuation
+        "ＡＢＣ１２３"  # fullwidth forms (out of scope)
+    )
+    assert foreign_chars_in(clean) == frozenset()
