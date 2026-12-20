@@ -7,7 +7,6 @@ line-length = 88
 exclude = [
     "scripts",
     "tests",
-    "reproduce_concurrency.py",
     ".git",
     ".mypy_cache",
     ".ruff_cache",
