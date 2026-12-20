@@ -782,7 +782,7 @@ section[role="dialog"] > div {
    조상이 필요한 이유: main.css는 head 선두 주입이라 단일 속성 셀렉터가
    뒤따르는 emotion 단일 클래스와 동점에서 진다. 조상 한정(0,2,0)으로
    이기며, 전역 button 규칙 금지(상단 C8 경고) 및 우선순위 강제 선언 0건
-   (hygiene 게이트)을 준수한다. 사용 testID는 모두 베이스라인 포함済み.
+   (hygiene 게이트)을 준수한다. 사용 testID는 모두 베이스라인 포함됨.
    1.60 DOM: button[data-testid] > div > p(라벨).
    밑줄은 버튼 전체가 아니라 파란 발췌 span에만 건다: 버튼 레벨 밑줄은
    버튼 기본 글자색(흰색 계열)을 따라가지만, span 레벨 밑줄은 span 자체의

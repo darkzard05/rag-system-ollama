@@ -296,7 +296,7 @@ def test_ordered_view_fallback_tolerates_malformed_doc_section_and_page() -> Non
 
 
 def test_empty_documents_returns_false() -> None:
-    """문서/인용이 모두 비면 見出 없이 False."""
+    """문서/인용이 모두 비면 헤더 없이 False."""
     ok, st_mock = _render([])
     assert ok is False
     st_mock.markdown.assert_not_called()

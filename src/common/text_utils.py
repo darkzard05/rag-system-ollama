@@ -183,7 +183,7 @@ def count_tokens_rough(text: str) -> int:
 
     # 1. ASCII 문자(영어, 숫자, 기본 기호, 공백) 개수 파악
     # OPT-1: 모듈 상수 _RE_ASCII 재사용 — 호출마다 패턴 문자열을 넘기면
-    # re 내부 캐시 조회 + findall 결과 리스트 할당이 반복되므로 컴파일済 패턴 고정.
+    # re 내부 캐시 조회 + findall 결과 리스트 할당이 반복되므로 컴파일된 패턴 고정.
     ascii_chars = len(_RE_ASCII.findall(text))
 
     # 2. 비ASCII(한글, 한자 등) 문자 개수 파악

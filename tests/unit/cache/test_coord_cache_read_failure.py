@@ -80,7 +80,7 @@ def test_t2_missing_page_returns_empty_without_raise(manager: Any) -> None:
     """T2: a legitimately-absent page returns ``{}`` / ``None`` and does NOT raise.
 
     The impl returns an empty result (no DB row) — the public wrapper must pass
-    that through silently rather than错误地 raising.
+    that through silently rather than erroneously raising.
     """
 
     async def _empty_batch_impl(

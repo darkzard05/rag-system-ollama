@@ -30,7 +30,7 @@ def _extract_pages_words_sync(
     ``requests``는 ``(page_num, chunk_bbox)`` 순서 리스트이며, 반환도 동일 순서의
     ``coords | None`` 리스트다. 동일 페이지가 bbox만 달리해 중복 요청돼도 open은
     1회이며 페이지 읽기만 반복한다. bbox 추출이 비면 전체 페이지로 폴백하고,
-    그래도 비면 ``None``을 반환해 호출부가 좌표なし로 남기게 한다.
+    그래도 비면 ``None``을 반환해 호출부가 좌표 없이 남기게 한다.
     """
     import pymupdf as fitz  # lazy: Rect/예외 타입용으로만 사용
 

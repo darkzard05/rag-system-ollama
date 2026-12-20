@@ -45,7 +45,7 @@ class TestChatUI(unittest.TestCase):
             str(call.args[0]) for call in mock_st.markdown.call_args_list if call.args
         ]
         assert any("Reference" in t for t in markdown_texts), (
-            "Reference 見出이 없습니다."
+            "Reference 헤더가 없습니다."
         )
 
         buttons = mock_st.button.call_args_list

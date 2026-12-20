@@ -117,7 +117,7 @@ def get_effective_inference_bound(configured: int | None = None) -> int:
 # ----------------------------------------------------------------------------
 # LRU 풀(BaseResourcePool, ModelPool, RetrieverPool, ClientPool) + 퇴출 정책.
 # eviction-order(가장 오래된 unpinned 1개) / pin 참조카운트 / bytes 계산식
-# (ntotal*d*4 + IVF/HNSW 오버헤드) / VRAM·RAM 압력閾値·단일문서 no-evict·
+# (ntotal*d*4 + IVF/HNSW 오버헤드) / VRAM·RAM 압력 임계값·단일문서 no-evict·
 # CUDA 정리 훅을 변경 없이 유지한다. 구 resource_pools 의 Live-forwarder
 # (_resource_manager_module/_LiveOllamaFlag 등)는 dedup 제거 — 본 모듈의
 # 정규 바인딩(ENABLE_OLLAMA_PRESSURE_FALLBACK/_host_pressure_exceeded/

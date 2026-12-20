@@ -104,7 +104,7 @@ def normalize_excerpt(text: object, max_chars: int = 500) -> str:
         return ""
     collapsed = _RE_COLLAPSE_WS.sub(" ", _strip_markdown_for_label(text)).strip()
     if len(collapsed) > max_chars:
-        # 절단 경계의 마침표 런을 접은 뒤 ...付与: 발췌원 trailing "..."와
+        # 절단 경계의 마침표 런을 접은 뒤 ...부여: 발췌원 trailing "..."와
         # 겹쳐 "...." 이중 말줄임이 되지 않도록 한다 (P5).
         cut = _RE_TRAILING_DOTS.sub("", collapsed[:max_chars].rstrip())
         return (cut if cut else collapsed[:max_chars].rstrip()) + "..."
@@ -135,7 +135,7 @@ def render_reference_list(
     max_rows: int = 5,
     excerpt_chars: int = 80,
 ) -> bool:
-    """문서별 한 줄 요약 링크 목록: Reference見出 + 발췌/페이지 단일 행.
+    """문서별 한 줄 요약 링크 목록: Reference 헤더 + 발췌/페이지 단일 행.
 
     인용이 있으면 ``ordered_reference_entries`` 순서를 사용해 행 번호를
     인라인 ``[n]`` 배지와 일치시키고, 없으면 문서 입력 순서(관련도 순)를

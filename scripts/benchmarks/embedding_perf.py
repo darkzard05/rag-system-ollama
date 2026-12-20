@@ -88,7 +88,7 @@ async def run_benchmark():
             else:
                 from langchain_huggingface import HuggingFaceEmbeddings
 
-                # BGE-M3의 경우 ONNX 이슈 회避를 위해 backend 강제 지정
+                # BGE-M3의 경우 ONNX 이슈 회피를 위해 backend 강제 지정
                 model_kwargs = {
                     "device": "cuda" if torch.cuda.is_available() else "cpu"
                 }

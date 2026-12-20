@@ -1084,7 +1084,7 @@ def _apply_ctx_guard(
             )
         # rerank_score 내림차순(최상위 문서 우선) 사본에서 낮은 점수 문서부터 제거.
         # OPT-1: 제거 횟수 k에 대한 이진 탐색 — 선형 스캔과 동일한 최소 k를
-        # O(log R)회 재카운트로 찾는다 (R = 최종 제거 수). 각 probe는 렌더済
+        # O(log R)회 재카운트로 찾는다 (R = 최종 제거 수). 각 probe는 렌더된
         # 블록을 재사용하므로 재렌더·재해시는 없다.
         ranked = sorted(
             docs,
