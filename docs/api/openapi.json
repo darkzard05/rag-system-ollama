@@ -3,35 +3,97 @@
   "info": {
     "title": "RAG System API",
     "description": "Ollama와 LangGraph 기반의 고도화된 RAG 시스템 API",
-    "version": "2.0.0",
-    "x-sse-events": {
-      "order": [
-        "status",
-        "message",
-        "thought",
-        "sources",
-        "citations_add",
-        "citations",
-        "metrics",
-        "end"
-      ],
-      "citations_add": {
-        "items": "array",
-        "base_index": "int",
-        "arr_len": "int",
-        "attempt": "int"
-      },
-      "policies": {
-        "session_mismatch": 400,
-        "query_max_chars": 4000,
-        "pdf_invalid": 400,
-        "pdf_max_bytes": 52428800,
-        "scan_fallback_limit": 200,
-        "owner_first": "403 before 404"
-      }
-    }
+    "version": "2.0.0"
   },
   "paths": {
+    "/api/v1/login": {
+      "post": {
+        "summary": "Login",
+        "description": "사용자 이름/비밀번호로 접근 토큰을 발급합니다.",
+        "operationId": "login_api_v1_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/logout": {
+      "post": {
+        "summary": "Logout",
+        "description": "현재 접근 토큰을 무효화하고, 제공된 세션을 비활성화합니다.\n\nThe response is uniform whatever session_id is supplied: the\npresented credential is always the caller's own and is revoked\nfirst; a session owned by someone else is silently left alone\n(never deleted, never confirmed) so the status code cannot oracle\nsession existence or ownership, and probing a foreign id cannot\nkeep the caller's token alive.",
+        "operationId": "logout_api_v1_logout_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/LogoutRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Request"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/health": {
       "get": {
         "summary": "Health Check",
@@ -43,6 +105,193 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/stats": {
+      "get": {
+        "summary": "Get System Stats",
+        "description": "시스템 전체 통계 및 세션 정보를 반환합니다. (관리자 전용)",
+        "operationId": "get_system_stats_api_v1_admin_stats_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/query": {
+      "post": {
+        "summary": "Query Rag",
+        "description": "인증된 세션 컨텍스트에서 질의를 수행합니다.",
+        "operationId": "query_rag_api_v1_query_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-session-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Session-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/stream_query": {
+      "post": {
+        "summary": "Stream Query Rag",
+        "description": "인증된 세션에 대해 실시간 스트리밍(SSE) 응답을 제공합니다.\n\nSSE 이벤트 타입 (7종, canonical order):\n  - ``status``   → payload ``{\"message\": str, \"node\": str | None}``\n  - ``message``  → payload ``{\"content\": str}``\n  - ``thought``  → payload ``{\"content\": str}``\n  - ``sources``  → payload ``{\"documents\": [...]}``\n  - ``citations_add`` → payload ``{\"items\": [...], \"base_index\": int, \"arr_len\": int, \"attempt\": int}``\n  - ``citations``→ payload ``{\"citations\": [...]}``\n  - ``metrics``  → payload ``{\"metrics\": {...}}``\n모든 스트림은 ``event: end`` (payload ``{\"status\": \"done\"}``)로 종료됩니다.",
+        "operationId": "stream_query_rag_api_v1_stream_query_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-session-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Session-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/session/{session_id}": {
+      "delete": {
+        "summary": "Delete Session",
+        "description": "특정 세션의 데이터를 삭제하고 메모리를 해제합니다. (소유자만 가능)",
+        "operationId": "delete_session_api_v1_session__session_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }
@@ -91,97 +340,11 @@
         ]
       }
     },
-    "/api/v1/query": {
-      "post": {
-        "summary": "Query Rag",
-        "description": "인증된 세션 컨텍스트에서 질의를 수행합니다.",
-        "operationId": "query_rag_api_v1_query_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/QueryRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/QueryResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/stream_query": {
-      "post": {
-        "summary": "Stream Query Rag",
-        "description": "인증된 세션에 대해 실시간 스트리밍(SSE) 응답을 제공합니다.\n\nSSE events (7, canonical order): status/message/thought/sources/citations_add/citations/metrics, then event:end {status:done}. citations_add payload: {items, base_index, arr_len, attempt}. Policies: X-Session-ID mismatch->400, query>4000 chars->400, PDF magic-byte invalid->400, PDF>50MB->413, owner-first 403 before 404, scan fallback cap 200.",
-        "operationId": "stream_query_rag_api_v1_stream_query_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/QueryRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/session/{session_id}": {
-      "delete": {
-        "summary": "Delete Session",
-        "description": "특정 세션의 데이터를 삭제하고 메모리를 해제합니다.",
-        "operationId": "delete_session_api_v1_session__session_id__delete",
+    "/api/v1/pdf/{file_hash}": {
+      "get": {
+        "summary": "Serve Pdf",
+        "description": "file_hash로 저장된 PDF 문서를 반환합니다.\n\n브라우저 PDF 뷰어에서 #page=N 으로 페이지 이동을 지원합니다.\n인증이 필요하며, 경로 주입 공격을 방지합니다.",
+        "operationId": "serve_pdf_api_v1_pdf__file_hash__get",
         "security": [
           {
             "HTTPBearer": []
@@ -189,12 +352,12 @@
         ],
         "parameters": [
           {
-            "name": "session_id",
+            "name": "file_hash",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "title": "Session Id"
+              "title": "File Hash"
             }
           }
         ],
@@ -219,28 +382,6 @@
           }
         }
       }
-    },
-    "/api/v1/admin/stats": {
-      "get": {
-        "summary": "Get System Stats",
-        "description": "시스템 전체 통계 및 세션 정보를 반환합니다.",
-        "operationId": "get_system_stats_api_v1_admin_stats_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      }
     }
   },
   "components": {
@@ -249,7 +390,7 @@
         "properties": {
           "file": {
             "type": "string",
-            "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           },
           "session_id": {
@@ -287,6 +428,43 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "LoginRequest": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "password": {
+            "type": "string",
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "LoginRequest",
+        "description": "로그인 요청 스키마"
+      },
+      "LogoutRequest": {
+        "properties": {
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          }
+        },
+        "type": "object",
+        "title": "LogoutRequest",
+        "description": "로그아웃 요청 스키마 (세션 ID는 선택)"
       },
       "QueryRequest": {
         "properties": {
@@ -370,6 +548,41 @@
         "title": "QueryResponse",
         "description": "질의 응답 스키마"
       },
+      "TokenResponse": {
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "title": "Access Token"
+          },
+          "token_type": {
+            "type": "string",
+            "title": "Token Type",
+            "default": "bearer"
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In",
+            "default": 3600
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "access_token"
+        ],
+        "title": "TokenResponse",
+        "description": "인증 토큰 응답 스키마"
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -393,6 +606,13 @@
           "type": {
             "type": "string",
             "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
           }
         },
         "type": "object",
