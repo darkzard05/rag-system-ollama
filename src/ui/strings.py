@@ -23,11 +23,6 @@ from pathlib import Path
 _LANG_VAR: ContextVar[str] = ContextVar("ui_lang", default="en")
 
 
-def get_lang() -> str:
-    """Active UI language for the current context."""
-    return _LANG_VAR.get()
-
-
 def set_lang(lang: str) -> None:
     """Switch the active UI language (current context only)."""
     _LANG_VAR.set(lang)
