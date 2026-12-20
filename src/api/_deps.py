@@ -309,30 +309,6 @@ def _release_session_owner(session_id: str, snapshot: tuple[Any, ...] | None) ->
         return True
 
 
-def _unbind_session_owner(session_id: str, user_id: str) -> bool:
-    """본인 소유로 바인딩된 세션 항목만 해제한다 (거부된 업로드 정리용)."""
-    with _owners_lock:
-        entry = _session_owners.get(session_id)
-        if entry is None or entry[0] != user_id:
-            return False
-        del _session_owners[session_id]
-        return True
-
-
-def _unbind_file_owner(file_hash: str, user_id: str) -> bool:
-    """본인 소유권만 파일 소유자 집합에서 제거한다 (집합이 비면 항목 제거)."""
-    with _owners_lock:
-        entry = _file_owners.get(file_hash)
-        if entry is None or user_id not in entry[2]:
-            return False
-        remaining = entry[2] - {user_id}
-        if remaining:
-            _file_owners[file_hash] = (entry[0], entry[1], remaining)
-        else:
-            del _file_owners[file_hash]
-        return True
-
-
 def _file_owner_entry(file_hash: str) -> _FileOwnerEntry | None:
     """파일 소유권 항목 스냅샷 (없으면 None). 읽기 전용."""
     with _owners_lock:
