@@ -77,8 +77,6 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-_GENERIC_STREAMING_MSG = "An error occurred while generating the answer."
-
 # 원시 예외 서명 → (i18n 키, 재시도 가능 여부) 매핑. cause 텍스트는 활성 로케일로
 # t()가 호출 시점에 해석한다(단일 언어 하드코딩 금지 — F5 i18n 우회 수정).
 # (signature_substring, cause_i18n_key, retryable)

@@ -6,7 +6,8 @@ import pytest
 
 from core.session import SessionManager
 from ui.components import streaming_core as sc
-from ui.components.streaming import _GENERIC_STREAMING_MSG, friendly_error_message
+from ui.components.streaming import friendly_error_message
+from ui.strings import t
 
 
 def test_content_generator_error_not_overwritten_by_finally():
@@ -54,5 +55,5 @@ def test_content_generator_error_not_overwritten_by_finally():
 def test_korean_stream_errors_keep_specific_cause(message: str, expected: str) -> None:
     """Korean timeout/limit errors must not collapse to the generic fallback."""
     result = friendly_error_message(RuntimeError(message))
-    assert result != _GENERIC_STREAMING_MSG
+    assert result != t("stream_err_generic")
     assert expected in str(result).lower()

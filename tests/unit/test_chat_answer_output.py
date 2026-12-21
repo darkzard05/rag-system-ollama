@@ -14,7 +14,7 @@ from unittest.mock import patch
 from langchain_core.documents import Document
 
 from core.session import SessionManager
-from ui.components.streaming import _GENERIC_STREAMING_MSG
+from ui.strings import t
 
 
 def _fake_chunk(
@@ -228,7 +228,7 @@ def test_streaming_error_generic_message():
     msg_id = _drive_turn(sid, _stream)
     msg = _target_message(sid, msg_id)
 
-    assert msg["error"] == _GENERIC_STREAMING_MSG
+    assert msg["error"] == t("stream_err_generic")
     assert "boom" not in msg["error"]
     assert msg["msg_type"] == "general"
     assert SessionManager.get("is_generating_answer", True, sid) is False

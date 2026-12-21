@@ -17,10 +17,10 @@ os.environ.setdefault("IS_CI_TEST", "true")
 
 sys.path.append(str(Path(__file__).parent.parent.parent / "src"))
 
-from streamlit.testing.v1 import AppTest  # noqa: E402
+from streamlit.testing.v1 import AppTest
 
-from common.config import MSG_PDF_VIEWER_NO_FILE  # noqa: E402
-from ui.components.viewer import render_pdf_area  # noqa: E402
+from ui.components.viewer import render_pdf_area
+from ui.strings import t
 
 _VIEWER_SMOKE = str(Path(__file__).parent / "_viewer_smoke.py")
 
@@ -44,4 +44,4 @@ class TestViewerFragmentStructure(unittest.TestCase):
             f"빈 상태 렌더에서 예외가 발생하면 안 됨: {at.exception}"
         )
         assert len(at.info) == 1, "빈 상태 뷰어는 안내 st.info 하나만 렌더해야 함"
-        assert str(at.info[0].value) == MSG_PDF_VIEWER_NO_FILE
+        assert str(at.info[0].value) == t("viewer_no_pdf")

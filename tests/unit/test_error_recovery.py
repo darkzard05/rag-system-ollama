@@ -22,9 +22,9 @@ from unittest.mock import patch
 
 from ui.components.streaming import (
     _ERROR_SIGNATURES,
-    _GENERIC_STREAMING_MSG,
     friendly_error_message,
 )
+from ui.strings import t
 
 
 class TestFriendlyErrorMessageCoverage:
@@ -43,7 +43,7 @@ class TestFriendlyErrorMessageCoverage:
         exc = TimeoutError("Request timed out after 30s")
         result = friendly_error_message(exc)
         # 현재: 제네릭 메시지를 반환하므로 실패
-        assert result != _GENERIC_STREAMING_MSG, (
+        assert result != t("stream_err_generic"), (
             f"TimeoutError가 제네릭 메시지를 반환했다: {result}. "
             "타임아웃 전용 메시지가 필요하다."
         )
@@ -53,7 +53,7 @@ class TestFriendlyErrorMessageCoverage:
         exc = RuntimeError("Generation cancelled by user")
         result = friendly_error_message(exc)
         # 현재: "cancelled" 서명이 _ERROR_SIGNATURES에 없으므로 제네릭
-        assert result != _GENERIC_STREAMING_MSG, (
+        assert result != t("stream_err_generic"), (
             f"취소 예외가 제네릭 메시지를 반환했다: {result}. "
             "취소 전용 메시지가 필요하다."
         )
@@ -62,7 +62,7 @@ class TestFriendlyErrorMessageCoverage:
         """PDF 처리 예외 → PDF 관련 메시지 (현재: 제네릭으로 실패)."""
         exc = ValueError("Invalid PDF: corrupt file header")
         result = friendly_error_message(exc)
-        assert result != _GENERIC_STREAMING_MSG, (
+        assert result != t("stream_err_generic"), (
             f"PDF 예외가 제네릭 메시지를 반환했다: {result}. "
             "PDF 전용 메시지가 필요하다."
         )
@@ -71,7 +71,7 @@ class TestFriendlyErrorMessageCoverage:
         """임베딩 예외 → 임베딩 관련 메시지 (현재: 제네릭으로 실패)."""
         exc = RuntimeError("Embedding model nomic-embed-text not found")
         result = friendly_error_message(exc)
-        assert result != _GENERIC_STREAMING_MSG, (
+        assert result != t("stream_err_generic"), (
             f"임베딩 예외가 제네릭 메시지를 반환했다: {result}. "
             "임베딩 전용 메시지가 필요하다."
         )
@@ -80,7 +80,7 @@ class TestFriendlyErrorMessageCoverage:
         """메모리 부족 예외 → 리소스 관련 메시지 (현재: 제네릭으로 실패)."""
         exc = MemoryError("Not enough GPU memory for embedding batch")
         result = friendly_error_message(exc)
-        assert result != _GENERIC_STREAMING_MSG, (
+        assert result != t("stream_err_generic"), (
             f"메모리 예외가 제네릭 메시지를 반환했다: {result}. "
             "메모리 전용 메시지가 필요하다."
         )

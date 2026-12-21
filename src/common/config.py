@@ -524,11 +524,8 @@ UI_STREAMING_THOUGHT_TIMEOUT_MS: float = float(
     _ui_streaming.get("thought_timeout_ms", 100.0)
 )
 
-_ui_messages = _ui_config.get("messages", {})
 # UX-5: dead chat_guide key removed (MSG_CHAT_GUIDE was loaded but never rendered).
-MSG_PDF_VIEWER_NO_FILE: str = _ui_messages.get(
-    "pdf_viewer_no_file", "No PDF to preview. Please upload a file from the sidebar."
-)
+# Dead MSG_PDF_VIEWER_NO_FILE removed after i18n migration (43c5368); use t("viewer_no_pdf").
 
 MSG_ERROR_OLLAMA_NOT_RUNNING: str = _ui_config.get(
     "error_ollama_not_running",
