@@ -7,6 +7,7 @@ Provides external access to RAG capabilities via a FastAPI server with REST endp
 - `api_server.py`: Main FastAPI application, REST endpoints, auth bootstrap, PDF library, ownership registry.
 - `schemas.py`: Pydantic models for request/response validation.
 - `streaming_handler.py`: SSE (Server-Sent Events) management for real-time streaming.
+- `routes_session.py`: Read-only session introspection (documents/messages/build-progress) + model catalog; follows the read-only authorization preamble (never claims ownership).
 
 ## ENDPOINTS
 | Method | Path | Auth | Description |
@@ -18,6 +19,10 @@ Provides external access to RAG capabilities via a FastAPI server with REST endp
 | POST | `/api/v1/query` | Bearer | Non-streaming RAG query |
 | POST | `/api/v1/stream_query` | Bearer | SSE RAG streaming; emits `event: error` on processing failure (VectorStoreError et al.) |
 | DELETE | `/api/v1/session/{session_id}` | Bearer | Delete session data (owner only) |
+| GET | `/api/v1/session/{session_id}/documents` | Bearer | List the session document pool (owner only; `pdf_path` never exposed) |
+| GET | `/api/v1/session/{session_id}/messages` | Bearer | Chat history (owner only; scalar-safe projection, no runtime payloads) |
+| GET | `/api/v1/session/{session_id}/build-progress` | Bearer | Build progress snapshot (owner only; `build_token` never exposed) |
+| GET | `/api/v1/models` | Bearer | Ollama model catalog (any authenticated user, read-only) |
 | GET | `/api/v1/admin/stats` | Bearer | System + auth stats (admin role only) |
 | GET | `/api/v1/pdf/{hash}` | Bearer | Serve a PDF from the library (owner only) |
 

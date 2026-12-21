@@ -31,7 +31,7 @@
 
 ### 🛡️ **Reliability & Integrity**
 <!-- TEST_COUNTS_START -->
-- **543 unit test files** (plus 32 integration test files) covering Graph Flow, RAG Orchestration, Document Processing, Advanced Citations, concurrency, and streaming.
+- **544 unit test files** (plus 32 integration test files) covering Graph Flow, RAG Orchestration, Document Processing, Advanced Citations, concurrency, and streaming.
 - **CI-enforced integrity:** `ruff check`, `ruff format --check`, `mypy src`, `bandit`, and 32 integration test files (auth/ownership/PDF/SSE). Unit coverage is reported by the test gate but does not block merges.
 <!-- TEST_COUNTS_END -->
 - **Ghosting-Free UI:** Advanced `st.fragment` and `st.empty` placeholder management prevents visual glitches during real-time streaming.

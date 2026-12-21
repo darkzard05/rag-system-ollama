@@ -167,3 +167,75 @@ class AnswerStructure(BaseModel):
     confidence: float = Field(
         ge=0.0, le=1.0, default=0.8, description="답변 신뢰도 (0.0-1.0)"
     )
+
+
+# --- 세션 인트로스펙션 (읽기 전용 라우트, api/routes_session.py) ---
+
+
+class DocumentPoolEntry(BaseModel):
+    """세션 문서 풀 항목의 외부 투영.
+
+    pdf_path(서버 파일 경로)는 의도적으로 노출하지 않는다 — 파일 접근은
+    /api/v1/pdf/{hash}의 소유권 게이트를 통해야 한다.
+    """
+
+    file_hash: str
+    file_name: str | None = None
+    total_pages: int | None = None
+    ready: bool = False
+    active: bool = False
+
+
+class DocumentListResponse(BaseModel):
+    """문서 풀 목록 응답."""
+
+    session_id: str
+    documents: list[DocumentPoolEntry] = []
+
+
+class ChatMessageRecord(BaseModel):
+    """대화 이력 메시지의 직렬화 안전 스칼라 투영.
+
+    세션 메시지는 Document/metrics 등 런타임 페이로드를 담을 수 있으므로
+    표시에 필요한 스칼라 필드만 노출한다.
+    """
+
+    msg_id: str
+    role: str
+    content: str
+    msg_type: str = "general"
+    timestamp: float | None = None
+    error: str | None = None
+    cancelled: bool = False
+
+
+class MessageListResponse(BaseModel):
+    """대화 이력 목록 응답."""
+
+    session_id: str
+    messages: list[ChatMessageRecord] = []
+
+
+class BuildProgressResponse(BaseModel):
+    """문서 분석 빌드 진행 상태 (BuildState 외부 투영).
+
+    build_token(내부 상관 토큰)은 노출하지 않는다.
+    """
+
+    session_id: str
+    building: bool
+    phase: str
+    pct: int
+    file_name: str | None = None
+    cache_used: bool | None = None
+    error: str | None = None
+    attempt: int = 0
+    started_at: float | None = None
+    finished_at: float | None = None
+
+
+class ModelListResponse(BaseModel):
+    """Ollama 모델 목록 응답."""
+
+    models: list[str] = []
+    ollama_reachable: bool = True

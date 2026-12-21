@@ -53,6 +53,7 @@ from api._deps import (
 )
 from api.routes_chat import router as chat_router
 from api.routes_docs import router as docs_router
+from api.routes_session import router as session_router
 from api.schemas import LoginRequest, LogoutRequest, TokenResponse
 from common.config import (
     CORS_ALLOW_ORIGINS,
@@ -340,3 +341,4 @@ async def get_system_stats(user_id: str = Depends(verify_token)):
 # --- 라우터 등록 (경로/스키마 불변 — routes_chat/routes_docs 로 이동된 엔드포인트) ---
 app.include_router(chat_router)
 app.include_router(docs_router)
+app.include_router(session_router)

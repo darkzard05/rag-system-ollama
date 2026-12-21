@@ -360,3 +360,40 @@ async def test_stream_query_no_keepalive_when_flowing(
     event_types = [event for event, _ in frames]
     assert "error" not in event_types
     _assert_end_is_last_frame(frames)
+
+
+# --- Session introspection endpoints (api/routes_session.py, read-only) ---
+
+_INTROSPECTION_PATHS = (
+    "/api/v1/session/some-session/documents",
+    "/api/v1/session/some-session/messages",
+    "/api/v1/session/some-session/build-progress",
+    "/api/v1/models",
+)
+
+
+@pytest.mark.asyncio
+async def test_introspection_endpoints_reject_invalid_token(async_client):
+    headers = {"Authorization": "Bearer invalid-introspection-token"}
+    for path in _INTROSPECTION_PATHS:
+        response = await async_client.get(path, headers=headers)
+        assert response.status_code == 401, path
+
+
+@pytest.mark.asyncio
+async def test_introspection_missing_session_is_404(async_client, auth_headers):
+    response = await async_client.get(
+        "/api/v1/session/definitely-missing-introspection-sid/documents",
+        headers=auth_headers,
+    )
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_models_endpoint_lists_models(async_client, auth_headers):
+    response = await async_client.get("/api/v1/models", headers=auth_headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert isinstance(data["models"], list)
+    assert data["models"], "model list must not be empty"
+    assert isinstance(data["ollama_reachable"], bool)

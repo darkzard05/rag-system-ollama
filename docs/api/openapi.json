@@ -382,6 +382,165 @@
           }
         }
       }
+    },
+    "/api/v1/session/{session_id}/documents": {
+      "get": {
+        "summary": "List Session Documents",
+        "description": "세션 문서 풀을 나열한다 (소유자만).",
+        "operationId": "list_session_documents_api_v1_session__session_id__documents_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/session/{session_id}/messages": {
+      "get": {
+        "summary": "List Session Messages",
+        "description": "대화 이력을 나열한다 (소유자만, 스칼라 투영만 노출).",
+        "operationId": "list_session_messages_api_v1_session__session_id__messages_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/session/{session_id}/build-progress": {
+      "get": {
+        "summary": "Get Session Build Progress",
+        "description": "문서 분석 빌드 진행 상태를 반환한다 (소유자만).",
+        "operationId": "get_session_build_progress_api_v1_session__session_id__build_progress_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildProgressResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/models": {
+      "get": {
+        "summary": "List Models",
+        "description": "Ollama 모델 목록을 반환한다 (인증된 사용자 전체, 읽기 전용).\n\n세션 소유권과 무관한 배포 수준 정보다. 목록 해석은 non-blocking 캐시\n경로만 쓰고 첫 호출의 무거운 import가 이벤트 루프를 막지 않도록\n스레드로 오프로드한다.",
+        "operationId": "list_models_api_v1_models_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelListResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -415,6 +574,219 @@
           "file"
         ],
         "title": "Body_upload_document_api_v1_upload_post"
+      },
+      "BuildProgressResponse": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "building": {
+            "type": "boolean",
+            "title": "Building"
+          },
+          "phase": {
+            "type": "string",
+            "title": "Phase"
+          },
+          "pct": {
+            "type": "integer",
+            "title": "Pct"
+          },
+          "file_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Name"
+          },
+          "cache_used": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Used"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "attempt": {
+            "type": "integer",
+            "title": "Attempt",
+            "default": 0
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "building",
+          "phase",
+          "pct"
+        ],
+        "title": "BuildProgressResponse",
+        "description": "문서 분석 빌드 진행 상태 (BuildState 외부 투영).\n\nbuild_token(내부 상관 토큰)은 노출하지 않는다."
+      },
+      "ChatMessageRecord": {
+        "properties": {
+          "msg_id": {
+            "type": "string",
+            "title": "Msg Id"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "msg_type": {
+            "type": "string",
+            "title": "Msg Type",
+            "default": "general"
+          },
+          "timestamp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timestamp"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "cancelled": {
+            "type": "boolean",
+            "title": "Cancelled",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "msg_id",
+          "role",
+          "content"
+        ],
+        "title": "ChatMessageRecord",
+        "description": "대화 이력 메시지의 직렬화 안전 스칼라 투영.\n\n세션 메시지는 Document/metrics 등 런타임 페이로드를 담을 수 있으므로\n표시에 필요한 스칼라 필드만 노출한다."
+      },
+      "DocumentListResponse": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentPoolEntry"
+            },
+            "type": "array",
+            "title": "Documents",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id"
+        ],
+        "title": "DocumentListResponse",
+        "description": "문서 풀 목록 응답."
+      },
+      "DocumentPoolEntry": {
+        "properties": {
+          "file_hash": {
+            "type": "string",
+            "title": "File Hash"
+          },
+          "file_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Name"
+          },
+          "total_pages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Pages"
+          },
+          "ready": {
+            "type": "boolean",
+            "title": "Ready",
+            "default": false
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "file_hash"
+        ],
+        "title": "DocumentPoolEntry",
+        "description": "세션 문서 풀 항목의 외부 투영.\n\npdf_path(서버 파일 경로)는 의도적으로 노출하지 않는다 — 파일 접근은\n/api/v1/pdf/{hash}의 소유권 게이트를 통해야 한다."
       },
       "HTTPValidationError": {
         "properties": {
@@ -465,6 +837,48 @@
         "type": "object",
         "title": "LogoutRequest",
         "description": "로그아웃 요청 스키마 (세션 ID는 선택)"
+      },
+      "MessageListResponse": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/ChatMessageRecord"
+            },
+            "type": "array",
+            "title": "Messages",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id"
+        ],
+        "title": "MessageListResponse",
+        "description": "대화 이력 목록 응답."
+      },
+      "ModelListResponse": {
+        "properties": {
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Models",
+            "default": []
+          },
+          "ollama_reachable": {
+            "type": "boolean",
+            "title": "Ollama Reachable",
+            "default": true
+          }
+        },
+        "type": "object",
+        "title": "ModelListResponse",
+        "description": "Ollama 모델 목록 응답."
       },
       "QueryRequest": {
         "properties": {
