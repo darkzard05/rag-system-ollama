@@ -75,5 +75,5 @@ if __name__ == "__main__":
     # 결과를 파일로 저장하여 나중에 비교
     import json
 
-    with open("logs/baseline_perf.json", "w") as f:
+    with open("logs/baseline_perf.json", "w", encoding="utf-8") as f:
         json.dump(results, f)

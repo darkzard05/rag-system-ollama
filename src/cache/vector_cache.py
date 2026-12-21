@@ -439,7 +439,7 @@ class VectorStoreCache:
             version_path = os.path.join(self.faiss_index_path, "VERSION.json")
             if os.path.exists(version_path):
                 try:
-                    with open(version_path) as _f:
+                    with open(version_path, encoding="utf-8") as _f:
                         manifest = json.load(_f)
                     stored_faiss_version = manifest.get("faiss_version", "unknown")
                     if stored_faiss_version != faiss.__version__:
@@ -603,7 +603,7 @@ class VectorStoreCache:
                 "created_at": _time.time(),
             }
             version_path = os.path.join(stg_faiss_index_path, "VERSION.json")
-            with open(version_path, "w") as _f:
+            with open(version_path, "w", encoding="utf-8") as _f:
                 json.dump(version_manifest, _f, indent=2)
 
             # load()는 .meta가 존재하는 파일만 무결성 검증하므로 모든 아티팩트에 생성.

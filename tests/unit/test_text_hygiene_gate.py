@@ -53,6 +53,7 @@ a deliberate, reviewable step.
 
 from __future__ import annotations
 
+import ast
 import subprocess
 from pathlib import Path
 
@@ -298,3 +299,122 @@ def test_scanner_ignores_korean_english_math_and_punctuation() -> None:
         "ＡＢＣ１２３"  # fullwidth forms (out of scope)
     )
     assert foreign_chars_in(clean) == frozenset()
+
+
+# --- UTF-8 / no-BOM tracked text & explicit open(..., encoding=...) gates ----
+_TEXT_EXTENSIONS = frozenset(
+    {
+        ".py",
+        ".md",
+        ".yml",
+        ".yaml",
+        ".json",
+        ".txt",
+        ".toml",
+        ".css",
+        ".js",
+        ".html",
+        ".sh",
+        ".ps1",
+        ".cfg",
+        ".ini",
+    }
+)
+_BOMS = (b"\xff\xfe", b"\xfe\xff", b"\xef\xbb\xbf")
+
+
+def _encoding_violation(raw: bytes) -> str | None:
+    if raw.startswith(_BOMS):
+        return f"BOM prefix {raw[:3].hex()}"
+    try:
+        raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        return f"invalid UTF-8 ({exc.reason} at byte {exc.start})"
+    return None
+
+
+def _open_calls_missing_encoding(source: str) -> list[int]:
+    """Line numbers of bare text-mode ``open(...)`` calls lacking ``encoding=``."""
+    tree = ast.parse(source)
+    missing: list[int] = []
+    for node in ast.walk(tree):
+        if not (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "open"
+        ):
+            continue
+        mode_arg: ast.expr | None = node.args[1] if len(node.args) >= 2 else None
+        for kw in node.keywords:
+            if kw.arg == "mode":
+                mode_arg = kw.value
+        if (
+            isinstance(mode_arg, ast.Constant)
+            and isinstance(mode_arg.value, str)
+            and "b" in mode_arg.value
+        ):
+            continue
+        has_encoding = any(kw.arg == "encoding" for kw in node.keywords)
+        if not has_encoding and len(node.args) < 4:
+            missing.append(node.lineno)
+    return missing
+
+
+def test_tracked_text_files_are_utf8_without_bom() -> None:
+    """Tracked source/docs/config files must be UTF-8 without BOM (54a0ac0)."""
+    violations: list[str] = []
+    for path in _tracked_text_files():
+        norm = path.replace("\\", "/")
+        if norm.startswith(_EXCLUDED_PREFIXES):
+            continue
+        if Path(norm).suffix.lower() not in _TEXT_EXTENSIONS:
+            continue
+        full = ROOT / norm
+        if not full.is_file():
+            continue
+        reason = _encoding_violation(full.read_bytes())
+        if reason is not None:
+            violations.append(f"{norm}: {reason}")
+    assert not violations, (
+        "Non-UTF-8 or BOM-prefixed tracked text files found:\n"
+        + "\n".join(f"  - {v}" for v in violations)
+    )
+
+
+def test_utf8_gate_catches_pre_fix_utf16_openapi() -> None:
+    """Prove the encoding check rejects real UTF-16 LE docs/api/openapi.json (54a0ac0^)."""
+    raw = subprocess.run(
+        ["git", "show", "54a0ac0^:docs/api/openapi.json"],
+        cwd=str(ROOT),
+        capture_output=True,
+        check=True,
+    ).stdout
+    assert _encoding_violation(raw) is not None
+
+
+def test_open_calls_specify_explicit_encoding() -> None:
+    """Text-mode ``open()`` calls in src/ and scripts/ must pass ``encoding=``."""
+    violations: list[str] = []
+    for root in (ROOT / "src", ROOT / "scripts"):
+        for path in sorted(root.rglob("*.py")):
+            lines = _open_calls_missing_encoding(path.read_text(encoding="utf-8"))
+            if lines:
+                rel = path.relative_to(ROOT).as_posix()
+                violations.append(f"{rel}: lines {lines}")
+    assert not violations, (
+        "Text-mode open() without explicit encoding= found:\n"
+        + "\n".join(f"  - {v}" for v in violations)
+        + '\nFix: pass encoding="utf-8".'
+    )
+
+
+def test_open_encoding_gate_catches_pre_fix_vector_cache() -> None:
+    """Prove the AST check flags real pre-fix open() calls in vector_cache.py."""
+    old_src = subprocess.run(
+        ["git", "show", "9927dca:src/cache/vector_cache.py"],
+        cwd=str(ROOT),
+        capture_output=True,
+        check=True,
+    ).stdout.decode("utf-8")
+    lines = _open_calls_missing_encoding(old_src)
+    assert len(lines) >= 2, f"expected >=2 unencoded open() calls, got {lines}"
