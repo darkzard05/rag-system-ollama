@@ -64,7 +64,10 @@ class TestStreamlitUIComponents(unittest.TestCase):
         assert len(buttons) == 1, "Settings button not rendered in the sidebar"
         buttons[0].click().run()
         assert len(at.selectbox) == 4, "Two-column settings did not open"
-        assert len(at.toggle) == 3, "Runtime setting toggles are missing"
+        # 4 toggles: vector cache, query cache, grading, thinking.
+        assert len(at.toggle) == 4, "Runtime setting toggles are missing"
+        # 2 sliders: temperature and max answer tokens (generation knobs).
+        assert len(at.slider) == 2, "Generation-parameter sliders are missing"
 
     @staticmethod
     def _open_settings(at):
@@ -94,6 +97,56 @@ class TestStreamlitUIComponents(unittest.TestCase):
             assert not [b for b in at.button if b.key == "settings_save_btn"]
         finally:
             ENABLE_VECTOR_CACHE.reset()
+
+    def test_settings_save_commits_generation_params(self):
+        """Generation knobs stage in the dialog and commit only on Save."""
+        from common.config import (
+            OLLAMA_NUM_PREDICT,
+            OLLAMA_TEMPERATURE,
+            OLLAMA_THINKING,
+        )
+
+        at = AppTest.from_file(_SMOKE_SCRIPT, default_timeout=60).run()
+        self._open_settings(at)
+        try:
+            temp_default = float(OLLAMA_TEMPERATURE.get())
+            predict_default = int(OLLAMA_NUM_PREDICT.get())
+            thinking_default = bool(OLLAMA_THINKING.get())
+
+            temp = [
+                s
+                for s in at.slider
+                if s.key and s.key.startswith("setting_temperature")
+            ]
+            assert len(temp) == 1, "Temperature slider not rendered"
+            temp[0].set_value(1.35).run()
+            tokens = [
+                s for s in at.slider if s.key and s.key.startswith("setting_max_tokens")
+            ]
+            assert len(tokens) == 1, "Max-tokens slider not rendered"
+            tokens[0].set_value(8192).run()
+            thinking = [
+                t for t in at.toggle if t.key and t.key.startswith("setting_thinking")
+            ]
+            assert len(thinking) == 1, "Thinking toggle not rendered"
+            thinking[0].set_value(not thinking_default).run()
+
+            assert float(OLLAMA_TEMPERATURE.get()) == temp_default, (
+                "generation change applied before Save"
+            )
+            assert int(OLLAMA_NUM_PREDICT.get()) == predict_default
+            assert bool(OLLAMA_THINKING.get()) is thinking_default
+
+            save = [b for b in at.button if b.key == "settings_save_btn"]
+            assert len(save) == 1, "Save button not rendered"
+            save[0].click().run()
+            assert float(OLLAMA_TEMPERATURE.get()) == 1.35
+            assert int(OLLAMA_NUM_PREDICT.get()) == 8192
+            assert bool(OLLAMA_THINKING.get()) is (not thinking_default)
+        finally:
+            OLLAMA_TEMPERATURE.reset()
+            OLLAMA_NUM_PREDICT.reset()
+            OLLAMA_THINKING.reset()
 
     def test_settings_cancel_discards_runtime_value(self):
         """Cancel closes the dialog without applying staged changes."""
@@ -129,7 +182,7 @@ class TestStreamlitUIComponents(unittest.TestCase):
         selector[0].set_value(other).run()
         cancel = [b for b in at.button if b.key == "settings_cancel_btn"][0]
         cancel.click().run()
-        assert LANG == original
+        assert original == LANG
 
     def test_settings_reset_defers_confirm_dialog(self):
         """Reset inside the settings modal must not nest two dialogs."""

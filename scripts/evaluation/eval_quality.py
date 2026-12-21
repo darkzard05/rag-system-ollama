@@ -424,7 +424,7 @@ def _assemble_measurement(
             "truncated": (
                 1
                 if eval_count is not None
-                and eval_count >= OLLAMA_NUM_PREDICT * TRUNCATION_RATIO
+                and eval_count >= int(OLLAMA_NUM_PREDICT.get()) * TRUNCATION_RATIO
                 else 0
             ),
             "prompt_tokens_est": prompt_est,
@@ -477,7 +477,7 @@ async def _run_question(
         measured = await asyncio.wait_for(
             _consume_stream(rag, q.query, no_llm), timeout=TIMEOUT_SECONDS
         )
-    except asyncio.TimeoutError:
+    except TimeoutError:
         rec["error"] = f"timeout after {TIMEOUT_SECONDS}s"
         return rec
     except Exception as exc:  # 질문 단위 오류로 기록 후 계속 (스크립트 중단 금지)
@@ -774,9 +774,11 @@ async def _run_eval(args: argparse.Namespace) -> dict[str, Any]:
             "model": DEFAULT_OLLAMA_MODEL,
             "embedder": DEFAULT_EMBEDDING_MODEL,
             "judge_model": EVAL_JUDGE_MODEL,
-            "num_predict": OLLAMA_NUM_PREDICT,
+            "num_predict": int(OLLAMA_NUM_PREDICT.get()),
             "num_ctx": OLLAMA_NUM_CTX,
-            "truncation_threshold": round(OLLAMA_NUM_PREDICT * TRUNCATION_RATIO, 1),
+            "truncation_threshold": round(
+                int(OLLAMA_NUM_PREDICT.get()) * TRUNCATION_RATIO, 1
+            ),
             "timeout_seconds": TIMEOUT_SECONDS,
             "golden_total": len(golden),
             "testset_total": len(testset),
@@ -822,7 +824,7 @@ def main() -> None:
     except KeyboardInterrupt:
         print("\n[평가 취소]")
         return
-    except Exception as exc:  # noqa: BLE001 - 최상위 오류 안내
+    except Exception as exc:  # 최상위 오류 안내 (BLE001은 미활성이라 noqa 불요)
         print(f"\n[평가 실패] {exc}")
         import traceback
 

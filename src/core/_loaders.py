@@ -827,11 +827,13 @@ def load_llm(model_name: str) -> Any:
 
         return DeepThinkingChatOllama(
             model=model_name,
-            num_predict=OLLAMA_NUM_PREDICT,
+            # RuntimeSettings resolve at construction: the pydantic-backed
+            # ChatOllama fields must hold plain values, not proxies.
+            num_predict=OLLAMA_NUM_PREDICT.get(),
             top_p=OLLAMA_TOP_P,
             num_ctx=OLLAMA_NUM_CTX,
-            temperature=OLLAMA_TEMPERATURE,
-            reasoning=OLLAMA_THINKING,
+            temperature=OLLAMA_TEMPERATURE.get(),
+            reasoning=OLLAMA_THINKING.get(),
             base_url=OLLAMA_BASE_URL,
             keep_alive=OLLAMA_KEEP_ALIVE,
             timeout=OLLAMA_TIMEOUT,

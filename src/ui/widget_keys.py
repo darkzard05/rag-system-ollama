@@ -72,6 +72,10 @@ VECTOR_CACHE_TOGGLE_KEY: str = "setting_vector_cache"
 QUERY_CACHE_TOGGLE_KEY: str = "setting_query_cache"
 GRADING_TOGGLE_KEY: str = "setting_grading"
 RERANKER_ENGINE_SELECT_KEY: str = "setting_reranker_engine"
+# Generation knobs owned by the settings modal (common.config RuntimeSettings).
+TEMPERATURE_SLIDER_KEY: str = "setting_temperature"
+MAX_TOKENS_SLIDER_KEY: str = "setting_max_tokens"
+THINKING_TOGGLE_KEY: str = "setting_thinking"
 
 
 def cancel_rebuild_key(sid: str, attempt: int | None = None) -> str:

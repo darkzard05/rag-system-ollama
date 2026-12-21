@@ -49,6 +49,14 @@ class RuntimeSetting:
     def __bool__(self) -> bool:
         return bool(self.get())
 
+    def __int__(self) -> int:
+        # Numeric settings stay usable inside ``int(CONST)`` call sites and
+        # alongside plain-int module patches in tests.
+        return int(self.get())
+
+    def __float__(self) -> float:
+        return float(self.get())
+
     def __eq__(self, other: object) -> bool:
         return self.get() == other
 

@@ -1310,7 +1310,9 @@ async def _generate_pass(
             bind_kwargs["options"] = {
                 "num_ctx": OLLAMA_NUM_CTX,
                 "num_predict": int(num_predict),
-                "temperature": OLLAMA_TEMPERATURE,
+                # float() keeps the wire payload a plain number when the
+                # settings modal overrides the runtime temperature.
+                "temperature": float(OLLAMA_TEMPERATURE),
                 "top_p": OLLAMA_TOP_P,
             }
         json_llm = llm.bind(**bind_kwargs)

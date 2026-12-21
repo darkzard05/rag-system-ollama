@@ -149,6 +149,21 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "setting_grading_help": (
             "Check retrieved documents with the LLM before generating an answer."
         ),
+        "setting_temperature": "Answer creativity (temperature)",
+        "setting_temperature_help": (
+            "Higher values make answers more varied; lower values keep them "
+            "focused and repeatable."
+        ),
+        "setting_max_tokens": "Maximum answer length (tokens)",
+        "setting_max_tokens_help": (
+            "Upper bound on tokens generated per answer. Very low values can "
+            "truncate answers and drop citations."
+        ),
+        "setting_thinking": "Model thinking",
+        "setting_thinking_help": (
+            "Let reasoning-capable models think before answering. Slower, but "
+            "often more accurate on complex questions."
+        ),
         "sidebar_llm_label": "LLM Model Selection",
         "sidebar_llm_help": (
             "The model that writes answers. Smaller models respond faster."
@@ -344,6 +359,20 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "setting_grading": "문서 채점",
         "setting_grading_help": (
             "답변 생성 전에 LLM으로 검색 문서의 관련성을 확인합니다."
+        ),
+        "setting_temperature": "답변 무작위성 (temperature)",
+        "setting_temperature_help": (
+            "높일수록 답변이 다양해지고, 낮출수록 일관되고 반복 가능해집니다."
+        ),
+        "setting_max_tokens": "최대 답변 길이 (토큰)",
+        "setting_max_tokens_help": (
+            "답변 한 번에 생성하는 토큰 상한입니다. 너무 낮으면 답변이 잘리고 "
+            "인용이 누락될 수 있습니다."
+        ),
+        "setting_thinking": "모델 사고",
+        "setting_thinking_help": (
+            "추론 모델이 답변 전에 사고하도록 합니다. 느리지만 복잡한 질문에서 "
+            "더 정확한 경우가 많습니다."
         ),
         "sidebar_llm_label": "LLM 모델 선택",
         "sidebar_llm_help": ("답변을 작성하는 모델입니다. 가벼울수록 빠릅니다."),

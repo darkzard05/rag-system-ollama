@@ -168,20 +168,29 @@ DEFAULT_OLLAMA_MODEL: str = os.getenv(
 OLLAMA_BASE_URL: str = _get_env(
     "OLLAMA_BASE_URL", _models_config.get("base_url", "http://127.0.0.1:11434")
 )
-OLLAMA_NUM_PREDICT: int = _get_env(
-    "OLLAMA_NUM_PREDICT", _models_config.get("ollama_num_predict", 4096), int
+# Generation knobs the settings modal owns at runtime. The startup defaults
+# still come from config.yml/env; ``.get()`` resolves the live override.
+# num_ctx/top_p stay plain constants: they feed the token-budget math in
+# core.graph._generate._resolve_ctx_budgets and are not user-facing knobs.
+OLLAMA_NUM_PREDICT: RuntimeSetting = RuntimeSetting(
+    "ollama_num_predict",
+    _get_env("OLLAMA_NUM_PREDICT", _models_config.get("ollama_num_predict", 4096), int),
 )
-OLLAMA_TEMPERATURE: float = _get_env(
-    "OLLAMA_TEMPERATURE", _models_config.get("temperature", 0.1), float
+OLLAMA_TEMPERATURE: RuntimeSetting = RuntimeSetting(
+    "ollama_temperature",
+    _get_env("OLLAMA_TEMPERATURE", _models_config.get("temperature", 0.1), float),
 )
 OLLAMA_NUM_CTX: int = _get_env(
     "OLLAMA_NUM_CTX", _models_config.get("num_ctx", 10240), int
 )
 OLLAMA_TOP_P: float = _get_env("OLLAMA_TOP_P", _models_config.get("top_p", 0.8), float)
-OLLAMA_THINKING: bool = _get_env(
-    "OLLAMA_THINKING",
-    _models_config.get("thinking", True),
-    lambda x: str(x).lower() == "true",
+OLLAMA_THINKING: RuntimeSetting = RuntimeSetting(
+    "ollama_thinking",
+    _get_env(
+        "OLLAMA_THINKING",
+        _models_config.get("thinking", True),
+        lambda x: str(x).lower() == "true",
+    ),
 )
 OLLAMA_KEEP_ALIVE: str = _get_env(
     "OLLAMA_KEEP_ALIVE",

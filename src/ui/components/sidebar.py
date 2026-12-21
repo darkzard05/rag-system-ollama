@@ -13,6 +13,9 @@ from common.config import (
     DEFAULT_OLLAMA_MODEL,
     ENABLE_VECTOR_CACHE,
     GRADING_ENABLED,
+    OLLAMA_NUM_PREDICT,
+    OLLAMA_TEMPERATURE,
+    OLLAMA_THINKING,
     QUERY_CACHE_ENABLED,
     RERANKER_ENGINE,
 )
@@ -22,10 +25,13 @@ from ui.widget_keys import (
     CONFIRM_RESET_PENDING_KEY,
     GRADING_TOGGLE_KEY,
     LANGUAGE_SELECTOR_KEY,
+    MAX_TOKENS_SLIDER_KEY,
     QUERY_CACHE_TOGGLE_KEY,
     RERANKER_ENGINE_SELECT_KEY,
     SETTINGS_DIALOG_OPEN_KEY,
     SETTINGS_DRAFT_GENERATION_KEY,
+    TEMPERATURE_SLIDER_KEY,
+    THINKING_TOGGLE_KEY,
     VECTOR_CACHE_TOGGLE_KEY,
     reset_all_key,
 )
@@ -121,6 +127,15 @@ def _apply_settings_draft(
     QUERY_CACHE_ENABLED.set(st.session_state.get(_draft_key(QUERY_CACHE_TOGGLE_KEY)))
     RERANKER_ENGINE.set(st.session_state.get(_draft_key(RERANKER_ENGINE_SELECT_KEY)))
     GRADING_ENABLED.set(st.session_state.get(_draft_key(GRADING_TOGGLE_KEY)))
+    OLLAMA_TEMPERATURE.set(st.session_state.get(_draft_key(TEMPERATURE_SLIDER_KEY)))
+    OLLAMA_NUM_PREDICT.set(st.session_state.get(_draft_key(MAX_TOKENS_SLIDER_KEY)))
+    OLLAMA_THINKING.set(st.session_state.get(_draft_key(THINKING_TOGGLE_KEY)))
+
+
+def _slider_default(value: float, lo: float, hi: float, step: float) -> float:
+    """Snap a configured value onto the slider grid and clamp it to range."""
+    snapped = round(lo + round((value - lo) / step) * step, 10)
+    return min(max(snapped, lo), hi)
 
 
 def _reset_runtime_settings() -> None:
@@ -129,6 +144,9 @@ def _reset_runtime_settings() -> None:
         QUERY_CACHE_ENABLED,
         GRADING_ENABLED,
         RERANKER_ENGINE,
+        OLLAMA_TEMPERATURE,
+        OLLAMA_NUM_PREDICT,
+        OLLAMA_THINKING,
     ):
         setting.reset()
 
@@ -333,6 +351,33 @@ def _render_settings_internal(
             value=bool(GRADING_ENABLED.get()),
             key=_draft_key(GRADING_TOGGLE_KEY),
             help=t("setting_grading_help"),
+        )
+        # 생성 파라미터 (common.config RuntimeSettings): 적용은 Save 시점 1회.
+        st.slider(
+            t("setting_temperature"),
+            min_value=0.0,
+            max_value=2.0,
+            step=0.05,
+            value=_slider_default(float(OLLAMA_TEMPERATURE.get()), 0.0, 2.0, 0.05),
+            key=_draft_key(TEMPERATURE_SLIDER_KEY),
+            help=t("setting_temperature_help"),
+        )
+        st.slider(
+            t("setting_max_tokens"),
+            min_value=256,
+            max_value=16384,
+            step=256,
+            value=int(
+                _slider_default(float(OLLAMA_NUM_PREDICT.get()), 256.0, 16384.0, 256.0)
+            ),
+            key=_draft_key(MAX_TOKENS_SLIDER_KEY),
+            help=t("setting_max_tokens_help"),
+        )
+        st.toggle(
+            t("setting_thinking"),
+            value=bool(OLLAMA_THINKING.get()),
+            key=_draft_key(THINKING_TOGGLE_KEY),
+            help=t("setting_thinking_help"),
         )
 
     # 실행 동작(왼쪽)과 설정 커밋 동작(오른쪽)을 구분선으로 분리한다.
