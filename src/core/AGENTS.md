@@ -37,3 +37,4 @@ Core RAG engine orchestrating document processing, semantic chunking, hybrid ret
 - **Hardcoded Models**: Never hardcode model names; use `ModelManager`.
 - **UI Logic in Core**: Keep all business logic in `src/core/`; `src/ui/` is for presentation only.
 - **Bare Exceptions**: Never use `except: pass`. Use specific exceptions from `src/common/exceptions.py`.
+- **Hand-rolled ChatOllama options**: Never assemble an `options={...}` dict for `.bind()` by hand — ChatOllama sends only the bound dict (instance fields are not merged), so a dict missing `num_ctx` reloads the model at Ollama's default context and tears down the prewarmed runner. Use `core._loaders.bind_inference` (single owner; always injects `num_ctx`); `tests/unit/test_llm_options_gate.py` rejects hand-rolled options outside `core/_loaders.py`.
