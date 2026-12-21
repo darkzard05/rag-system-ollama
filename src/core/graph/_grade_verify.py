@@ -486,7 +486,7 @@ async def grade_documents(
                 json_llm,
                 unified_prompt,
                 call_config,
-                model_name=DEFAULT_OLLAMA_MODEL,
+                model_name=_grade_model_identity(config) or DEFAULT_OLLAMA_MODEL,
             )
         content = result.content if hasattr(result, "content") else str(result)
 
