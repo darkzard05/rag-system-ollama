@@ -74,15 +74,28 @@ def test_duplicate_document_single_row() -> None:
     assert len(_button_calls(st_mock)) == 1
 
 
-def test_max_five_rows() -> None:
-    """6개 문서 입력 시 상위 5행까지만 렌더한다."""
+def test_five_rows_visible_plus_expander_for_overflow() -> None:
+    """6개 문서 입력 시 상위 5행 + 나머지 1행은 접힌 익스팬더에 담는다."""
     docs = [_doc(i, f"문서 {i} 본문입니다.") for i in range(1, 7)]
     ok, st_mock = _render(docs)
     assert ok is True
     calls = _button_calls(st_mock)
-    assert len(calls) == 5
+    # 5 visible rows + 1 overflow row inside the expander = 6 buttons.
+    assert len(calls) == 6
     assert calls[0].args[0].startswith("1. ")
     assert calls[4].args[0].startswith("5. ")
+    assert calls[5].args[0].startswith("6. ")
+    # Overflow is housed in an expander instead of being silently dropped.
+    assert st_mock.expander.call_count == 1
+
+
+def test_no_expander_when_within_limit() -> None:
+    """인용이 5행 이하면 익스팬더를 만들지 않는다."""
+    docs = [_doc(i, f"문서 {i} 본문입니다.") for i in range(1, 4)]
+    ok, st_mock = _render(docs)
+    assert ok is True
+    assert len(_button_calls(st_mock)) == 3
+    assert st_mock.expander.call_count == 0
 
 
 def test_citation_span_preferred_over_content() -> None:

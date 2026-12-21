@@ -50,8 +50,8 @@ def test_cited_chunk_past_fifth_document_is_rendered() -> None:
     assert len(keys) == 2
 
 
-def test_cited_selection_keeps_five_row_cap() -> None:
-    """With more than five cited documents the first five cited rows render."""
+def test_cited_selection_renders_all_rows() -> None:
+    """Every cited document renders; rows past the fifth fold into the expander."""
     documents = [_doc(f"doc-{page}", page) for page in range(1, 10)]
     citations = [
         {"doc_id": f"doc-{page}", "text_span": f"인용 {page}", "page": page}
@@ -61,15 +61,16 @@ def test_cited_selection_keeps_five_row_cap() -> None:
     keys = _cited_rows("cited-cap", documents, citations)
 
     pages = [int(key.rsplit("_", 1)[1]) for key in keys]
-    assert len(keys) == 5
-    assert set(pages) == {3, 4, 5, 6, 7}
+    # All 7 cited rows render in page-ascending order; none is silently dropped.
+    assert pages == [3, 4, 5, 6, 7, 8, 9]
+    assert set(pages) == {3, 4, 5, 6, 7, 8, 9}
 
 
 def test_no_citations_keeps_relevance_order() -> None:
-    """Without citations the top-five document order is unchanged."""
+    """Without citations the document order is unchanged (every row renders)."""
     documents = [_doc(f"doc-{page}", page) for page in range(1, 7)]
 
     keys = _cited_rows("no-citations", documents, [])
 
     pages = [int(key.rsplit("_", 1)[1]) for key in keys]
-    assert pages == [1, 2, 3, 4, 5]
+    assert pages == [1, 2, 3, 4, 5, 6]

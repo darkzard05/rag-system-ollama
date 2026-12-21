@@ -206,6 +206,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "ref_ghost_searching": "🔍 searching p.{page} ▍",
         "ref_jump_help": "Go to PDF page {page}",
         "ref_section_title": "Reference",
+        "ref_show_more": "Show {n} more references",
         # Streaming status fallbacks (chat._draw_streaming_message, streaming_core)
         "status_initial_search": "Analyzing the question and searching related knowledge... ▍",
         "status_short_active": "Working...",
@@ -392,6 +393,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "ref_ghost_searching": "🔍 p.{page} 검색 중 ▍",
         "ref_jump_help": "PDF {page}페이지로 이동",
         "ref_section_title": "Reference",
+        "ref_show_more": "인용 {n}개 더 보기",
         # Streaming status fallbacks (chat._draw_streaming_message, streaming_core)
         "status_initial_search": "질문을 분석하고 관련 지식을 검색하는 중입니다... ▍",
         "status_short_active": "진행 중...",

@@ -211,8 +211,6 @@ def render_reference_list(
                 # An empty excerpt still renders a page-only jump button;
                 # skipping it desyncs the rows from the citation count.
                 rows.append((excerpt, entry["page"]))
-                if len(rows) >= max(1, max_rows):
-                    break
         else:
             seen: set[str] = set()
             for doc in documents or []:
@@ -223,8 +221,6 @@ def render_reference_list(
                 excerpt = normalize_excerpt(_doc_text(doc), excerpt_chars)
                 page = _coerce_page(get_doc_metadata(doc).get("page")) or 1
                 rows.append((excerpt, page))
-                if len(rows) >= max(1, max_rows):
-                    break
 
         _REFERENCE_ROWS_CACHE[cache_key] = rows
         if len(_REFERENCE_ROWS_CACHE) > _MAX_REF_ROWS_CACHE_SIZE:
@@ -241,7 +237,9 @@ def render_reference_list(
         msg_id or f"noid-{next(_NOID_KEY_SEQ)}-{fast_hash(repr((doc_sigs, cit_sigs)))}"
     )
     st.markdown(f"**{t('ref_section_title')}**")
-    for idx, (excerpt, page) in enumerate(rows, start=1):
+    visible_limit = max(1, max_rows)
+
+    def _render_ref_row(idx: int, excerpt: str, page: Any) -> None:
         # 단일 버튼 라벨을 flex로 렌더한다(좌측 발췌 + 우측 페이지, R2 CSS).
         # 페이지수를 라벨의 별도 `:gray[...]` 스팬으로 두어, 긴 발췌가
         # 말줄임으로 잘려도 페이지 번호가 항상 우측 끝에 노출된다.
@@ -256,6 +254,16 @@ def render_reference_list(
             args=(page,),
             help=t("ref_jump_help").format(page=page),
         )
+
+    for idx, (excerpt, page) in enumerate(rows[:visible_limit], start=1):
+        _render_ref_row(idx, excerpt, page)
+
+    overflow = rows[visible_limit:]
+    if overflow:
+        # 5행을 넘는 인용은 접힌 익스팬더로 노출한다 (조용한 절단 방지).
+        with st.expander(t("ref_show_more").format(n=len(overflow))):
+            for idx, (excerpt, page) in enumerate(overflow, start=visible_limit + 1):
+                _render_ref_row(idx, excerpt, page)
     return True
 
 

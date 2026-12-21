@@ -1,10 +1,9 @@
 import os
 import sys
-import unittest
 import tempfile
+import unittest
 
 from streamlit.testing.v1 import AppTest
-
 
 # 프로젝트 루트를 경로에 추가
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
@@ -15,8 +14,9 @@ class TestChatUI(unittest.TestCase):
         """
         문서별 한 줄 요약 참조 목록이 새 계약대로 생성되는지 검증합니다.
         """
-        from ui.components.chat import render_message
         from unittest.mock import MagicMock, patch
+
+        from ui.components.chat import render_message
 
         def _doc(page, text):
             d = MagicMock()
@@ -49,7 +49,10 @@ class TestChatUI(unittest.TestCase):
         )
 
         buttons = mock_st.button.call_args_list
-        assert len(buttons) == 5, f"참조 행 상한 위반: {len(buttons)}"
+        # 6 documents -> 6 reference rows (5 visible + 1 folded into the expander).
+        assert len(buttons) == 6, (
+            f"참조 행이 문서 수(6)와 일치하지 않음: {len(buttons)}"
+        )
         first_label = str(buttons[0].args[0])
         assert first_label.startswith("1. :blue[")
         assert ":gray[p.1]" in first_label
@@ -65,12 +68,13 @@ def test_pdf_viewer_key_includes_page():
 
 
 def test_page_jump_click_invokes_handler_via_callback():
-    from ui.components.chat_references import (
-        _render_references_content,
-        _handle_page_jump,
-    )
-    from core.session import SessionManager
     from unittest.mock import MagicMock, patch
+
+    from core.session import SessionManager
+    from ui.components.chat_references import (
+        _handle_page_jump,
+        _render_references_content,
+    )
 
     SessionManager.reset()
     doc = MagicMock()
@@ -98,17 +102,19 @@ def test_page_jump_click_invokes_handler_via_callback():
         _handle_page_jump(3)
 
     token = SessionManager.get("pdf_target_page")
-    assert isinstance(token, dict) and token["page"] == 3
+    assert isinstance(token, dict)
+    assert token["page"] == 3
     assert SessionManager.get("current_page") == 3
 
 
 def test_doc_jump_click_invokes_handler_via_callback():
-    from ui.components.chat_references import (
-        _render_references_content,
-        _handle_page_jump,
-    )
-    from core.session import SessionManager
     from unittest.mock import MagicMock, patch
+
+    from core.session import SessionManager
+    from ui.components.chat_references import (
+        _handle_page_jump,
+        _render_references_content,
+    )
 
     SessionManager.reset()
     doc = MagicMock()
@@ -136,7 +142,8 @@ def test_doc_jump_click_invokes_handler_via_callback():
         _handle_page_jump(7)
 
     token = SessionManager.get("pdf_target_page")
-    assert isinstance(token, dict) and token["page"] == 7
+    assert isinstance(token, dict)
+    assert token["page"] == 7
     assert SessionManager.get("current_page") == 7
 
 
