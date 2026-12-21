@@ -18,11 +18,20 @@ from __future__ import annotations
 
 import ast
 import pathlib
+import subprocess
 import textwrap
 
-_SRC_ROOT = pathlib.Path(__file__).resolve().parents[2] / "src"
+_ROOT = pathlib.Path(__file__).resolve().parents[2]
+_SRC_ROOT = _ROOT / "src"
 _MANAGER = "core/session/manager.py"
 _RERANKER = "core/async_reranker.py"
+_AUTH = "security/auth_system.py"
+
+
+def _git_show(spec: str) -> str:
+    return subprocess.check_output(
+        ["git", "show", spec], cwd=_ROOT, text=True, encoding="utf-8"
+    )
 
 
 def _all_segments(source: str, name: str) -> list[str]:
@@ -131,3 +140,52 @@ def test_gate_rejects_the_pre_fix_exits() -> None:
         """
     )
     assert not _copies_before_tagging(_segment(old_tagger, "_rank_and_tag"))
+
+
+def test_session_write_paths_copy_caller_containers() -> None:
+    source = (_SRC_ROOT / _MANAGER).read_text(encoding="utf-8")
+    assert "_copy_value_for_write(v)" in _segment(source, "set"), (
+        "SessionManager.set must deep-copy caller containers via "
+        "_copy_value_for_write (5b9e9f1)"
+    )
+    pool_write = _segment(source, "add_doc_to_pool")
+    assert "_copy_value_for_write(entry)" in pool_write
+    assert "return dict(stored)" in pool_write
+    add_msg = _segment(source, "add_message")
+    assert "kwargs[key] = [dict(v) if type(v) is dict else v for v in value]" in add_msg
+    assert "kwargs[key] = dict(value)" in add_msg
+
+
+def test_auth_get_session_returns_copy() -> None:
+    source = (_SRC_ROOT / _AUTH).read_text(encoding="utf-8")
+    body = _segment(source, "get_session")
+    assert "return copy.copy(session)" in body, (
+        "AuthenticationManager.get_session must return a copy, not the live "
+        "Session object (cd9b669)"
+    )
+
+
+def test_rerank_embedding_cache_copies_vectors_both_ways() -> None:
+    source = (_SRC_ROOT / _RERANKER).read_text(encoding="utf-8")
+    assert "return list(_doc_emb_cache[h])" in _segment(source, "_get_cached_emb"), (
+        "_get_cached_emb must return a copied list (49eec61)"
+    )
+    assert "_doc_emb_cache[h] = list(vec)" in _segment(source, "_set_cached_emb"), (
+        "_set_cached_emb must store a copied list (49eec61)"
+    )
+
+
+def test_gate_rejects_pre_fix_write_auth_and_cache_boundaries() -> None:
+    """Prove each widened check fails on the real pre-fix commit snapshot."""
+    pre_set = _git_show("5b9e9f1^:src/core/session/manager.py")
+    assert "_copy_value_for_write(v)" not in _segment(pre_set, "set")
+
+    pre_add = _git_show("568f8c5^:src/core/session/manager.py")
+    assert "kwargs[key] = dict(value)" not in _segment(pre_add, "add_message")
+
+    pre_auth = _git_show("cd9b669^:src/security/auth_system.py")
+    assert "return copy.copy(session)" not in _segment(pre_auth, "get_session")
+
+    pre_emb = _git_show("49eec61^:src/core/async_reranker.py")
+    assert "return list(_doc_emb_cache[h])" not in _segment(pre_emb, "_get_cached_emb")
+    assert "_doc_emb_cache[h] = list(vec)" not in _segment(pre_emb, "_set_cached_emb")
