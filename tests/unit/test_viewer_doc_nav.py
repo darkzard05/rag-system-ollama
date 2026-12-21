@@ -87,7 +87,9 @@ def test_render_doc_toc_renders_unique_jump_buttons():
     ):
         viewer_mod._render_doc_toc(_state(total_pages=5))
 
-    assert st_mock.expander.call_count == 1
+    assert st_mock.expander.call_count == 0, "TOC tab is already a disclosure"
+    captions = [str(c.args[0]) for c in st_mock.caption.call_args_list]
+    assert any("2" in c for c in captions), "entry count caption missing"
     buttons = [
         b
         for b in st_mock.button.call_args_list
@@ -98,7 +100,7 @@ def test_render_doc_toc_renders_unique_jump_buttons():
     assert len(set(keys)) == len(keys), "TOC button keys must be unique"
 
 
-def test_render_doc_toc_empty_is_silent():
+def test_render_doc_toc_without_outline_shows_empty_caption():
     import ui.components.viewer as viewer_mod
 
     st_mock = MagicMock()
@@ -107,8 +109,49 @@ def test_render_doc_toc_empty_is_silent():
         patch.object(viewer_mod, "_get_pdf_toc", return_value=[]),
     ):
         viewer_mod._render_doc_toc(_state())
-    assert st_mock.expander.call_count == 0
     assert st_mock.button.call_count == 0
+    assert st_mock.container.call_count == 0
+    assert st_mock.caption.call_count == 1
+
+
+def test_render_doc_nav_is_a_popover_with_toc_and_search_tabs():
+    import ui.components.viewer as viewer_mod
+
+    st_mock = MagicMock()
+    st_mock.tabs.return_value = [MagicMock(), MagicMock()]
+    with (
+        patch.object(viewer_mod, "st", st_mock),
+        patch.object(viewer_mod, "_render_doc_toc") as toc,
+        patch.object(viewer_mod, "_render_doc_search") as search,
+    ):
+        viewer_mod._render_doc_nav(_state())
+    st_mock.popover.assert_called_once()
+    assert st_mock.popover.call_args.kwargs.get("width") == "stretch"
+    st_mock.tabs.assert_called_once()
+    toc.assert_called_once()
+    search.assert_called_once()
+
+
+def test_render_doc_nav_without_state_renders_nothing():
+    import ui.components.viewer as viewer_mod
+
+    st_mock = MagicMock()
+    with patch.object(viewer_mod, "st", st_mock):
+        viewer_mod._render_doc_nav(None)
+    assert st_mock.popover.call_count == 0
+
+
+def test_controls_bar_is_the_last_thing_rendered_in_pdf_area():
+    """CSS 계약: 컨트롤 바가 컬럼의 마지막 자식이어야 sticky 하단 고정이 동작한다."""
+    import inspect
+
+    import ui.components.viewer as viewer_mod
+
+    source = inspect.getsource(viewer_mod.render_pdf_area)
+    assert "render_pdf_controls(state[" in source
+    assert "_render_doc_toc(" not in source
+    assert "_render_doc_search(" not in source
+    assert source.rindex("render_pdf_controls(") > source.rindex("render_pdf_viewer(")
 
 
 def test_render_doc_toc_clamps_pages_and_truncates():

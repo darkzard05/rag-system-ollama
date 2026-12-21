@@ -1,6 +1,7 @@
 from unittest.mock import MagicMock, patch
+
 from core.session import SessionManager
-from ui.components.viewer import render_pdf_controls, _on_page_change
+from ui.components.viewer import _on_page_change, render_pdf_controls
 from ui.widget_keys import PDF_NAV_INPUT_KEY
 
 
@@ -13,7 +14,12 @@ def test_render_pdf_controls_always_uses_dynamic_key_and_value():
     mock_session_state = {}
     with patch("ui.components.viewer.st") as mock_st:
         mock_st.session_state = mock_session_state
-        mock_st.columns.return_value = [MagicMock(), MagicMock(), MagicMock()]
+        mock_st.columns.return_value = [
+            MagicMock(),
+            MagicMock(),
+            MagicMock(),
+            MagicMock(),
+        ]
 
         render_pdf_controls(current_page, total_pages)
 

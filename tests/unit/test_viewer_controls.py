@@ -1,5 +1,7 @@
 from unittest.mock import MagicMock, patch
+
 import streamlit as st
+
 from ui.components.viewer import render_pdf_controls
 from ui.widget_keys import PDF_NAV_INPUT_KEY
 
@@ -16,11 +18,11 @@ def test_render_pdf_controls_prevents_stale_value_overflow():
     with (
         patch("streamlit.columns") as mock_columns,
         patch("streamlit.number_input") as mock_number_input,
-        patch("streamlit.button") as mock_button,
+        patch("streamlit.button"),
     ):
-        # columns mock 구성 (col_prev, col_page, col_next)
+        # columns mock 구성 (col_prev, col_page, col_next, col_nav)
         mock_col = MagicMock()
-        mock_columns.return_value = [mock_col, mock_col, mock_col]
+        mock_columns.return_value = [mock_col, mock_col, mock_col, mock_col]
 
         render_pdf_controls(current_page, total_pages)
 

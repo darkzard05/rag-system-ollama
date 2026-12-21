@@ -308,6 +308,15 @@
     flex: 1 1 0 !important;
     min-width: 0 !important;
 }
+/* Controls-bar text widgets: Streamlit's caption <p> keeps a 16px bottom margin
+   that pushes the caption box 7px past the sticky bar bottom (and the viewport)
+   even though the glyphs stay visible. Collapse it inside the bar. Higher
+   specificity wins without spending another priority flag (budget is full). */
+[data-testid="stMainBlockContainer"] [data-testid="stColumn"]:first-child
+[data-testid="stLayoutWrapper"]:has(> [data-testid="stHorizontalBlock"])
+[data-testid="stHorizontalBlock"] [data-testid="stColumn"] p {
+    margin-bottom: 0;
+}
 /* Nav widget wrappers share the chat rule above. The generic flex:1 + overflow:hidden
    rule otherwise clips the page input and offsets the two buttons. */
 

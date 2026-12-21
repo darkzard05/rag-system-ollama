@@ -749,37 +749,53 @@ _TOC_LIST_HEIGHT = 300
 _SEARCH_LIST_HEIGHT = 220
 
 
+def _render_doc_nav(state: dict | None) -> None:
+    """목차/검색 팝오버. 컨트롤 바 안에 두어 PDF 컬럼 높이를 전혀 쓰지 않는다.
+
+    컨트롤 바는 CSS 계약상 컬럼의 마지막 자식이어야 sticky 하단 고정이
+    동작한다(main.css 'PDF controls bar'). 목차/검색을 바 아래에 쌓으면
+    컬럼이 뷰포트 밖으로 밀려나므로, 오버레이 패널로 띄운다.
+    """
+    if not state:
+        return
+    with st.popover(t("viewer_nav_label"), width="stretch"):
+        tab_toc, tab_search = st.tabs([t("viewer_toc_tab"), t("viewer_search_tab")])
+        with tab_toc:
+            _render_doc_toc(state)
+        with tab_search:
+            _render_doc_search(state)
+
+
 def _render_doc_toc(state: dict) -> None:
-    """문서 목차 익스팬더. 엔트리 클릭은 navigate_to_page 단일 점프 경로."""
+    """문서 목차 탭. 엔트리 클릭은 navigate_to_page 단일 점프 경로."""
     toc = _get_pdf_toc(str(state["pdf_path"]))
     if not toc:
+        st.caption(t("viewer_toc_empty"))
         return
     total_pages = int(state.get("total_pages") or 0)
     file_hash = str(state["file_hash"])
     shown = toc[:_TOC_MAX_ROWS]
-    with st.expander(t("viewer_toc_label").format(n=len(toc)), expanded=False):
-        # 고정 높이 스크롤 컨테이너: 엔트가 아무리 많아도 컬럼 높이를 늘리지 않는다.
-        with st.container(height=_TOC_LIST_HEIGHT, border=False):
-            for idx, (level, title, page) in enumerate(shown):
-                if total_pages > 0:
-                    page = min(max(1, page), total_pages)
-                # 위계는 U+00A0 들여쓰기로 표현한다 (HTML 공백 접힘 회피).
-                indent = "\u00a0" * 3 * max(0, level - 1)
-                st.button(
-                    f"{indent}{title} · {page}",
-                    key=(
-                        f"toc_jump_{file_hash[:16]}_{idx}_"
-                        f"{page}_{fast_hash(title, length=6)}"
-                    ),
-                    on_click=navigate_to_page,
-                    args=(page,),
-                    width="stretch",
-                    help=t("viewer_toc_jump_help"),
-                )
-        if len(toc) > len(shown):
-            st.caption(
-                t("viewer_toc_truncated").format(shown=len(shown), total=len(toc))
+    st.caption(t("viewer_toc_label").format(n=len(toc)))
+    # 고정 높이 스크롤 컨테이너: 엔트가 아무리 많아도 패널 높이를 늘리지 않는다.
+    with st.container(height=_TOC_LIST_HEIGHT, border=False):
+        for idx, (level, title, page) in enumerate(shown):
+            if total_pages > 0:
+                page = min(max(1, page), total_pages)
+            # 위계는 U+00A0 들여쓰기로 표현한다 (HTML 공백 접힘 회피).
+            indent = "\u00a0" * 3 * max(0, level - 1)
+            st.button(
+                f"{indent}{title} · {page}",
+                key=(
+                    f"toc_jump_{file_hash[:16]}_{idx}_"
+                    f"{page}_{fast_hash(title, length=6)}"
+                ),
+                on_click=navigate_to_page,
+                args=(page,),
+                width="stretch",
+                help=t("viewer_toc_jump_help"),
             )
+    if len(toc) > len(shown):
+        st.caption(t("viewer_toc_truncated").format(shown=len(shown), total=len(toc)))
 
 
 def _render_doc_search(state: dict) -> None:
@@ -890,9 +906,9 @@ def render_pdf_area():
                 st.info(t("viewer_no_pdf"))
             return
         render_pdf_viewer(state["pdf_path"], state["current_page"], state["file_hash"])
-        render_pdf_controls(state["current_page"], state["total_pages"])
-        _render_doc_toc(state)
-        _render_doc_search(state)
+        # 컨트롤 바(목차/검색 팝오버 포함)는 반드시 컬럼의 마지막 요소다.
+        # 뒤에 자식을 추가하면 sticky 하단 고정이 깨지고 컬럼이 뷰포트를 넘는다.
+        render_pdf_controls(state["current_page"], state["total_pages"], state)
     except Exception as e:
         logger.error(f"PDF 뷰어 영역 오류: {e}", exc_info=True)
         show_pdf_error("open")
@@ -988,13 +1004,13 @@ def render_pdf_viewer(pdf_path, current_page, file_hash):
         ui_error(t("pdf_error_render"))
 
 
-def render_pdf_controls(current_page, total_pages):
+def render_pdf_controls(current_page, total_pages, state: dict | None = None):
     try:
         # 1. current_page의 유효 범위를 1 ~ total_pages로 엄격히 제한
         current_page = min(max(1, int(current_page)), total_pages)
 
-        col_prev, col_page, col_next = st.columns(
-            [1, 2, 1], gap="small", vertical_alignment="center"
+        col_prev, col_page, col_next, col_nav = st.columns(
+            [1, 2, 1, 1], gap="small", vertical_alignment="center"
         )
 
         with col_prev:
@@ -1038,6 +1054,9 @@ def render_pdf_controls(current_page, total_pages):
                 on_click=_on_next_click_callback,
                 args=(total_pages,),
             )
+
+        with col_nav:
+            _render_doc_nav(state)
 
     except Exception as e:
         logger.error(f"PDF 컨트롤바 오류: {e}", exc_info=True)

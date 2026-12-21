@@ -126,7 +126,12 @@ def test_nav_input_omits_default_when_key_in_state(
     fake_state: dict[str, Any] = {expected_key: 3}
     with patch("ui.components.viewer.st") as mock_st:
         mock_st.session_state = fake_state  # type: ignore[attr-defined]
-        mock_st.columns.return_value = (MagicMock(), MagicMock(), MagicMock())
+        mock_st.columns.return_value = (
+            MagicMock(),
+            MagicMock(),
+            MagicMock(),
+            MagicMock(),
+        )
         render_pdf_controls(3, 10)
     (_, kwargs) = mock_st.number_input.call_args
     assert kwargs["key"] == expected_key
@@ -143,7 +148,12 @@ def test_nav_input_passes_default_when_key_absent(
     fake_state: dict[str, Any] = {}
     with patch("ui.components.viewer.st") as mock_st:
         mock_st.session_state = fake_state  # type: ignore[attr-defined]
-        mock_st.columns.return_value = (MagicMock(), MagicMock(), MagicMock())
+        mock_st.columns.return_value = (
+            MagicMock(),
+            MagicMock(),
+            MagicMock(),
+            MagicMock(),
+        )
         render_pdf_controls(3, 10)
     (__, kwargs) = mock_st.number_input.call_args
     assert kwargs["key"] == expected_key

@@ -250,6 +250,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "build_error_generic": "An error occurred while analyzing the document. Check the file status and upload again.",
         "viewer_no_pdf": "No PDF to preview. Please upload a file from the sidebar.",
         # In-document navigation (components/viewer.py — TOC + search)
+        "viewer_nav_label": "Browse",
+        "viewer_toc_tab": "Contents",
+        "viewer_search_tab": "Search",
+        "viewer_toc_empty": "This document has no outline.",
         "viewer_toc_label": "Table of contents ({n})",
         "viewer_toc_jump_help": "Jump to this page",
         "viewer_toc_truncated": "Showing {shown} of {total} entries",
@@ -469,6 +473,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "build_error_generic": "문서 분석 중 오류가 발생했습니다. 파일 상태를 확인하신 후 다시 업로드해 주세요.",
         "viewer_no_pdf": "미리볼 PDF가 없습니다. 사이드바에서 파일을 업로드해 주세요.",
         # 문서 내 내비게이션 (components/viewer.py — 목차 + 검색)
+        "viewer_nav_label": "탐색",
+        "viewer_toc_tab": "목차",
+        "viewer_search_tab": "검색",
+        "viewer_toc_empty": "이 문서에는 목차가 없습니다.",
         "viewer_toc_label": "목차 ({n})",
         "viewer_toc_jump_help": "이 페이지로 이동합니다",
         "viewer_toc_truncated": "{total}개 항목 중 {shown}개 표시",
