@@ -155,7 +155,7 @@ async def test_stream_query_success(
     async_client, mock_rag_resources, mock_session_manager, auth_headers
 ):
     """스트리밍 질의 성공 시나리오 테스트"""
-    payload = {"query": "Hello?", "use_cache": True}
+    payload = {"query": "Hello?"}
 
     async with async_client.stream(
         "POST", "/api/v1/stream_query", json=payload, headers=auth_headers
@@ -253,7 +253,7 @@ async def test_stream_query_emits_citations_and_metrics(
     ) as mock_astream:
         mock_astream.side_effect = astream_impl
 
-        payload = {"query": "인용과 성능을 요청합니다", "use_cache": True}
+        payload = {"query": "인용과 성능을 요청합니다"}
         async with async_client.stream(
             "POST", "/api/v1/stream_query", json=payload, headers=auth_headers
         ) as response:
@@ -301,7 +301,7 @@ async def test_stream_query_emits_keepalive_on_stall(
         ) as mock_astream:
             mock_astream.side_effect = stall_astream_impl
 
-            payload = {"query": "지연 응답 요청", "use_cache": True}
+            payload = {"query": "지연 응답 요청"}
             async with async_client.stream(
                 "POST", "/api/v1/stream_query", json=payload, headers=auth_headers
             ) as response:
@@ -343,7 +343,7 @@ async def test_stream_query_no_keepalive_when_flowing(
         ) as mock_astream:
             mock_astream.side_effect = flowing_astream_impl
 
-            payload = {"query": "연속 응답 요청", "use_cache": True}
+            payload = {"query": "연속 응답 요청"}
             async with async_client.stream(
                 "POST", "/api/v1/stream_query", json=payload, headers=auth_headers
             ) as response:

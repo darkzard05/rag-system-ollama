@@ -90,10 +90,6 @@ class QueryRequest(BaseModel):
     model_name: str | None = Field(
         default=None, description="사용할 LLM 모델명 (생략 시 세션 기본값 사용)"
     )
-    embedding_model: str | None = Field(
-        default=None, description="사용할 임베딩 모델명"
-    )
-    use_cache: bool = True
 
 
 class QueryResponse(BaseModel):

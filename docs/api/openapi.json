@@ -494,23 +494,6 @@
             ],
             "title": "Model Name",
             "description": "사용할 LLM 모델명 (생략 시 세션 기본값 사용)"
-          },
-          "embedding_model": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Embedding Model",
-            "description": "사용할 임베딩 모델명"
-          },
-          "use_cache": {
-            "type": "boolean",
-            "title": "Use Cache",
-            "default": true
           }
         },
         "type": "object",
