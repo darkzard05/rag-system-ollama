@@ -193,6 +193,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         # Retry CTA (stopped-answer dead-end, mirrors build-error CTA shape)
         "action_retry_answer": "Retry answer",
         "action_retry_answer_help": "Ask the last question again",
+        # Message export (chat._render_export_actions, completed answers)
+        "export_markdown": "Markdown",
+        "export_json": "JSON",
+        "export_help": "Download this answer with its citations",
         # Retry CTA (build-error dead-end, mirrors stopped-answer CTA shape)
         "action_retry_build": "Retry Analysis",
         "action_retry_build_help": "Rebuild the index from the uploaded PDF",
@@ -376,6 +380,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "expander_sources_only": "인용 출처",
         "action_retry_answer": "다시 답변 생성",
         "action_retry_answer_help": "마지막 질문을 다시 요청합니다",
+        # Message export (chat._render_export_actions, completed answers)
+        "export_markdown": "마크다운",
+        "export_json": "JSON",
+        "export_help": "이 답변과 인용을 다운로드합니다",
         "action_retry_build": "다시 시도",
         "action_retry_build_help": "업로드한 PDF로 인덱스를 다시 만듭니다",
         "action_cancel_build": "분석 취소",

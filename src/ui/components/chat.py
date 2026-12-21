@@ -40,6 +40,7 @@ from ui.components.common import (
     status_line,
     ui_error,
 )
+from ui.components.message_export import answer_to_json, answer_to_markdown
 from ui.components.streaming import (
     _AUX_STATE_KEY,
     _clear_aux_state,
@@ -55,6 +56,51 @@ logger = logging.getLogger(__name__)
 
 # Per-call unique key owner sequence for id-less legacy retry buttons.
 _IDLESS_KEY_SEQ = itertools.count()
+
+
+def _safe_export_stem(msg_id: Any) -> str:
+    """Filesystem-safe stem for export filenames; falls back to ``answer``."""
+    raw = str(msg_id) if msg_id is not None else ""
+    cleaned = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in raw)
+    cleaned = cleaned.strip("_")
+    return cleaned[:48] or "answer"
+
+
+def _render_export_actions(
+    msg_id: Any,
+    content: str,
+    thought: str | None,
+    documents: list[Any] | None,
+    citations: list[dict[str, Any]] | None,
+    metrics: dict | None,
+) -> None:
+    """Compact export row for a completed answer: Markdown + JSON download.
+
+    Reference order mirrors the on-screen list (``ordered_reference_entries``).
+    A horizontal container holds the two content-width (the ``download_button``
+    default) buttons side by side; the container is not unpacked so the helper
+    stays safe under a mocked ``st`` in unit tests.
+    """
+    entries = ordered_reference_entries(documents, citations)
+    stem = _safe_export_stem(msg_id)
+    key_owner = str(msg_id) if msg_id is not None else f"noid-{next(_IDLESS_KEY_SEQ)}"
+    with st.container(horizontal=True):
+        st.download_button(
+            t("export_markdown"),
+            data=answer_to_markdown(content, entries).encode("utf-8"),
+            file_name=f"{stem}.md",
+            mime="text/markdown",
+            key=f"export_md_{key_owner}",
+            help=t("export_help"),
+        )
+        st.download_button(
+            t("export_json"),
+            data=answer_to_json(content, thought, entries, metrics).encode("utf-8"),
+            file_name=f"{stem}.json",
+            mime="application/json",
+            key=f"export_json_{key_owner}",
+            help=t("export_help"),
+        )
 
 
 def render_message(
@@ -156,6 +202,13 @@ def render_message(
         # 문서별 한 줄 요약 참조 목록 (기존 [1][2] 배지 + 지표 캡션 대체).
         if role == "assistant" and (documents or citations):
             render_reference_list(msg_id, documents, citations)
+
+        # 완료된 답변 내보내기 (Markdown/JSON 다운로드). 오류 턴은 위에서 이미
+        # 반환했고, 중단된 부분 답변은 내보내지 않는다.
+        if role == "assistant" and not cancelled:
+            _render_export_actions(
+                msg_id, content, thought, documents, citations, metrics
+            )
 
 
 def _render_build_error_message(msg: dict[str, Any]) -> None:
@@ -1124,6 +1177,7 @@ from ui.components.chat_references import (  # noqa: E402
     _render_references_content,
     is_referenceable,
     normalize_excerpt,
+    ordered_reference_entries,
     render_generation_expander,
     render_reference_list,
 )
