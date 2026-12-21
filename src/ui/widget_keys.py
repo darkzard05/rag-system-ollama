@@ -36,6 +36,10 @@ PDF_NAV_INPUT_KEY: str = "pdf_nav_input_v6"
 PDF_TARGET_PAGE_KEY: str = "pdf_target_page"
 # Timestamp of the user's last manual navigation (used to invalidate auto jumps).
 MANUAL_NAV_TS_KEY: str = "manual_nav_ts"
+# In-document search input inside the viewer fragment (components/viewer.py).
+# Deliberately NOT in INTERACTIVE_KEYS: the sync mirrors store keys only and
+# the search results live in the session store, guarded by file_hash.
+PDF_SEARCH_INPUT_KEY: str = "pdf_doc_search_input"
 
 # Keys bound to interactive widgets (uploaders, selectors, chat box, PDF nav)
 # that must not be overwritten by the session-store sync during a rerun to

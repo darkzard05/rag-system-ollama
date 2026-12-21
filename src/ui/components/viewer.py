@@ -29,6 +29,7 @@ from ui.strings import t
 from ui.widget_keys import (
     MANUAL_NAV_TS_KEY,
     PDF_NAV_INPUT_KEY,
+    PDF_SEARCH_INPUT_KEY,
     PDF_TARGET_PAGE_KEY,
     pdf_viewer_key,
 )
@@ -266,6 +267,96 @@ def _read_pdf_total_pages_cached(pdf_path: str, mtime_ns: int) -> int | None:
     if not pages:
         raise ValueError(f"unreadable PDF: {pdf_path}")
     return pages
+
+
+@safe_cache_data(ttl=300, show_spinner=False)
+def _read_pdf_toc_cached(pdf_path: str, mtime_ns: int) -> list[list]:
+    """문서 아웃라인(목차)을 읽는다. 아웃라인 없는 문서는 빈 리스트(유효 결과)."""
+    with open_pdf_document(pdf_path) as doc:
+        return [list(row[:3]) for row in doc.get_toc(simple=True)]
+
+
+@safe_cache_data(ttl=300, show_spinner=False)
+def _search_pdf_query_cached(pdf_path: str, mtime_ns: int, query: str) -> list[list]:
+    """전 페이지에서 query의 발생 페이지/횟수를 모은다: [[page, count], ...]."""
+    results: list[list] = []
+    with open_pdf_document(pdf_path) as doc:
+        for index in range(doc.page_count):
+            page = doc.load_page(index)
+            hits = page.search_for(query)
+            if hits:
+                results.append([index + 1, len(hits)])
+    return results
+
+
+def _parse_toc_row(row: object) -> tuple[int, str, int] | None:
+    """목차 행을 (level, title, page)로 정규화한다. 형식 오류 행은 None."""
+    if not isinstance(row, (list, tuple)) or len(row) < 3:
+        return None
+    try:
+        level, title, page = int(row[0]), str(row[1]).strip(), int(row[2])
+    except (TypeError, ValueError):
+        return None
+    if page > 0 and title:
+        return (max(1, level), title, page)
+    return None
+
+
+def _parse_search_row(row: object) -> tuple[int, int] | None:
+    """검색 결과 행을 (page, hit_count)로 정규화한다. 형식 오류 행은 None."""
+    if not isinstance(row, (list, tuple)) or len(row) < 2:
+        return None
+    try:
+        return (int(row[0]), int(row[1]))
+    except (TypeError, ValueError):
+        return None
+
+
+def _get_pdf_toc(pdf_path: str) -> list[tuple[int, str, int]]:
+    """목차 엔트리 (level, title, page) 목록. 파일 없거나 실패 시 빈 목록."""
+    if not pdf_path:
+        return []
+    try:
+        stat = os.stat(pdf_path)
+    except OSError:
+        return []
+    if stat.st_size <= 0:
+        return []
+    try:
+        raw = _read_pdf_toc_cached(pdf_path, stat.st_mtime_ns)
+    except (OSError, PDFProcessingError) as e:
+        logger.error(f"PDF 목차 조회 실패 ({pdf_path}): {e}")
+        return []
+    entries: list[tuple[int, str, int]] = []
+    for row in raw:
+        parsed = _parse_toc_row(row)
+        if parsed is not None:
+            entries.append(parsed)
+    return entries
+
+
+def _search_pdf_query(pdf_path: str, query: str) -> list[tuple[int, int]]:
+    """문서 내 검색: (page, hit_count) 목록. 실패 시 빈 목록 (절대 raise 안 함)."""
+    query = query.strip()
+    if not pdf_path or not query:
+        return []
+    try:
+        stat = os.stat(pdf_path)
+    except OSError:
+        return []
+    if stat.st_size <= 0:
+        return []
+    try:
+        raw = _search_pdf_query_cached(pdf_path, stat.st_mtime_ns, query)
+    except (OSError, PDFProcessingError) as e:
+        logger.error(f"PDF 검색 실패 ({pdf_path}): {e}")
+        return []
+    results: list[tuple[int, int]] = []
+    for row in raw:
+        parsed = _parse_search_row(row)
+        if parsed is not None:
+            results.append(parsed)
+    return results
 
 
 @safe_cache_data(ttl=300, show_spinner=False)
@@ -644,6 +735,116 @@ def _resolve_pdf_state() -> dict | None:
 
 
 # ---------------------------------------------------------------------------
+# 문서 내 내비게이션: 목차 익스팬더 + 문서 내 검색 (컨트롤 바 아래)
+# ---------------------------------------------------------------------------
+
+# 렌더 비용을 제한한다: 수백 엔트리 목차/수백 페이지 검색 결과가 매
+# fragment rerun마다 위젯으로 직렬화되지 않도록 상한을 둔다.
+_TOC_MAX_ROWS = 150
+_SEARCH_MAX_ROWS = 50
+
+
+def _render_doc_toc(state: dict) -> None:
+    """문서 목차 익스팬더. 엔트리 클릭은 navigate_to_page 단일 점프 경로."""
+    toc = _get_pdf_toc(str(state["pdf_path"]))
+    if not toc:
+        return
+    total_pages = int(state.get("total_pages") or 0)
+    file_hash = str(state["file_hash"])
+    shown = toc[:_TOC_MAX_ROWS]
+    with st.expander(t("viewer_toc_label").format(n=len(toc)), expanded=False):
+        for idx, (level, title, page) in enumerate(shown):
+            if total_pages > 0:
+                page = min(max(1, page), total_pages)
+            # 위계는 U+00A0 들여쓰기로 표현한다 (HTML 공백 접힘 회피).
+            indent = "\u00a0" * 3 * max(0, level - 1)
+            st.button(
+                f"{indent}{title} · {page}",
+                key=(
+                    f"toc_jump_{file_hash[:16]}_{idx}_"
+                    f"{page}_{fast_hash(title, length=6)}"
+                ),
+                on_click=navigate_to_page,
+                args=(page,),
+                width="stretch",
+                help=t("viewer_toc_jump_help"),
+            )
+        if len(toc) > len(shown):
+            st.caption(
+                t("viewer_toc_truncated").format(shown=len(shown), total=len(toc))
+            )
+
+
+def _render_doc_search(state: dict) -> None:
+    """문서 내 검색: 쿼리는 위젯에, 결과는 세션 스토어에 (file_hash 가드).
+
+    검색 실행은 버튼 클릭 시 한 번뿐이다 (rerun마다 재계산 금지 — 전 페이지
+    스캔은 고비용). 저장 결과는 문서 교체 시 file_hash 불일치로 무효화된다.
+    """
+    sid = SessionManager.get_session_id()
+    file_hash = str(state["file_hash"])
+    query = str(
+        st.text_input(
+            t("viewer_search_label"),
+            key=PDF_SEARCH_INPUT_KEY,
+            placeholder=t("viewer_search_placeholder"),
+            max_chars=120,
+        )
+        or ""
+    ).strip()
+    if st.button(t("viewer_search_btn"), key="btn_pdf_search_v1"):
+        if not query:
+            SessionManager.delete("pdf_search_results", session_id=sid)
+            SessionManager.delete("pdf_search_query", session_id=sid)
+        else:
+            # 다중 키는 kwargs 배치가 세션 락을 한 번에 보유한다 (원자 쓰기).
+            SessionManager.set(
+                session_id=sid,
+                pdf_search_results=_search_pdf_query(str(state["pdf_path"]), query),
+                pdf_search_query=query,
+                pdf_search_file_hash=file_hash,
+            )
+
+    if SessionManager.get("pdf_search_file_hash", session_id=sid) != file_hash:
+        return
+    results_raw = SessionManager.get("pdf_search_results", [], session_id=sid) or []
+    stored_query = str(SessionManager.get("pdf_search_query", "", session_id=sid) or "")
+    results: list[tuple[int, int]] = []
+    if isinstance(results_raw, list):
+        for item in results_raw:
+            parsed = _parse_search_row(item)
+            if parsed is not None:
+                results.append(parsed)
+    if not results:
+        if stored_query:
+            st.caption(t("viewer_search_empty").format(q=stored_query))
+        return
+
+    total_hits = sum(count for _, count in results)
+    st.caption(
+        t("viewer_search_summary").format(
+            q=stored_query, pages=len(results), hits=total_hits
+        )
+    )
+    total_pages = int(state.get("total_pages") or 0)
+    shown = results[:_SEARCH_MAX_ROWS]
+    for page, count in shown:
+        if total_pages > 0:
+            page = min(max(1, page), total_pages)
+        st.button(
+            t("viewer_search_hit").format(page=page, count=count),
+            key=f"search_jump_{file_hash[:16]}_{page}",
+            on_click=navigate_to_page,
+            args=(page,),
+            width="stretch",
+        )
+    if len(results) > len(shown):
+        st.caption(
+            t("viewer_search_truncated").format(shown=len(shown), total=len(results))
+        )
+
+
+# ---------------------------------------------------------------------------
 # Fragment: PDF 뷰어 + 네비게이션 컨트롤 (단일 fragment)
 # ---------------------------------------------------------------------------
 
@@ -681,6 +882,8 @@ def render_pdf_area():
             return
         render_pdf_viewer(state["pdf_path"], state["current_page"], state["file_hash"])
         render_pdf_controls(state["current_page"], state["total_pages"])
+        _render_doc_toc(state)
+        _render_doc_search(state)
     except Exception as e:
         logger.error(f"PDF 뷰어 영역 오류: {e}", exc_info=True)
         show_pdf_error("open")
