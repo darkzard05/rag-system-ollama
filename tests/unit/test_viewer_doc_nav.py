@@ -131,6 +131,10 @@ def test_render_doc_toc_clamps_pages_and_truncates():
     assert {b.kwargs["args"][0] for b in buttons} == {10}
     captions = [str(c.args[0]) for c in st_mock.caption.call_args_list]
     assert any("160" in c for c in captions), "truncation caption missing"
+    # Layout pin: the entry list lives in a fixed-height scrollable container
+    # so a long TOC cannot push the viewer column past the viewport.
+    heights = [c.kwargs.get("height") for c in st_mock.container.call_args_list]
+    assert viewer_mod._TOC_LIST_HEIGHT in heights
 
 
 # --- Search rendering -----------------------------------------------------
@@ -166,6 +170,9 @@ def test_render_doc_search_stores_results_and_renders_jumps():
         if b.kwargs.get("on_click") is viewer_mod.navigate_to_page
     ]
     assert [b.kwargs["args"] for b in jumps] == [(1,), (3,)]
+    # Layout pin: the result list lives in a fixed-height scrollable container.
+    heights = [c.kwargs.get("height") for c in st_mock.container.call_args_list]
+    assert viewer_mod._SEARCH_LIST_HEIGHT in heights
 
 
 def test_render_doc_search_empty_query_clears_stored_results():

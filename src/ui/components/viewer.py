@@ -743,6 +743,11 @@ def _resolve_pdf_state() -> dict | None:
 _TOC_MAX_ROWS = 150
 _SEARCH_MAX_ROWS = 50
 
+# 화면 높이 제한: 목록이 뷰어 컬럼을 뷰포트 너머로 밀어내지 않도록 고정
+# 높이의 스크롤 컨테이너에 담는다 (행 상한은 직렬화 비용, 이 상한은 레이아웃).
+_TOC_LIST_HEIGHT = 300
+_SEARCH_LIST_HEIGHT = 220
+
 
 def _render_doc_toc(state: dict) -> None:
     """문서 목차 익스팬더. 엔트리 클릭은 navigate_to_page 단일 점프 경로."""
@@ -753,22 +758,24 @@ def _render_doc_toc(state: dict) -> None:
     file_hash = str(state["file_hash"])
     shown = toc[:_TOC_MAX_ROWS]
     with st.expander(t("viewer_toc_label").format(n=len(toc)), expanded=False):
-        for idx, (level, title, page) in enumerate(shown):
-            if total_pages > 0:
-                page = min(max(1, page), total_pages)
-            # 위계는 U+00A0 들여쓰기로 표현한다 (HTML 공백 접힘 회피).
-            indent = "\u00a0" * 3 * max(0, level - 1)
-            st.button(
-                f"{indent}{title} · {page}",
-                key=(
-                    f"toc_jump_{file_hash[:16]}_{idx}_"
-                    f"{page}_{fast_hash(title, length=6)}"
-                ),
-                on_click=navigate_to_page,
-                args=(page,),
-                width="stretch",
-                help=t("viewer_toc_jump_help"),
-            )
+        # 고정 높이 스크롤 컨테이너: 엔트가 아무리 많아도 컬럼 높이를 늘리지 않는다.
+        with st.container(height=_TOC_LIST_HEIGHT, border=False):
+            for idx, (level, title, page) in enumerate(shown):
+                if total_pages > 0:
+                    page = min(max(1, page), total_pages)
+                # 위계는 U+00A0 들여쓰기로 표현한다 (HTML 공백 접힘 회피).
+                indent = "\u00a0" * 3 * max(0, level - 1)
+                st.button(
+                    f"{indent}{title} · {page}",
+                    key=(
+                        f"toc_jump_{file_hash[:16]}_{idx}_"
+                        f"{page}_{fast_hash(title, length=6)}"
+                    ),
+                    on_click=navigate_to_page,
+                    args=(page,),
+                    width="stretch",
+                    help=t("viewer_toc_jump_help"),
+                )
         if len(toc) > len(shown):
             st.caption(
                 t("viewer_toc_truncated").format(shown=len(shown), total=len(toc))
@@ -828,16 +835,18 @@ def _render_doc_search(state: dict) -> None:
     )
     total_pages = int(state.get("total_pages") or 0)
     shown = results[:_SEARCH_MAX_ROWS]
-    for page, count in shown:
-        if total_pages > 0:
-            page = min(max(1, page), total_pages)
-        st.button(
-            t("viewer_search_hit").format(page=page, count=count),
-            key=f"search_jump_{file_hash[:16]}_{page}",
-            on_click=navigate_to_page,
-            args=(page,),
-            width="stretch",
-        )
+    # 고정 높이 스크롤 컨테이너: 결과가 많아도 컬럼을 뷰포트 너머로 밀지 않는다.
+    with st.container(height=_SEARCH_LIST_HEIGHT, border=False):
+        for page, count in shown:
+            if total_pages > 0:
+                page = min(max(1, page), total_pages)
+            st.button(
+                t("viewer_search_hit").format(page=page, count=count),
+                key=f"search_jump_{file_hash[:16]}_{page}",
+                on_click=navigate_to_page,
+                args=(page,),
+                width="stretch",
+            )
     if len(results) > len(shown):
         st.caption(
             t("viewer_search_truncated").format(shown=len(shown), total=len(results))
