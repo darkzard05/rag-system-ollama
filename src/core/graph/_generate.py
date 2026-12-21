@@ -70,7 +70,7 @@ from core.graph._speculative_gen import (
     _adopt_speculative_generate,
     _spec_fingerprint,
 )
-from core.model_loader import ModelManager
+from core.model_loader import ModelManager, bind_inference
 from core.resource_manager import get_resource_manager
 from core.session import SessionManager
 from services.monitoring.performance_monitor import OperationType
@@ -1300,22 +1300,20 @@ async def _generate_pass(
     first_token_ms: float | None = None
     use_structured_output = "structured_output" in PROMPT_TEMPLATES_CONFIG
     async with ModelManager.inference_session():
-        # JSON 모드 강제 바인딩(grade 노드 1053행과 동일) — qwen3:4b가 값 내부에
+        # JSON 모드 강제 바인딩(grade 노드와 동일) — qwen3:4b가 값 내부에
         # 이스케이프 없는 큰따옴표를 넣어 json.loads가 실패(Expecting ',' delimiter)하는
-        # 깨진 JSON 출력을 막는다.
-        bind_kwargs: dict[str, Any] = {"response_format": {"type": "json_object"}}
-        if num_predict is not None:
-            # ChatOllama._chat_params는 options가 주어지면 인스턴스 필드를 병합하지
-            # 않으므로, num_ctx/temperature/top_p를 함께 넘겨 모델 재로드를 막는다.
-            bind_kwargs["options"] = {
-                "num_ctx": OLLAMA_NUM_CTX,
-                "num_predict": int(num_predict),
-                # float() keeps the wire payload a plain number when the
-                # settings modal overrides the runtime temperature.
-                "temperature": float(OLLAMA_TEMPERATURE),
-                "top_p": OLLAMA_TOP_P,
-            }
-        json_llm = llm.bind(**bind_kwargs)
+        # 깨진 JSON 출력을 막는다. num_predict override가 있으면 options를 싣고
+        # (조립은 bind_inference가 단일 소유 — num_ctx 항상 주입으로 모델 재로드 방지),
+        # 없으면 options 없이 바인딩해 생성 시점 인스턴스 필드를 그대로 쓴다.
+        json_llm = bind_inference(
+            llm,
+            num_predict=num_predict,
+            # float(): settings modal이 runtime temperature를 오버라이드해도
+            # 와이어 페이로드가 plain number로 직렬화되도록 한다.
+            temperature=float(OLLAMA_TEMPERATURE),
+            top_p=OLLAMA_TOP_P,
+            response_format={"type": "json_object"},
+        )
         # Resolve the optional thought/content converter once per pass instead
         # of a `hasattr` lookup on every streamed token.
         _NO_CONVERTER = object()

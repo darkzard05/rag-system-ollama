@@ -23,7 +23,6 @@ from langgraph.types import StreamWriter
 from api.schemas import AggregatedSearchResult, GraphState
 from common.config import (
     GRADING_CONFIG,
-    OLLAMA_NUM_CTX,
     QUERY_CACHE_ENABLED,
     QUERY_CACHE_MIN_CONF,
     QUERY_CONDENSATION_CONFIG,
@@ -189,29 +188,17 @@ async def _condense_with_history(
                 config=config,
             )
     try:
-        from core.model_loader import ModelManager
+        from core.model_loader import ModelManager, bind_inference
 
         async with ModelManager.inference_session():
-            cond_llm = (
-                llm.bind(
-                    reasoning=False,
-                    # num_ctx를 함께 넘겨야 한다: ChatOllama는 options가 주어지면
-                    # 인스턴스 필드를 병합하지 않으므로, 생략 시 Ollama가 기본
-                    # 컨텍스트로 모델을 리로드하고 다음 grade/generate(10240)가
-                    # 다시 리로드해 후속 질의마다 프리웜이 무효화된다.
-                    options={
-                        "num_ctx": OLLAMA_NUM_CTX,
-                        "think": False,
-                        "num_predict": int(
-                            QUERY_CONDENSATION_CONFIG.get("num_predict", 256)
-                        ),
-                        "temperature": float(
-                            QUERY_CONDENSATION_CONFIG.get("temperature", 0.0)
-                        ),
-                    },
-                )
-                if hasattr(llm, "bind")
-                else llm
+            # options 조립(num_ctx 항상 주입 — 생략 시 grade/generate가 모델을
+            # 리로드해 프리웜이 무효화된다)은 bind_inference가 단일 소유.
+            cond_llm = bind_inference(
+                llm,
+                num_predict=int(QUERY_CONDENSATION_CONFIG.get("num_predict", 256)),
+                temperature=QUERY_CONDENSATION_CONFIG.get("temperature", 0.0),
+                think=False,
+                reasoning=False,
             )
             result = await cond_llm.ainvoke(prompt)
         text = result.content if hasattr(result, "content") else str(result)

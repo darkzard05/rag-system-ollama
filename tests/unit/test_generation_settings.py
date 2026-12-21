@@ -83,9 +83,22 @@ def test_model_loader_resolves_generation_params_at_construction():
 
 def test_generate_binds_plain_float_temperature():
     import core.graph._generate as ggen
+    from core._loaders import generation_options
 
+    # Wiring: generate resolves the live RuntimeSetting at bind time and hands
+    # it to the single options owner (bind_inference/generation_options).
     src = inspect.getsource(ggen)
-    assert '"temperature": float(OLLAMA_TEMPERATURE)' in src
+    assert "temperature=float(OLLAMA_TEMPERATURE)" in src
+    # Behavior: a RuntimeSetting proxy must not reach the wire — the options
+    # payload carries a plain float (pydantic-backed ChatOllama fields reject
+    # proxies and Ollama needs a plain number).
+    OLLAMA_TEMPERATURE.set(0.7)
+    try:
+        opts = generation_options(num_predict=256, temperature=OLLAMA_TEMPERATURE)
+        assert type(opts["temperature"]) is float
+        assert opts["temperature"] == 0.7
+    finally:
+        OLLAMA_TEMPERATURE.reset()
 
 
 def test_slider_default_snaps_and_clamps():

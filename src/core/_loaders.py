@@ -500,26 +500,82 @@ def _is_ollama_server_up() -> bool:
     return _quick_probe_port(OLLAMA_BASE_URL, timeout_seconds=0.05)
 
 
+def generation_options(
+    *,
+    num_predict: int,
+    temperature: float | None = None,
+    top_p: float | None = None,
+    think: bool | None = None,
+) -> dict[str, Any]:
+    """ChatOllama ``options`` dict — 모든 추론 바인드의 단일 조립 지점.
+
+    ``ChatOllama._chat_params``는 ``options``가 주어지면 인스턴스 필드를 병합하지
+    않고 그 dict만 사용한다. 따라서 ``num_ctx``를 빠뜨린 바인딩은 Ollama가 기본
+    컨텍스트(4096)로 모델을 재로드하게 만들어 프리웜된 ``OLLAMA_NUM_CTX`` 러너를
+    폐기한다 — 같은 실수가 세 번 발생했다(워밍업 ``54db889``, grade ``edced0c``,
+    query-condensation ``40d418a``), 매번 query당 수 초의 재로드 지연을 지불했다.
+    이 함수는 ``num_ctx``를 항상 주입하며 ``num_ctx``를 덮어쓸 parameter는 없다.
+
+    호출 사이트는 options dict를 손으로 조립하면 안 된다 —
+    :func:`bind_inference` 를 사용한다
+    (게이트: ``tests/unit/test_llm_options_gate.py``).
+    """
+    options: dict[str, Any] = {
+        "num_ctx": OLLAMA_NUM_CTX,
+        "num_predict": int(num_predict),
+    }
+    if temperature is not None:
+        # float(): settings modal이 runtime temperature를 오버라이드해도 와이어
+        # 페이로드가 plain number로 직렬화되도록 한다.
+        options["temperature"] = float(temperature)
+    if top_p is not None:
+        options["top_p"] = float(top_p)
+    if think is not None:
+        options["think"] = think
+    return options
+
+
+def bind_inference(
+    llm: Any,
+    *,
+    num_predict: int | None = None,
+    temperature: float | None = None,
+    top_p: float | None = None,
+    think: bool | None = None,
+    **bind_kwargs: Any,
+) -> Any:
+    """LLM에 ``options``를 붙여 바인딩하는 유일하게 지원되는 방법.
+
+    ``format``/``reasoning``/``response_format`` 등 추가 바인드 필드는 그대로
+    전달된다. ``num_predict``가 None이면 ``options``를 붙이지 않는다 — 이 경우
+    ChatOllama는 생성 시점 인스턴스 필드(``num_ctx`` 포함)를 사용하므로 options
+    생략은 항상 안전하고, 손으로 쓴 dict만 모델 재로드를 유발한다.
+    """
+    if not hasattr(llm, "bind"):
+        return llm
+    if num_predict is None:
+        return llm.bind(**bind_kwargs)
+    return llm.bind(
+        options=generation_options(
+            num_predict=num_predict,
+            temperature=temperature,
+            top_p=top_p,
+            think=think,
+        ),
+        **bind_kwargs,
+    )
+
+
 def bind_warmup_llm(llm: Any, *, num_predict: int = 1) -> Any:
     """실제 생성 경로와 동일한 ``num_ctx``로 워밍업 추론을 바인딩한다.
 
-    ``ChatOllama._chat_params``는 ``options``가 주어지면 인스턴스 필드를 병합하지
-    않고 그 dict만 사용한다. 따라서 워밍업에서 ``num_ctx``를 생략하면 Ollama가
-    기본 컨텍스트(4096)로 모델을 로드하고, 첫 실제 질의가 ``num_ctx=10240``를
-    요구하는 순간 모델을 다시 로드해 ~10s 콜드 스타트를 지불한다.
+    ``num_ctx`` 주입과 재로드 회귀 배경은 :func:`generation_options` 문서 참고.
 
     ``think``는 Ollama 샘플러 option이 아니라 최상위 요청 필드이므로 여기에
     넣지 않는다(넣으면 ``invalid option provided`` 경고만 발생한다).
     """
-    if not hasattr(llm, "bind"):
-        return llm
-    return llm.bind(
-        options={
-            "num_ctx": OLLAMA_NUM_CTX,
-            "num_predict": num_predict,
-            "temperature": 0.0,
-            "top_p": OLLAMA_TOP_P,
-        }
+    return bind_inference(
+        llm, num_predict=num_predict, temperature=0.0, top_p=OLLAMA_TOP_P
     )
 
 

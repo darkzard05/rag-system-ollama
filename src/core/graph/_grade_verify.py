@@ -29,7 +29,6 @@ from common.config import (
     GRADE_PROMPT_CONFIG,
     GRADING_CONFIG,
     GRADING_ENABLED,
-    OLLAMA_NUM_CTX,
     VERIFICATION_ENABLED,
     VERIFICATION_SAMPLE_RATE,
     VERIFY_PROMPT_CONFIG,
@@ -51,7 +50,7 @@ from core.graph._graph_core import (
     loads_with_repair,
 )
 from core.graph._speculative_gen import _cancel_speculative_generate
-from core.model_loader import ModelManager
+from core.model_loader import ModelManager, bind_inference
 from core.resource_manager import get_resource_manager
 from core.session import SessionManager
 from services.monitoring.performance_monitor import OperationType
@@ -472,24 +471,16 @@ async def grade_documents(
             raise ValueError("LLM is not initialized")
 
         # [최적화] 채점 단계 불필요한 Thinking(사고) 비활성화 및 토큰 상한 제한 (지연 95% 단축)
-        # LangChain ChatOllama와 Ollama API 양쪽의 파라미터를 모두 바인딩
+        # LangChain ChatOllama와 Ollama API 양쪽의 파라미터를 모두 바인딩.
+        # options 조립(num_ctx 항상 주입)은 bind_inference가 단일 소유.
         async with ModelManager.inference_session():
-            json_llm = (
-                llm.bind(
-                    format="json",
-                    reasoning=False,
-                    options={
-                        # ChatOllama drops instance fields when options are
-                        # supplied. Keep the generate context window so the
-                        # next LLM call does not reload the model.
-                        "num_ctx": OLLAMA_NUM_CTX,
-                        "think": False,
-                        "num_predict": int(GRADING_CONFIG.get("num_predict", 1024)),
-                        "temperature": 0.0,
-                    },
-                )
-                if hasattr(llm, "bind")
-                else llm
+            json_llm = bind_inference(
+                llm,
+                num_predict=int(GRADING_CONFIG.get("num_predict", 1024)),
+                temperature=0.0,
+                think=False,
+                format="json",
+                reasoning=False,
             )
             result = await _safe_invoke(
                 json_llm,
