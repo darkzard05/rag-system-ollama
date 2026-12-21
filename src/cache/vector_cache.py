@@ -663,6 +663,47 @@ def clear_vector_object_cache() -> None:
     _shared_vector_object_cache.clear_sync()
 
 
+def purge_vector_cache(file_hash: str, cache_dir: str | None = None) -> list[str]:
+    """Remove every on-disk cache directory owned by one document hash.
+
+    The reindex action calls this before requesting a rebuild: with the
+    directories gone, the next build misses the disk cache and re-indexes
+    from the stored PDF (the ``fresh_build=True`` commit path then
+    invalidates graph/query/grade caches itself). All embedder variants
+    share the ``{file_hash}_`` directory prefix and are removed together,
+    mirroring ``unregister_retrievers``' whole-file_hash cleanup; abandoned
+    staging directories (``{cache_dir}.tmp.*`` under the same prefix) go
+    too.
+
+    Stale in-memory object-cache entries keyed by the removed directories
+    are dropped as well. The fingerprint check would discard them anyway
+    (fail-closed), but freeing them here keeps the bridge from pinning
+    parsed indexes of deleted documents.
+
+    Returns the sorted list of removed directory paths.
+    """
+    validated = _validate_file_hash(file_hash)
+    base = cache_dir if cache_dir is not None else VECTOR_STORE_CACHE_DIR
+    removed: list[str] = []
+    if not os.path.isdir(base):
+        return removed
+    prefix = f"{validated}_"
+    for name in sorted(os.listdir(base)):
+        candidate = os.path.join(base, name)
+        if not name.startswith(prefix) or not os.path.isdir(candidate):
+            continue
+        _shared_vector_object_cache.delete_sync(candidate)
+        shutil.rmtree(candidate, ignore_errors=True)
+        removed.append(candidate)
+    if removed:
+        logger.info(
+            "[Cache] 문서 캐시 purge: %d개 디렉터리 삭제 (file_hash=%s)",
+            len(removed),
+            validated,
+        )
+    return removed
+
+
 # RAG 엔진 캐시 관리자 — Phase 3C 에서 cache/engine_cache.py → core/rag_core.py
 # (pruning/batch-4) 를 거쳐 단일 캐시 홈인 이 모듈로 통합 (원본 그대로, 로거 이름
 # "cache.engine_cache" 네임스페이스 보존 — 로그 필터/캡처 동작 불변).

@@ -21,7 +21,12 @@ from streamlit.errors import StreamlitAPIException
 from core.session import SessionManager
 from ui.components.common import navigate_to_page
 from ui.strings import t
-from ui.widget_keys import PDF_TARGET_PAGE_KEY, doc_delete_key, doc_switch_key
+from ui.widget_keys import (
+    PDF_TARGET_PAGE_KEY,
+    doc_delete_key,
+    doc_reindex_key,
+    doc_switch_key,
+)
 
 
 def on_switch_doc(file_hash: str) -> None:
@@ -65,6 +70,26 @@ def on_delete_doc(file_hash: str) -> None:
         SessionManager.reset_for_new_file(sid)
 
 
+def on_reindex_doc(file_hash: str) -> None:
+    """활성 문서의 인덱스를 강제 재구축한다 (모듈 레벨 콜백).
+
+    문서의 디스크 벡터 캐시(모든 임베더 변형)를 purge한 뒤 표준 재빌드
+    시퀀스(on_retry)를 요청한다. 다음 메인 루프 디스패치가 캐시 미스로
+    저장된 PDF에서 다시 인덱싱하고, fresh_build 커밋 경로가
+    그래프/쿼리/grade 캐시를 스스로 무효화한다. 대화는 유지된다(문서
+    신원이 바뀌지 않으므로 참조 점프는 여전히 유효). 활성 문서가
+    아니게 된 뒤 도착한 stale 클릭은 거부한다.
+    """
+    sid = SessionManager.get_session_id()
+    if SessionManager.get("file_hash", session_id=sid) != file_hash:
+        return
+    from cache.vector_cache import purge_vector_cache
+    from ui.components.doc_analysis.actions import on_retry
+
+    purge_vector_cache(file_hash)
+    on_retry(sid)
+
+
 def render_doc_list() -> None:
     """업로더 아래에 세션 문서 컬렉션 목록을 렌더한다 (풀이 비었으면 생략)."""
     sid = SessionManager.get_session_id()
@@ -91,10 +116,26 @@ def render_doc_list() -> None:
             label_parts.append(t("doc_pending"))
         if is_active:
             label_parts.append(f":green[{t('doc_active_badge')}]")
-        col_label, col_switch, col_delete = st.columns([0.56, 0.22, 0.22])
+        col_label, col_action, col_delete = st.columns([0.56, 0.22, 0.22])
         col_label.caption(" · ".join(label_parts))
-        if not is_active:
-            col_switch.button(
+        if is_active:
+            # 재인덱스는 활성 ready 문서 전용: 빌드 파이프라인이 세션 상태
+            # (pdf_file_path/build_state)에 묶여 있어 비활성 문서는 병렬
+            # 빌드할 수 없고, non-ready 문서는 빌드 패널의 재시도가 이미
+            # 같은 경로를 커버한다.
+            if entry.get("ready"):
+                col_action.button(
+                    t("doc_reindex"),
+                    key=doc_reindex_key(sid, file_hash),
+                    on_click=on_reindex_doc,
+                    args=(file_hash,),
+                    disabled=locked,
+                    width="stretch",
+                    icon=":material/cached:",
+                    help=t("doc_reindex_help"),
+                )
+        else:
+            col_action.button(
                 t("doc_switch"),
                 key=doc_switch_key(sid, file_hash),
                 on_click=on_switch_doc,

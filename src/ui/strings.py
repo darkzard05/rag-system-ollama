@@ -119,6 +119,11 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "doc_list_title": "Documents",
         "doc_switch": "Switch",
         "doc_delete": "Delete",
+        "doc_reindex": "Reindex",
+        "doc_reindex_help": (
+            "Delete the cached index and rebuild it from the PDF. "
+            "The conversation is kept."
+        ),
         "doc_pending": "indexing",
         "doc_pages_fmt": "{n} pages",
         "doc_active_badge": "active",
@@ -330,6 +335,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "doc_list_title": "문서",
         "doc_switch": "전환",
         "doc_delete": "삭제",
+        "doc_reindex": "재인덱스",
+        "doc_reindex_help": (
+            "캐시된 인덱스를 지우고 PDF에서 다시 만듭니다. 대화는 유지됩니다."
+        ),
         "doc_pending": "인덱싱 중",
         "doc_pages_fmt": "{n}쪽",
         "doc_active_badge": "활성",

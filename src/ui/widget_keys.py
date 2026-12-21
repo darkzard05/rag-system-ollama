@@ -107,6 +107,11 @@ def doc_delete_key(sid: str, file_hash: str) -> str:
     return f"doc_delete_{sid}_{file_hash[:16]}"
 
 
+def doc_reindex_key(sid: str, file_hash: str) -> str:
+    """Widget key for a document-list reindex button (components/doc_list.py)."""
+    return f"doc_reindex_{sid}_{file_hash[:16]}"
+
+
 def pdf_viewer_key(file_hash: str, page: int, annotations_sig: str = "") -> str:
     """Widget key for the PDF viewer component (components/viewer.py).
 
