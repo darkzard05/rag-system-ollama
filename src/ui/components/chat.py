@@ -103,6 +103,30 @@ def _render_export_actions(
         )
 
 
+def _render_regenerate_action(msg_id: Any, query: Any, session_id: Any) -> None:
+    """Completed-answer regenerate button: re-run the question as a new turn.
+
+    Hidden when the query is unknown (legacy messages) or a generation is
+    already in flight. Reuses ``_retry_stopped_answer`` (re-submits the query
+    through ``_start_streaming_turn``); the button label carries the intent.
+    """
+    q = str(query).strip() if isinstance(query, str) else ""
+    if not q:
+        return
+    sid = session_id or SessionManager.get_session_id()
+    if SessionManager.get("is_generating_answer", False, sid):
+        return
+    key_owner = str(msg_id) if msg_id is not None else f"{sid}-{next(_IDLESS_KEY_SEQ)}"
+    st.button(
+        t("action_regenerate"),
+        key=f"regen_{key_owner}",
+        on_click=_retry_stopped_answer,
+        args=(sid, q),
+        help=t("action_regenerate_help"),
+        width="content",
+    )
+
+
 def render_message(
     role: str,
     content: str,
@@ -203,11 +227,14 @@ def render_message(
         if role == "assistant" and (documents or citations):
             render_reference_list(msg_id, documents, citations)
 
-        # 완료된 답변 내보내기 (Markdown/JSON 다운로드). 오류 턴은 위에서 이미
-        # 반환했고, 중단된 부분 답변은 내보내지 않는다.
+        # 완료된 답변 내보내기(Markdown/JSON 다운로드)와 재생성. 오류 턴은 위
+        # 에서 이미 반환했고, 중단된 부분 답변은 내보내지 않고 재생성하지 않는다.
         if role == "assistant" and not cancelled:
             _render_export_actions(
                 msg_id, content, thought, documents, citations, metrics
+            )
+            _render_regenerate_action(
+                msg_id, kwargs.get("query"), kwargs.get("session_id")
             )
 
 
@@ -362,6 +389,7 @@ def _render_unified_timeline(current_sid: str) -> None:
             cancelled=msg.get("cancelled", False),
             citations=msg.get("citations"),
             process_steps=msg.get("process_steps"),
+            query=msg.get("query"),
             session_id=current_sid,
         )
 

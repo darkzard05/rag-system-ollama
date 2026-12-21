@@ -197,6 +197,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "export_markdown": "Markdown",
         "export_json": "JSON",
         "export_help": "Download this answer with its citations",
+        # Regenerate (chat._render_regenerate_action, completed answers)
+        "action_regenerate": "Regenerate",
+        "action_regenerate_help": "Run this question again as a new answer",
         # Retry CTA (build-error dead-end, mirrors stopped-answer CTA shape)
         "action_retry_build": "Retry Analysis",
         "action_retry_build_help": "Rebuild the index from the uploaded PDF",
@@ -385,6 +388,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "export_markdown": "마크다운",
         "export_json": "JSON",
         "export_help": "이 답변과 인용을 다운로드합니다",
+        # Regenerate (chat._render_regenerate_action, completed answers)
+        "action_regenerate": "다시 생성",
+        "action_regenerate_help": "이 질문으로 새 답변을 생성합니다",
         "action_retry_build": "다시 시도",
         "action_retry_build_help": "업로드한 PDF로 인덱스를 다시 만듭니다",
         "action_cancel_build": "분석 취소",

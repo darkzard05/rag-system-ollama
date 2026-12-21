@@ -124,3 +124,44 @@ def test_safe_export_stem_sanitizes_and_falls_back():
     assert chat._safe_export_stem("a/b c") == "a_b_c"
     assert chat._safe_export_stem(None) == "answer"
     assert chat._safe_export_stem("...") == "answer"
+
+
+# --- Regenerate (chat._render_regenerate_action) --------------------------
+
+
+def test_render_regenerate_action_emits_button_with_query():
+    import ui.components.chat as chat
+
+    st_mock = MagicMock()
+    with (
+        patch.object(chat, "st", st_mock),
+        patch.object(chat.SessionManager, "get", lambda *a, **k: False),
+    ):
+        chat._render_regenerate_action("msg_1", "질문", "sid-1")
+    (call,) = st_mock.button.call_args_list
+    assert call.kwargs["on_click"] is chat._retry_stopped_answer
+    assert call.kwargs["args"] == ("sid-1", "질문")
+    assert call.kwargs["key"].startswith("regen_msg_1")
+
+
+def test_render_regenerate_action_hidden_without_query():
+    import ui.components.chat as chat
+
+    st_mock = MagicMock()
+    with patch.object(chat, "st", st_mock):
+        chat._render_regenerate_action("msg_1", "", "sid-1")
+        chat._render_regenerate_action("msg_1", None, "sid-1")
+        chat._render_regenerate_action("msg_1", "   ", "sid-1")
+    assert st_mock.button.call_count == 0
+
+
+def test_render_regenerate_action_hidden_during_generation():
+    import ui.components.chat as chat
+
+    st_mock = MagicMock()
+    with (
+        patch.object(chat, "st", st_mock),
+        patch.object(chat.SessionManager, "get", lambda *a, **k: True),
+    ):
+        chat._render_regenerate_action("msg_1", "질문", "sid-1")
+    assert st_mock.button.call_count == 0
