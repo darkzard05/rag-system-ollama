@@ -1257,7 +1257,7 @@ def _handle_pending_tasks() -> None:
         SessionManager.set("is_building_rag", True, current_sid)
         # [UX-FIRST-PAGE] 백그라운드 태스크의 초기 preparing -> extracting 위상 전이가
         # 첫 페이지 페인트 보호 윈도우(0.8s) 동안 즉각 리런을 유발하지 않도록 기준 시각을 등록한다.
-        _BUILD_RERUN_LAST[current_sid] = (time.monotonic(), "preparing")
+        _record_build_rerun_last(current_sid, time.monotonic(), "preparing")
 
         _dispatch_build = SessionManager.get_build_state(session_id=current_sid)
         _owned_build_token = (
@@ -1460,7 +1460,18 @@ def main() -> None:
 # 동일 위상 내의 세부 진행률(%) 변경은 전역 main() 리런을 유발하지 않는다.
 _INITIAL_PAINT_WINDOW_S = 2.5
 _MIN_BUILD_RERUN_INTERVAL_S = 2.0
+_BUILD_RERUN_LAST_CAP = 512
 _BUILD_RERUN_LAST: dict[str, tuple[float, str]] = {}
+
+
+def _record_build_rerun_last(
+    session_id: str, timestamp: float, phase_name: str
+) -> None:
+    """Record the last build-progress rerun marker with FIFO eviction."""
+    _BUILD_RERUN_LAST.pop(session_id, None)
+    _BUILD_RERUN_LAST[session_id] = (timestamp, phase_name)
+    while len(_BUILD_RERUN_LAST) > _BUILD_RERUN_LAST_CAP:
+        _BUILD_RERUN_LAST.pop(next(iter(_BUILD_RERUN_LAST)))
 
 
 def _build_failure_message(exc: BaseException) -> str:
@@ -1520,7 +1531,7 @@ def _request_build_progress_rerun(session_id: str, phase_name: str) -> None:
     if last is not None and (now - last[0] < _MIN_BUILD_RERUN_INTERVAL_S):
         return
 
-    _BUILD_RERUN_LAST[session_id] = (now, phase_name)
+    _record_build_rerun_last(session_id, now, phase_name)
     try:
         from common.async_worker import request_session_rerun
 
