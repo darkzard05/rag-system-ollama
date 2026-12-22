@@ -373,20 +373,14 @@ def consume_stream_into_message(
     # start: late events from this worker after a conversation reset must
     # not re-capture the post-reset generation (round-2 interrogate pin).
     stream_generation = _safe_session_generation(sid)
-    _acquire_turn = getattr(SessionManager, "_acquire_generation_turn", None)
-    if callable(_acquire_turn):
-        _acquire_turn(sid)
+    SessionManager._acquire_generation_turn(sid)
 
     def _finish_generation_turn() -> None:
         # Clear the generating flags only when no other turn is in flight
         # (round-12 pin): the first finisher must not idle the session
-        # while a concurrent turn is still running. Fake session managers
-        # without the refcount fall back to the pre-refcount behavior.
-        _release_turn = getattr(SessionManager, "_release_generation_turn", None)
-        if callable(_release_turn):
-            _release_turn(sid)
-        _is_active = getattr(SessionManager, "generation_turn_active", None)
-        if not callable(_is_active) or not _is_active(sid):
+        # while a concurrent turn is still running.
+        SessionManager._release_generation_turn(sid)
+        if not SessionManager.generation_turn_active(sid):
             SessionManager.set("is_generating_answer", False, session_id=sid)
             SessionManager.set("generation_cancel", False, session_id=sid)
 

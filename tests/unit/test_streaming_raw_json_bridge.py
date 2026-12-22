@@ -53,24 +53,22 @@ _PLAIN_CHUNK = StreamChunk(content=" (추가)")
 _JSON_SCAFFOLD_TOKENS = ("{", "}", ":", '"reasoning"', '"final_answer"')
 
 
-# Module-level store: MagicMock subclasses each instance into a dynamic
-# subclass, so storing on ``cls._store`` makes ``reset``/``set`` and a
-# class-bound ``get`` reference different dicts. A module-level dict keeps
-# every access path consistent.
+# Module-level store: tests patch both class and instance references of the
+# double, so one module-level store keeps every access path consistent.
 _FAKE_STORE: dict[str, Any] = {}
 _FAKE_MESSAGES: list[dict[str, Any]] = []
 
 
-class _FakeSessionManager(MagicMock):
+class _FakeSessionManager:
     """``SessionManager``의 최소 인메모리 레플리카 (테스트 전용).
 
-    ``MagicMock`` 상속으로 미구현 정적 메서드 호출을 안전하게 허용하면서,
     ``get``/``set``/``add_message``/``get_messages``/``reset`` 은 실제 은닉
     저장소(모듈 레벨 ``_FAKE_STORE``) 위에서 동작시킨다. ``add_message`` 는 실제
     구현과 동일하게 ``msg_id`` 기준 업서트를 수행하며 영속 메시지는
     ``_FAKE_STORE["messages"]`` 에 순서대로 쌓인다. 실제와 같은 세션 단위
     락/분리는 없고, ``get`` 은 3번째 위치 인자(``session_id``)를 그대로 받는다
-    (``get("generation_cancel", False, sid)`` 호출 형태 대응).
+    (``get("generation_cancel", False, sid)`` 호출 형태 대응). A plain class so
+    a new SessionManager call fails loudly instead of being absorbed by a mock.
     """
 
     @classmethod

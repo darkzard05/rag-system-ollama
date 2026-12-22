@@ -48,12 +48,12 @@ _ANSWER_TEXT = "안녕하세요"
 _FIRST_CONTENT_STATUS = streaming_core_mod._STATUS_PLACEHOLDER
 
 
-class _FakeSessionManager(MagicMock):
+class _FakeSessionManager:
     """``SessionManager`` 의 최소 인메모리 레플리카 (테스트 전용).
 
     클래스 레벨 ``_store`` 위에서 ``get``/``set``/``add_message``/
     ``get_messages`` 를 동작시키고 ``init_session`` 은 no-op 이다.
-    ``MagicMock`` 상속으로 나머지 정적 메서드 호출을 안전하게 허용한다.
+    A plain class so a missing method on the double fails the test loudly.
     """
 
     _store: dict[str, Any] = {}

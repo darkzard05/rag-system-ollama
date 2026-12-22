@@ -27,11 +27,9 @@ from api._deps import (
     _clear_pending_file_bind,
     _file_owner_entry,
     _FileOwnerEntry,
-    _owner_entry_is_stale,
     _release_session_owner,
     _require_file_owner,
     _resolve_pdf_path,
-    _session_owner_entry,
     _undo_file_owner_bind,
     _validate_session_id,
     verify_token,
@@ -157,21 +155,12 @@ async def upload_document(
     # Authorization is read-only; the claim below is the only mutation, so a
     # rejected upload cannot reserve the session.
     _authorize_session(session_id, user_id)
-    # Snapshot pre-upload ownership so a build-stage rejection below can
-    # undo exactly what this request created (claim, session state,
-    # persisted file) without touching pre-existing state. A stale
-    # (generation-moved) reservation counts as no claim: this request's
-    # bind will replace it, so rollback must undo that replacement
-    # (round-6 interrogate pin). Session existence is checked directly —
-    # a stale entry can exist with no live session behind it.
-    _entry_before = _session_owner_entry(session_id)
-    claimed_by_me = _entry_before is None or _owner_entry_is_stale(
-        session_id, _entry_before
-    )
-    _exists_fn = getattr(srv.SessionManager, "session_exists", None)
-    session_existed_before = (
-        bool(_exists_fn(session_id)) if callable(_exists_fn) else not claimed_by_me
-    )
+    # Snapshot pre-upload session existence so a build-stage rejection below
+    # can undo exactly what this request created (claim, session state,
+    # persisted file) without touching pre-existing state. Session existence
+    # is checked directly: a stale owner entry can exist with no live session
+    # behind it (round-6 interrogate pin).
+    session_existed_before = bool(srv.SessionManager.session_exists(session_id))
 
     file_hash: str | None = None
     persisted_path: Path | None = None
@@ -277,10 +266,8 @@ async def upload_document(
 
         # The viewer caches total_pages per document; a replaced document
         # must not inherit the previous file's page count (round-6 pin).
-        _sm_delete = getattr(srv.SessionManager, "delete", None)
-        if callable(_sm_delete):
-            _sm_delete("total_pages", session_id=session_id)
-            _sm_delete("total_pages_file_hash", session_id=session_id)
+        srv.SessionManager.delete("total_pages", session_id=session_id)
+        srv.SessionManager.delete("total_pages_file_hash", session_id=session_id)
         logger.info(
             f"[API] 문서 인덱싱 완료: {file.filename} (Session: {session_id}, Cache: {cache_used})"
         )

@@ -101,6 +101,8 @@ def _make_test_session_manager(
     상태는 클로저로 명시적으로 전달한다.
     """
 
+    active_turns: dict[str, int] = {}
+
     class _TestSessionManager:
         @staticmethod
         def get(
@@ -142,6 +144,22 @@ def _make_test_session_manager(
         @staticmethod
         def _get_state(sid: str) -> dict[str, Any]:
             return {"messages": messages}
+
+        @staticmethod
+        def _acquire_generation_turn(sid: str) -> None:
+            active_turns[sid] = active_turns.get(sid, 0) + 1
+
+        @staticmethod
+        def _release_generation_turn(sid: str) -> None:
+            remaining = active_turns.get(sid, 0) - 1
+            if remaining > 0:
+                active_turns[sid] = remaining
+            else:
+                active_turns.pop(sid, None)
+
+        @staticmethod
+        def generation_turn_active(sid: str) -> bool:
+            return active_turns.get(sid, 0) > 0
 
     return _TestSessionManager
 

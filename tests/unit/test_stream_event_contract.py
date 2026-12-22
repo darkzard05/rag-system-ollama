@@ -23,23 +23,26 @@ from api.routes_chat import chunk_to_sse_entries
 from api.stream_pipeline import STREAM_EVENT_TYPES, StreamChunk, chunk_to_stream_events
 
 
-class _FakeSessionManager(MagicMock):
+class _FakeSessionManager:
     """``consume_stream_into_message``용 SessionManager 스텁.
 
-    ``MagicMock`` 상속으로 미구현 정적 메서드 호출을 안전하게 허용하면서,
-    ``get``/``set``/``add_message``/``get_messages``/``reset`` 은 실제 은닉
-    저장소 위에서 동작시킨다. ``add_message`` 는 실제 구현과 동일하게
-    ``msg_id`` 기준 업서트를 수행해 플레이스홀더 메시지를 최종 메시지로
-    갱신한다 (``_target_message_dict`` 가 최종 상태를 읽을 수 있게).
+    ``get``/``set``/``add_message``/``get_messages``/``reset``/generation-turn
+    메서드를 실제 은닉 저장소 위에서 동작시킨다. ``add_message`` 는 실제
+    구현과 동일하게 ``msg_id`` 기준 업서트를 수행해 플레이스홀더 메시지를
+    최종 메시지로 갱신한다 (``_target_message_dict`` 가 최종 상태를 읽을 수
+    있게). A plain class so a new SessionManager call fails loudly instead of
+    being silently absorbed by a mock.
     """
 
     _messages: list[dict[str, Any]] = []
     _store: dict[str, Any] = {}
+    _active_turns: dict[str, int] = {}
 
     @classmethod
     def reset(cls) -> None:
         cls._messages = []
         cls._store = {}
+        cls._active_turns.clear()
 
     @classmethod
     def get(
@@ -80,6 +83,22 @@ class _FakeSessionManager(MagicMock):
     @classmethod
     def get_messages(cls, session_id: str | None = None) -> list[dict[str, Any]]:
         return list(cls._messages)
+
+    @classmethod
+    def _acquire_generation_turn(cls, sid: str) -> None:
+        cls._active_turns[sid] = cls._active_turns.get(sid, 0) + 1
+
+    @classmethod
+    def _release_generation_turn(cls, sid: str) -> None:
+        remaining = cls._active_turns.get(sid, 0) - 1
+        if remaining > 0:
+            cls._active_turns[sid] = remaining
+        else:
+            cls._active_turns.pop(sid, None)
+
+    @classmethod
+    def generation_turn_active(cls, sid: str) -> bool:
+        return cls._active_turns.get(sid, 0) > 0
 
 
 def _make_doc(page: int = 1, content: str = "doc1") -> object:

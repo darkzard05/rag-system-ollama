@@ -41,6 +41,8 @@ async def test_upload_pins_the_selected_session_embedder(tmp_path: Path) -> None
         SessionManager=SimpleNamespace(
             init_session=lambda **_kwargs: None,
             set=lambda *_args, **_kwargs: None,
+            session_exists=lambda _sid: False,
+            delete=lambda *_args, **_kwargs: None,
         ),
         RAGSystem=FakeRAGSystem,
         MAX_PDF_SIZE_BYTES=50 * 1024 * 1024,

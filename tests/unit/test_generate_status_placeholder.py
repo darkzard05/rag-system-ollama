@@ -49,8 +49,11 @@ _PRE_FINAL_CHUNK = StreamChunk(
 )
 
 
-class _FakeSessionManager(MagicMock):
-    """Minimal SessionManager replica (get False / set no-op)."""
+class _FakeSessionManager:
+    """Minimal SessionManager replica (get False / set no-op).
+
+    A plain class so a missing method on the double fails the test loudly.
+    """
 
     _store: dict[str, Any] = {}
 

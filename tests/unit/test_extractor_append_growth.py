@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import os
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 os.environ.setdefault("IS_CI_TEST", "true")
 
@@ -67,7 +67,9 @@ def test_extractor_closed_ignores_trailing_chunks() -> None:
     assert extractor.feed(',"confidence":0.9}') == ""
 
 
-class _FakeSessionManager(MagicMock):
+class _FakeSessionManager:
+    """Plain SessionManager double: a missing method fails loudly."""
+
     _store: dict[str, Any] = {}
 
     @classmethod

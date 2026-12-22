@@ -16,7 +16,7 @@ import threading
 import time
 import uuid
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 
 import ui.components.streaming as streaming_mod
@@ -25,16 +25,22 @@ import ui.components.streaming_state as streaming_state_mod
 from api.streaming_handler import StreamChunk
 
 
-class _FakeSessionManager(MagicMock):
-    """consume_stream_into_message용 SessionManager 스텁."""
+class _FakeSessionManager:
+    """consume_stream_into_message용 SessionManager 스텁.
+
+    A plain class (not ``MagicMock``) so a missing method on the double fails
+    the test loudly instead of silently returning a mock.
+    """
 
     _messages: list[dict[str, Any]] = []
     _store: dict[str, Any] = {}
+    _active_turns: dict[str, int] = {}
 
     @classmethod
     def reset(cls) -> None:
         cls._messages = []
         cls._store = {}
+        cls._active_turns.clear()
 
     @classmethod
     def get(
@@ -85,6 +91,22 @@ class _FakeSessionManager(MagicMock):
     @classmethod
     def _get_state(cls, sid: str) -> dict[str, Any]:
         return {"messages": cls._messages}
+
+    @classmethod
+    def _acquire_generation_turn(cls, sid: str) -> None:
+        cls._active_turns[sid] = cls._active_turns.get(sid, 0) + 1
+
+    @classmethod
+    def _release_generation_turn(cls, sid: str) -> None:
+        remaining = cls._active_turns.get(sid, 0) - 1
+        if remaining > 0:
+            cls._active_turns[sid] = remaining
+        else:
+            cls._active_turns.pop(sid, None)
+
+    @classmethod
+    def generation_turn_active(cls, sid: str) -> bool:
+        return cls._active_turns.get(sid, 0) > 0
 
 
 class _SlowStreamIterator:
