@@ -62,17 +62,6 @@ def _step_labels() -> dict[BuildPhase, str]:
     }
 
 
-def _i18n_anchor() -> tuple[str, ...]:
-    """Keep dynamically-resolved detail keys visible to the i18n AST gate.
-
-    ``to_viewmodel`` resolves the running phase text via
-    ``PHASE_DETAIL_KEY`` (variable key), so the literal gate cannot see
-    ``build_in_progress``/``build_analyzing``. Referencing them here as
-    literals keeps ``gate_en_keys_read`` green without changing runtime.
-    """
-    return (t("build_in_progress"), t("build_analyzing"))
-
-
 def stepper_caption(phase: BuildPhase) -> str | None:
     """One-line stepper: done phases get check, active gets triangle.
 

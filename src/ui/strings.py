@@ -594,6 +594,7 @@ def _collect_t_keys_ast(root: Path) -> _DirectKeySet:
 # the AST literal gate cannot see them — registered here as indirect keys,
 # mirroring the ``PHASE_KEYWORDS`` pattern).
 BUILD_PHASE_KEYS: tuple[str, ...] = (
+    "build_in_progress",
     "build_phase_extracting",
     "build_phase_chunking",
     "build_phase_indexing",
