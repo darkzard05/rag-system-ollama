@@ -1,13 +1,10 @@
 import asyncio
-import logging
 import threading
 from typing import Any
 
 import ollama
 from langchain_core.messages import AIMessageChunk
 from langchain_ollama import ChatOllama
-
-logger = logging.getLogger(__name__)
 
 # reasoning 지원 모델 접두사 허용 목록. Ollama의 think 파라미터를 지원하지 않는
 # 일반 모델에 reasoning=True를 넘기면 요청이 거부될 수 있어, allowlist 외에는

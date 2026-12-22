@@ -4,7 +4,6 @@
 """
 
 import asyncio
-import logging
 from typing import Any
 
 from services.monitoring.performance_monitor import (
@@ -26,9 +25,6 @@ from services.optimization.backends import (  # noqa: F401 — re-exports for ba
     T,
     _json_default,
 )
-
-logger = logging.getLogger(__name__)
-
 
 # ============================================================================
 # Module layout (caching-optimizer split)

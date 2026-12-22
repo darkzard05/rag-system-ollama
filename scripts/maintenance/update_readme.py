@@ -15,7 +15,6 @@ from typing import Any, NamedTuple
 import yaml
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
-README_PATH = ROOT_DIR / "readme.md"
 
 LEGACY_EMBEDDING_MODEL = "nomic-embed-text"
 

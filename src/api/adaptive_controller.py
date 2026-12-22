@@ -3,13 +3,10 @@
 Task 12의 streaming_handler.py에서 분리 (PHASE 3-P1)
 """
 
-import logging
 from collections import deque
 from typing import cast
 
 from common.config import UI_CONTENT_BUFFER_SIZE
-
-logger = logging.getLogger(__name__)
 
 __all__ = ["AdaptiveStreamingController", "get_adaptive_controller"]
 

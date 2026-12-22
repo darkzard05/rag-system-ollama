@@ -5,10 +5,7 @@
 본 모듈이 단일 진원이다. ``common.utils`` 는 하위 호환을 위해 재수출한다.
 """
 
-import logging
 import re
-
-logger = logging.getLogger(__name__)
 
 # --- 최적화된 토크나이저 ---
 _RE_KOREAN_TOKEN = re.compile(r"[가-힣]{2,}|[a-zA-Z]{2,}|[0-9]+")

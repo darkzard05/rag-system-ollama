@@ -23,7 +23,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable
 from contextlib import asynccontextmanager
-from typing import Any, Generic, ParamSpec, TypeVar
+from typing import Any, Generic, TypeVar
 
 from common.config import (
     ENABLE_OLLAMA_PRESSURE_FALLBACK,
@@ -44,7 +44,6 @@ from common.exceptions import LLMInferenceError, ResourceBuildError
 from common.system_pressure import eviction_allowed, host_pressure_exceeded
 
 T = TypeVar("T")
-P = ParamSpec("P")
 
 
 # [R3b-03] 빌드 실패 네거티브 캐시(회로 차단기) 상수.

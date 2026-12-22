@@ -14,15 +14,12 @@ backend (``pip install bm25s``) exposes the same duck-typed surface so
 from __future__ import annotations
 
 import asyncio
-import logging
 from typing import Any
 
 from langchain_core.documents import Document
 
 from common.ranking import top_k_indices as rank_top_k_indices
 from common.text_utils import bm25_tokenizer
-
-logger = logging.getLogger(__name__)
 
 BACKEND_RANK_BM25 = "rank-bm25"
 BACKEND_BM25S = "bm25s"

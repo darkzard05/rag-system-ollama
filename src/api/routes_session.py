@@ -12,7 +12,6 @@
 """
 
 import asyncio
-import logging
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -31,8 +30,6 @@ from api.schemas import (
     MessageListResponse,
     ModelListResponse,
 )
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
