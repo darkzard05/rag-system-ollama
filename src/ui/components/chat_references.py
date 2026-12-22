@@ -24,6 +24,7 @@ from core.session import SessionManager
 from ui.components.common import (
     as_list,
     coerce_page,
+    doc_page_text,
     get_doc_metadata,
     navigate_to_page,
     normalize_text_for_dedup,
@@ -154,12 +155,6 @@ def render_reference_list(
     if not documents and not citations:
         return False
 
-    def _doc_text(doc: Any) -> str:
-        content = getattr(doc, "page_content", None)
-        if content is None and isinstance(doc, dict):
-            content = doc.get("page_content")
-        return content if isinstance(content, str) else ""
-
     # 인용 upsert는 길이가 같아도 내용이 바뀌므로 지문을 캐시 키에 포함한다.
     # Canonicalize key components: raw page/doc_id values can be unhashable
     # (list/dict) or alias 1 (True/1.0), which must not crash or false-hit.
@@ -186,7 +181,7 @@ def render_reference_list(
         (
             _doc_sig_id(d),
             str(get_doc_metadata(d).get("page")),
-            fast_hash(_doc_text(d)),
+            fast_hash(doc_page_text(d)),
         )
         for d in documents or []
     )
@@ -218,7 +213,7 @@ def render_reference_list(
                 if sid in seen:
                     continue
                 seen.add(sid)
-                excerpt = normalize_excerpt(_doc_text(doc), excerpt_chars)
+                excerpt = normalize_excerpt(doc_page_text(doc), excerpt_chars)
                 page = _coerce_page(get_doc_metadata(doc).get("page")) or 1
                 rows.append((excerpt, page))
 
@@ -350,10 +345,7 @@ def ordered_reference_view(
             doc_page_map[sid] = coerced_doc_page
 
         if sid not in doc_raw_map:
-            content = getattr(d, "page_content", None)
-            if content is None and isinstance(d, dict):
-                content = d.get("page_content")
-            raw_text = content if isinstance(content, str) else ""
+            raw_text = doc_page_text(d)
             doc_raw_map[sid] = raw_text
             doc_text_map[sid] = _normalize_text_for_dedup(raw_text)
 

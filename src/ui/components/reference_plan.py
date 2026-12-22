@@ -32,6 +32,7 @@ from common.utils import doc_stable_id, fast_hash
 from ui.components.chat_references import ordered_reference_view
 from ui.components.common import (
     coerce_page,
+    doc_page_text,
     get_doc_metadata,
     normalize_text_for_dedup,
 )
@@ -135,14 +136,6 @@ def _doc_file_key(doc: Any) -> str:
     return str(meta.get("file_path") or meta.get("source") or "")
 
 
-def _doc_content(doc: Any) -> str:
-    """Document 객체/dict 양식을 모두 지원하는 본문 추출."""
-    content = getattr(doc, "page_content", None)
-    if content is None and isinstance(doc, dict):
-        content = doc.get("page_content")
-    return content if isinstance(content, str) else ""
-
-
 # [최적화] 문서 시그니처 계산 캐시 (단일 프로세스 내 중복 해싱 방지).
 # 키는 리스트 identity가 아니라 내용이다. CPython은 해제된 리스트의 주소를
 # 재사용하므로 id() 기반 키는 다른 문서 집합에 이전 서명을 돌려준다.
@@ -159,7 +152,7 @@ def _docs_signature(documents: list[Any]) -> str:
             doc_stable_id(doc),
             _doc_file_key(doc),
             str(_doc_page(doc)),
-            _doc_content(doc),
+            doc_page_text(doc),
         )
         for doc in documents
     )
@@ -169,7 +162,7 @@ def _docs_signature(documents: list[Any]) -> str:
 
     parts: list[str] = []
     for doc in documents:
-        norm = _normalize_text(_doc_content(doc))
+        norm = _normalize_text(doc_page_text(doc))
         parts.append(
             "|".join(
                 [
@@ -269,7 +262,7 @@ def _snapshot_documents(
         grounded = spans.get(doc_stable_id(doc))
         if grounded:
             meta["grounded_span"] = grounded
-        snapshot.append({"page_content": _doc_content(doc), "metadata": meta})
+        snapshot.append({"page_content": doc_page_text(doc), "metadata": meta})
     return snapshot
 
 

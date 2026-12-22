@@ -95,6 +95,14 @@ def get_doc_metadata(doc: object) -> dict:
 # ---------------------------------------------------------------------------
 
 
+def doc_page_text(doc: object) -> str:
+    """Document 객체/dict 양식을 모두 지원하는 본문 추출."""
+    content = getattr(doc, "page_content", None)
+    if content is None and isinstance(doc, dict):
+        content = doc.get("page_content")
+    return content if isinstance(content, str) else ""
+
+
 def status_line(*parts: str) -> str:
     """Join non-empty status fragments with a middot.
 
