@@ -55,6 +55,7 @@ from core._loaders import (  # noqa: F401 — re-exports for backward compat
     get_available_models,
     load_llm,
 )
+from core.model_identity import model_identity
 from core.resource_manager import (
     _host_pressure_exceeded,
     _ollama_backend_active,
@@ -487,12 +488,12 @@ class MemoizingEmbedding(Embeddings):
         ``default_model`` 로 폴백되어, 서로 다른 임베더(가짜/실제)가 같은 캐시
         키 공간을 공유하게 된다. (FAISS 차원 불일치 사고의 근본 원인)
         """
-        return getattr(self._inner, "model", None)
+        return model_identity(self._inner) or None
 
     @property
     def model_name(self) -> Any:
         """내부 임베더의 모델명을 위임합니다 (``model`` 미보유 임베더 대비)."""
-        return getattr(self._inner, "model_name", None)
+        return model_identity(self._inner) or None
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         """메모이제이션 없이 내부 임베더로 순수 위임한다."""

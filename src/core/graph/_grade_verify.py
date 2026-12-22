@@ -50,6 +50,7 @@ from core.graph._graph_core import (
     loads_with_repair,
 )
 from core.graph._speculative_gen import _cancel_speculative_generate
+from core.model_identity import model_identity
 from core.model_loader import ModelManager, bind_inference
 from core.resource_manager import get_resource_manager
 from core.session import SessionManager
@@ -78,11 +79,7 @@ def _grade_model_identity(config: Any) -> str:
         llm = (config or {}).get("configurable", {}).get("llm")
     except AttributeError:
         return ""
-    for attr in ("model", "model_name"):
-        value = getattr(llm, attr, None)
-        if isinstance(value, str) and value:
-            return value
-    return ""
+    return model_identity(llm)
 
 
 def _grade_memo_key(state: Any, docs: list, model: str = "") -> str:
@@ -739,11 +736,7 @@ async def verify_answer(
 
         async with ModelManager.inference_session():
             coordinator = get_resource_manager()
-            active_model = (
-                getattr(llm, "model", None)
-                or getattr(llm, "model_name", None)
-                or DEFAULT_OLLAMA_MODEL
-            )
+            active_model = model_identity(llm) or DEFAULT_OLLAMA_MODEL
             async with coordinator.use_llm(model_name=active_model):
                 response = await llm.ainvoke([sys_msg, human_msg], config=config)
 

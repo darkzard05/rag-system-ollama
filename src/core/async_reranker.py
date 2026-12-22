@@ -16,6 +16,7 @@ from langchain_core.embeddings import Embeddings
 from common.config import RERANKER_ENGINE, RERANKER_MAX_LENGTH, RERANKER_MODEL_NAME
 from common.ranking import top_k_indices as rank_top_k_indices
 from common.similarity import cosine_similarity_batch
+from core.model_identity import model_identity
 
 logger = logging.getLogger(__name__)
 
@@ -65,18 +66,8 @@ def _text_hash(text: str) -> str:
 
 
 def _embedder_cache_namespace(embedder: Any) -> str:
-    """캐시 키 모델 네임스페이스 — present-but-None인 ``.model``은 누락 취급.
-
-    HF 래퍼 체인은 ``model_name``만 노출하고 ``.model`` 속성이 ``None``으로
-    존재하므로 ``getattr(..., "model", fallback)`` 기본값으로는 폴백이 닿지
-    않아 전 모델이 ``"None:"`` 슬롯을 공유했다 (round-2 interrogate pin).
-    ``pipeline_builder._embedder_identity``와 같은 규칙이다.
-    """
-    for attr in ("model", "model_name"):
-        value = getattr(embedder, attr, None)
-        if isinstance(value, str) and value:
-            return value
-    return ""
+    """캐시 키 모델 네임스페이스 — 공유 신원 추출기(``model_identity``)에 위임."""
+    return model_identity(embedder)
 
 
 def _get_cached_emb(

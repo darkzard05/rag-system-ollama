@@ -25,6 +25,7 @@ from langchain_core.embeddings import Embeddings
 from common.constants import ChunkingConstants
 from common.identity import stable_instance_identity
 from common.similarity import cosine_similarity
+from core.model_identity import model_identity
 from core.model_loader import is_ollama_embedder
 from services.optimization.caching_optimizer import CacheManager
 
@@ -126,13 +127,7 @@ class EmbeddingBasedSemanticChunker:
         # shared "default_model"/None bucket (round-6 interrogate pin):
         # with a shared CacheManager two distinct nameless embedders would
         # otherwise serve each other's cached vectors.
-        _identity = ""
-        for _attr in ("model", "model_name"):
-            _value = getattr(embedder, _attr, None)
-            if isinstance(_value, str) and _value:
-                _identity = _value
-                break
-        self.model_name = cast(str, _identity or stable_instance_identity(self))
+        self.model_name = model_identity(embedder) or stable_instance_identity(self)
 
         # ✅ 정규식 사전 컴파일 (성능 최적화)
         self._sentence_pattern = re.compile(self.sentence_split_regex)

@@ -70,6 +70,7 @@ from core.graph._speculative_gen import (
     _adopt_speculative_generate,
     _spec_fingerprint,
 )
+from core.model_identity import model_identity
 from core.model_loader import ModelManager, bind_inference
 from core.resource_manager import get_resource_manager
 from core.session import SessionManager
@@ -1322,11 +1323,7 @@ async def _generate_pass(
         )
         coordinator = get_resource_manager()
         active_model = (
-            getattr(json_llm, "model", None)
-            or getattr(json_llm, "model_name", None)
-            or getattr(llm, "model", None)
-            or getattr(llm, "model_name", None)
-            or DEFAULT_OLLAMA_MODEL
+            model_identity(json_llm) or model_identity(llm) or DEFAULT_OLLAMA_MODEL
         )
         async with coordinator.use_llm(model_name=active_model):
             citation_scanner = PartialCitationScanner()
@@ -1712,21 +1709,9 @@ async def generate(
     _entry_sid = _get_session_id(config)
     _entry_cfg = config.get("configurable", {}) if isinstance(config, dict) else {}
     _entry_llm = _entry_cfg.get("llm") if isinstance(_entry_cfg, dict) else None
-    _turn_model = (
-        getattr(_entry_llm, "model", None) or getattr(_entry_llm, "model_name", None)
-        if _entry_llm is not None
-        else None
-    )
-    if not isinstance(_turn_model, str) or not _turn_model:
-        _turn_model = query_cache_model(_entry_sid)
+    _turn_model = model_identity(_entry_llm) or query_cache_model(_entry_sid)
     _entry_emb = _entry_cfg.get("embedder") if isinstance(_entry_cfg, dict) else None
-    _turn_embedder = (
-        getattr(_entry_emb, "model", None) or getattr(_entry_emb, "model_name", None)
-        if _entry_emb is not None
-        else None
-    )
-    if not isinstance(_turn_embedder, str) or not _turn_embedder:
-        _turn_embedder = query_cache_embedder(_entry_sid)
+    _turn_embedder = model_identity(_entry_emb) or query_cache_embedder(_entry_sid)
     if not getattr(asyncio.current_task(), "_is_speculative", False):
         adoption = _adopt_speculative_generate(
             config, fingerprint=_spec_fingerprint(state)

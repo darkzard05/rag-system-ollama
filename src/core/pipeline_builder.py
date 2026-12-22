@@ -33,6 +33,7 @@ from core.chunking import split_documents, warm_embedding_tokenizer_async
 from core.document_processor import compute_file_hash, emit_progress, load_pdf_docs
 from core.graph._graph_core import _reset_stage_timings
 from core.graph.graph_builder import build_graph, invalidate_graph_cache
+from core.model_identity import model_identity
 from core.resource_manager import get_resource_manager
 from core.retriever_factory import create_bm25_retriever, create_vector_store
 from core.session import SessionManager
@@ -67,11 +68,7 @@ def _embedder_identity(embedder: Any) -> str:
     무명 임베더의 리트리버를 같은 풀 항목으로 취급하게 했다. 동일 임베더
     객체(세션 캐시)는 동일 신원으로 안정적이다.
     """
-    for attr in ("model", "model_name"):
-        value = getattr(embedder, attr, None)
-        if isinstance(value, str) and value:
-            return value
-    return stable_instance_identity(embedder)
+    return model_identity(embedder) or stable_instance_identity(embedder)
 
 
 def _warmup_faiss_import() -> None:
@@ -880,10 +877,8 @@ async def prepare_query_config_or_build(
         and cached_llm_model is None
         and (model_name is not None or session_model is not None)
     ):
-        actual_llm_model = getattr(llm, "model", None) or getattr(
-            llm, "model_name", None
-        )
-        if not isinstance(actual_llm_model, str) or actual_llm_model != target_model:
+        actual_llm_model = model_identity(llm)
+        if not actual_llm_model or actual_llm_model != target_model:
             need_llm = True
 
     need_embedder = embedder is None or (
@@ -894,13 +889,8 @@ async def prepare_query_config_or_build(
         and cached_emb_model is None
         and session_embedding_model is not None
     ):
-        actual_emb_model = getattr(embedder, "model", None) or getattr(
-            embedder, "model_name", None
-        )
-        if (
-            not isinstance(actual_emb_model, str)
-            or actual_emb_model != selected_embedding
-        ):
+        actual_emb_model = model_identity(embedder)
+        if not actual_emb_model or actual_emb_model != selected_embedding:
             need_embedder = True
 
     if need_llm and need_embedder:

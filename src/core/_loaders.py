@@ -51,6 +51,7 @@ from common.config import (
     is_test_env,
 )
 from common.exceptions import LLMInferenceError
+from core.model_identity import model_identity
 from services.monitoring.performance_monitor import (
     OperationType,
     get_performance_monitor,
@@ -275,12 +276,12 @@ def _build_payload_capped_embeddings_class() -> type[Embeddings]:
             임베더 신원이 ``unknown``으로 붕괴하고, 서로 다른 HF 모델이 하나의
             벡터 캐시 디렉터리를 공유합니다 (MemoizingEmbedding과 동일 계약).
             """
-            return getattr(self._delegate, "model", None)
+            return model_identity(self._delegate) or None
 
         @property
         def model_name(self) -> Any:
             """내부 임베더의 모델명을 위임합니다 (``model`` 미보유 임베더 대비)."""
-            return getattr(self._delegate, "model_name", None)
+            return model_identity(self._delegate) or None
 
         def embed_documents(self, texts: list[str]) -> list[list[float]]:
             return self._embed_groups(_split_by_payload_size(texts))
@@ -675,7 +676,7 @@ def _fetch_available_models() -> list[str]:
         models = []
         if hasattr(ollama_response, "models"):
             for model in ollama_response.models:
-                name = getattr(model, "model", None) or (
+                name = model_identity(model) or (
                     model.get("model") if isinstance(model, dict) else None
                 )
                 if name:

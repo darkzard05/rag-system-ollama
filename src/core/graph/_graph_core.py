@@ -61,6 +61,7 @@ from core.graph._speculative_gen import (
     _SpecEvent,
     _SpecGenerate,
 )
+from core.model_identity import model_identity
 from core.model_loader import ModelManager
 from core.resource_manager import CrossLoopAsyncLock
 from core.session import SessionManager
@@ -458,12 +459,7 @@ async def _safe_invoke(
     from core.resource_manager import get_resource_manager
 
     coordinator = get_resource_manager()
-    active_model = (
-        getattr(llm, "model", None)
-        or getattr(llm, "model_name", None)
-        or model_name
-        or DEFAULT_OLLAMA_MODEL
-    )
+    active_model = model_identity(llm) or model_name or DEFAULT_OLLAMA_MODEL
     async with coordinator.use_llm(model_name=active_model):
         res = llm.ainvoke(prompt, config=config)
         if asyncio.iscoroutine(res):
