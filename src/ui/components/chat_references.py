@@ -10,7 +10,6 @@
 """
 
 import html
-import itertools
 import logging
 import re
 import time
@@ -30,11 +29,9 @@ from ui.components.common import (
     normalize_text_for_dedup,
 )
 from ui.strings import t
+from ui.widget_keys import message_widget_key
 
 logger = logging.getLogger(__name__)
-
-# Per-call unique key owner sequence for id-less legacy messages.
-_NOID_KEY_SEQ = itertools.count()
 
 __all__ = [
     "_handle_page_jump",
@@ -223,14 +220,11 @@ def render_reference_list(
 
     if not rows:
         return False
-    # Legacy/id-less messages must not collide on the widget key
-    # (round-3/4 interrogate pins): two msg_id=None messages — even with
-    # identical references — raised StreamlitDuplicateElementKey. Id-less
-    # messages get a per-call unique owner (buttons are stateless
-    # callbacks, so key churn across reruns is harmless there).
-    key_owner = (
-        msg_id or f"noid-{next(_NOID_KEY_SEQ)}-{fast_hash(repr((doc_sigs, cit_sigs)))}"
-    )
+    # Legacy/id-less messages must not collide on the widget key: two
+    # msg_id=None messages with identical references raised
+    # StreamlitDuplicateElementKey. The shared widget_keys helper gives them
+    # a per-call unique owner (buttons are stateless callbacks).
+    fingerprint = fast_hash(repr((doc_sigs, cit_sigs)))
     st.markdown(f"**{t('ref_section_title')}**")
     visible_limit = max(1, max_rows)
 
@@ -242,7 +236,9 @@ def render_reference_list(
             f"{idx}. :blue[{excerpt}] :gray[p.{page}]"
             if excerpt
             else f"{idx}. :gray[p.{page}]",
-            key=f"reflink_{key_owner}_{idx}_{page}",
+            key=message_widget_key(
+                "reflink", msg_id, idx, page, fingerprint=fingerprint
+            ),
             type="tertiary",
             width="stretch",
             on_click=_handle_page_jump,
@@ -496,10 +492,6 @@ def _render_references_content(
         _log_recompute()
         return False
 
-    # Id-less messages get a per-call unique key owner (round-5 pin):
-    # pop_doc keys otherwise collide across identical legacy messages.
-    key_owner = msg_id or f"noid-{next(_NOID_KEY_SEQ)}"
-
     # 5. UI 렌더링 (단일 페이지당 1개의 정제된 버튼 배치)
     for idx, entry in enumerate(entries):
         page_num = entry["page"]
@@ -528,7 +520,7 @@ def _render_references_content(
             base_help = t("ref_jump_help").format(page=page_num)
             st.button(
                 f"{label}",
-                key=f"pop_doc_{key_owner}_{page_num}_{idx}",
+                key=message_widget_key("pop_doc", msg_id, page_num, idx),
                 width="stretch",
                 on_click=_handle_page_jump,
                 args=(page_num,),
@@ -572,7 +564,9 @@ def render_generation_expander(
     with st.expander(
         expander_title,
         expanded=auto_expand,
-        key=(f"gen_exp_{msg_id}" if msg_id and not generating else None),
+        key=(
+            message_widget_key("gen_exp", msg_id) if msg_id and not generating else None
+        ),
     ):
         # 1. 사고 과정 본문 (인용구 인용 스타일로 표기하므로 중복 캡션 제거)
         if thought:

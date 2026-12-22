@@ -11,7 +11,6 @@
 """
 
 import html
-import itertools
 import logging
 import sys
 import time
@@ -50,12 +49,9 @@ from ui.components.streaming import (
     _safe_session_generation,
 )
 from ui.strings import PHASE_KEYWORDS, get_phase_labels, get_short_phase_labels, t
-from ui.widget_keys import MAIN_CHAT_INPUT_KEY
+from ui.widget_keys import MAIN_CHAT_INPUT_KEY, message_widget_key
 
 logger = logging.getLogger(__name__)
-
-# Per-call unique key owner sequence for id-less legacy retry buttons.
-_IDLESS_KEY_SEQ = itertools.count()
 
 
 def _safe_export_stem(msg_id: Any) -> str:
@@ -83,14 +79,13 @@ def _render_export_actions(
     """
     entries = ordered_reference_entries(documents, citations)
     stem = _safe_export_stem(msg_id)
-    key_owner = str(msg_id) if msg_id is not None else f"noid-{next(_IDLESS_KEY_SEQ)}"
     with st.container(horizontal=True):
         st.download_button(
             t("export_markdown"),
             data=answer_to_markdown(content, entries).encode("utf-8"),
             file_name=f"{stem}.md",
             mime="text/markdown",
-            key=f"export_md_{key_owner}",
+            key=message_widget_key("export_md", msg_id),
             help=t("export_help"),
         )
         st.download_button(
@@ -98,7 +93,7 @@ def _render_export_actions(
             data=answer_to_json(content, thought, entries, metrics).encode("utf-8"),
             file_name=f"{stem}.json",
             mime="application/json",
-            key=f"export_json_{key_owner}",
+            key=message_widget_key("export_json", msg_id),
             help=t("export_help"),
         )
 
@@ -116,10 +111,9 @@ def _render_regenerate_action(msg_id: Any, query: Any, session_id: Any) -> None:
     sid = session_id or SessionManager.get_session_id()
     if SessionManager.get("is_generating_answer", False, sid):
         return
-    key_owner = str(msg_id) if msg_id is not None else f"{sid}-{next(_IDLESS_KEY_SEQ)}"
     st.button(
         t("action_regenerate"),
-        key=f"regen_{key_owner}",
+        key=message_widget_key("regen", msg_id, scope=str(sid)),
         on_click=_retry_stopped_answer,
         args=(sid, q),
         help=t("action_regenerate_help"),
@@ -553,7 +547,7 @@ def _render_error_retry(
         return
     st.button(
         t("action_retry_answer"),
-        key=f"retry_error_{msg_id or f'{sid}-{next(_IDLESS_KEY_SEQ)}'}",
+        key=message_widget_key("retry_error", msg_id, scope=str(sid)),
         on_click=_retry_stopped_answer,
         args=(sid, query),
         help=t("action_retry_answer_help"),
@@ -597,7 +591,9 @@ def _draw_streaming_message(msg: dict[str, Any], current_sid: str) -> None:
         query = msg.get("query", "") or ""
         st.button(
             actions["cta"][0],
-            key=f"retry_stopped_{msg.get('msg_id', '') or f'{current_sid}-{next(_IDLESS_KEY_SEQ)}'}",
+            key=message_widget_key(
+                "retry_stopped", msg.get("msg_id", ""), scope=current_sid
+            ),
             on_click=_retry_stopped_answer,
             args=(current_sid, query),
             disabled=not query.strip(),

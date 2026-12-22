@@ -22,6 +22,9 @@ documentation registry of widget-bound keys; the sync mirrors only store keys
 and never writes widget keys.
 """
 
+import itertools
+from typing import Any
+
 # ---------------------------------------------------------------------------
 # Session-state keys (C7): every bare-string key lives here, once.
 # ---------------------------------------------------------------------------
@@ -80,6 +83,46 @@ RERANKER_ENGINE_SELECT_KEY: str = "setting_reranker_engine"
 TEMPERATURE_SLIDER_KEY: str = "setting_temperature"
 MAX_TOKENS_SLIDER_KEY: str = "setting_max_tokens"
 THINKING_TOGGLE_KEY: str = "setting_thinking"
+
+
+# Per-call unique owner sequence for id-less legacy chat messages. Two messages
+# without msg_id rendered together used to collide on the same widget key
+# (StreamlitDuplicateElementKey: c0e0edc, 9ffc541, 2218fdf); all message widget
+# owners now go through message_key_owner() below instead of local copies.
+_MESSAGE_KEY_OWNER_SEQ = itertools.count()
+
+
+def message_key_owner(
+    msg_id: Any,
+    *,
+    scope: str = "",
+    fingerprint: str = "",
+) -> str:
+    """Return a collision-free widget-key owner for a chat message.
+
+    Persisted/legacy messages may carry ``None`` or ``""`` as ``msg_id``.
+    Directly interpolating that into a widget key makes two id-less messages
+    share one key. Id-less messages get a per-call unique owner scoped by
+    optional ``scope``/``fingerprint`` for debuggability; messages with an id
+    keep using it unchanged so their widget identity stays stable.
+    """
+    if msg_id:
+        return str(msg_id)
+    parts = [part for part in (scope, fingerprint) if part]
+    prefix = f"noid-{'-'.join(parts)}" if parts else "noid"
+    return f"{prefix}-{next(_MESSAGE_KEY_OWNER_SEQ)}"
+
+
+def message_widget_key(
+    prefix: str,
+    msg_id: Any,
+    *parts: Any,
+    scope: str = "",
+    fingerprint: str = "",
+) -> str:
+    """Build a chat-message widget key from its collision-free owner."""
+    owner = message_key_owner(msg_id, scope=scope, fingerprint=fingerprint)
+    return "_".join([prefix, owner, *(str(part) for part in parts)])
 
 
 def cancel_rebuild_key(sid: str, attempt: int | None = None) -> str:
