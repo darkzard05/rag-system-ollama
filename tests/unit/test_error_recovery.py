@@ -92,6 +92,60 @@ class TestFriendlyErrorMessageCoverage:
         )
 
 
+def _make_test_session_manager(
+    store: dict[str, Any], messages: list[dict[str, Any]]
+) -> type:
+    """스트리밍 모듈들이 patch하는 SessionManager 더블을 생성한다.
+
+    이 파일의 두 테스트 메서드에 복제되어 있던 더블의 단일 소유자 —
+    상태는 클로저로 명시적으로 전달한다.
+    """
+
+    class _TestSessionManager:
+        @staticmethod
+        def get(
+            key: str, default: Any = None, session_id: Any = None, **kwargs: Any
+        ) -> Any:
+            return store.get(key, default)
+
+        @staticmethod
+        def set(key: str, value: Any, **kwargs: Any) -> None:
+            store[key] = value
+
+        @staticmethod
+        def add_message(
+            role: str, content: str, msg_type: str = "general", **kwargs: Any
+        ) -> None:
+            msg = {
+                "role": role,
+                "content": content,
+                "msg_type": msg_type,
+                "msg_id": kwargs.pop("msg_id", str(uuid.uuid4())),
+                **kwargs,
+            }
+            for i, m in enumerate(messages):
+                if m.get("msg_id") == msg.get("msg_id"):
+                    messages[i].update(msg)
+                    return
+            messages.append(msg)
+
+        @staticmethod
+        def get_messages(**kwargs: Any) -> list[dict[str, Any]]:
+            return [dict(m) for m in messages]
+
+        @staticmethod
+        def _acquire_lock(sid: str) -> Any:
+            from contextlib import nullcontext
+
+            return nullcontext()
+
+        @staticmethod
+        def _get_state(sid: str) -> dict[str, Any]:
+            return {"messages": messages}
+
+    return _TestSessionManager
+
+
 class TestErrorRecoveryCTA:
     """오류 발생 시 재시도 CTA가 포함되어야 한다."""
 
@@ -107,47 +161,7 @@ class TestErrorRecoveryCTA:
         _store: dict[str, Any] = {}
         _messages: list[dict[str, Any]] = []
 
-        class _TestSessionManager:
-            @staticmethod
-            def get(
-                key: str, default: Any = None, session_id: Any = None, **kwargs: Any
-            ) -> Any:
-                return _store.get(key, default)
-
-            @staticmethod
-            def set(key: str, value: Any, **kwargs: Any) -> None:
-                _store[key] = value
-
-            @staticmethod
-            def add_message(
-                role: str, content: str, msg_type: str = "general", **kwargs: Any
-            ) -> None:
-                msg = {
-                    "role": role,
-                    "content": content,
-                    "msg_type": msg_type,
-                    "msg_id": kwargs.pop("msg_id", str(uuid.uuid4())),
-                    **kwargs,
-                }
-                for i, m in enumerate(_messages):
-                    if m.get("msg_id") == msg.get("msg_id"):
-                        _messages[i].update(msg)
-                        return
-                _messages.append(msg)
-
-            @staticmethod
-            def get_messages(**kwargs: Any) -> list[dict[str, Any]]:
-                return [dict(m) for m in _messages]
-
-            @staticmethod
-            def _acquire_lock(sid: str) -> Any:
-                from contextlib import nullcontext
-
-                return nullcontext()
-
-            @staticmethod
-            def _get_state(sid: str) -> dict[str, Any]:
-                return {"messages": _messages}
+        _TestSessionManager = _make_test_session_manager(_store, _messages)
 
         def _failing_stream(query: str, model: str, sid: str):
             yield StreamChunk(content="partial ", status="step_0")
@@ -222,47 +236,7 @@ class TestErrorRecoveryCTA:
         _store: dict[str, Any] = {}
         _messages: list[dict[str, Any]] = []
 
-        class _TestSessionManager:
-            @staticmethod
-            def get(
-                key: str, default: Any = None, session_id: Any = None, **kwargs: Any
-            ) -> Any:
-                return _store.get(key, default)
-
-            @staticmethod
-            def set(key: str, value: Any, **kwargs: Any) -> None:
-                _store[key] = value
-
-            @staticmethod
-            def add_message(
-                role: str, content: str, msg_type: str = "general", **kwargs: Any
-            ) -> None:
-                msg = {
-                    "role": role,
-                    "content": content,
-                    "msg_type": msg_type,
-                    "msg_id": kwargs.pop("msg_id", str(uuid.uuid4())),
-                    **kwargs,
-                }
-                for i, m in enumerate(_messages):
-                    if m.get("msg_id") == msg.get("msg_id"):
-                        _messages[i].update(msg)
-                        return
-                _messages.append(msg)
-
-            @staticmethod
-            def get_messages(**kwargs: Any) -> list[dict[str, Any]]:
-                return [dict(m) for m in _messages]
-
-            @staticmethod
-            def _acquire_lock(sid: str) -> Any:
-                from contextlib import nullcontext
-
-                return nullcontext()
-
-            @staticmethod
-            def _get_state(sid: str) -> dict[str, Any]:
-                return {"messages": _messages}
+        _TestSessionManager = _make_test_session_manager(_store, _messages)
 
         def _partial_then_fail(query: str, model: str, sid: str):
             yield StreamChunk(content="This is a ", status="step_0")
