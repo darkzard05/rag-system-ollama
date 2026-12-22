@@ -18,9 +18,9 @@ two distinct module objects at runtime, so we reset both aliases.
 
 import pytest
 
-from core.session import SessionManager  # noqa: E402
+from core.session import SessionManager
 
-try:  # noqa: E402
+try:
     import src.core.session.manager as _src_mgr  # type: ignore
 except Exception:  # pragma: no cover
     _src_mgr = None

@@ -44,7 +44,7 @@ async def run_total_benchmark(file_path: str, label: str):
 
     # 3. 인덱싱 (벡터 저장소 구축)
     start_index = time.perf_counter()
-    vstore = create_vector_store(doc_splits, embedder, vectors=vectors)
+    create_vector_store(doc_splits, embedder, vectors=vectors)
     index_time = time.perf_counter() - start_index
 
     total_time = parse_time + chunk_time + index_time

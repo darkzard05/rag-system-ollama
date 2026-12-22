@@ -54,7 +54,6 @@ async def run_qa():
 
             # --- TEST 1: Fluid Chat Transition ---
             print("🧪 Testing Fluid Chat Transition...")
-            chat_input_selector = "text=추가 질문을 입력하세요..." # Fallback to placeholder
             # Try to find the chat input more robustly
             try:
                 chat_input = page.get_by_placeholder("추가 질문을 입력하세요...")

@@ -41,8 +41,6 @@ class _FakeResourceManager:
 
 @pytest.fixture(autouse=True)
 def _upload_env(tmp_path, monkeypatch):
-    import pymupdf
-
     import api.api_server as srv
 
     for name in ("api.api_server", "src.api.api_server"):

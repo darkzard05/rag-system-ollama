@@ -46,7 +46,7 @@ async def test_pipeline_builder_reuses_provided_file_hash():
 
     with (
         patch("src.core.pipeline_builder.compute_file_hash") as mock_hash,
-        patch("src.core.pipeline_builder.VectorStoreCache") as mock_v_cache,
+        patch("src.core.pipeline_builder.VectorStoreCache"),
         patch.object(builder, "_build_impl", new_callable=AsyncMock) as mock_impl,
     ):
         mock_impl.return_value = ("Success", False)

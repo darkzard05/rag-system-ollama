@@ -29,10 +29,10 @@ async def test_build_pipeline_success(rag_system):
         patch("core.pipeline_builder.create_bm25_retriever") as mock_bm25,
         patch("core.pipeline_builder.compute_file_hash", return_value="hash123"),
         patch("core.pipeline_builder.get_resource_manager") as mock_manager,
-        patch("core.pipeline_builder.SessionManager") as mock_session,
+        patch("core.pipeline_builder.SessionManager"),
         patch("core.pipeline_builder.ENABLE_VECTOR_CACHE", False),
         patch("core.pipeline_builder.build_graph", new_callable=AsyncMock),
-        patch("core.pipeline_builder.VectorStoreCache") as mock_cache_cls,
+        patch("core.pipeline_builder.VectorStoreCache"),
     ):
         mock_manager_instance = MagicMock()
         mock_manager.return_value = mock_manager_instance

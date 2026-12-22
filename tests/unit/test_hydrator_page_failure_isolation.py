@@ -1,7 +1,7 @@
 """One damaged page must not discard the coordinates of the remaining pages."""
 
 from contextlib import contextmanager
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from core.document_hydrator import _extract_pages_words_sync
 
