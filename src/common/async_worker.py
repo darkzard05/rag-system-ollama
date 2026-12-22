@@ -154,7 +154,7 @@ def run_in_background_worker(coro: Awaitable[Any], session_id: str) -> None:
                     SessionManager.set_session_id(ctx.session_id)
                     SessionManager.set("is_building_rag", False, ctx.session_id)
                     SessionManager.set("is_swapping_model", False, ctx.session_id)
-                    SessionManager.set("is_generating_answer", False, ctx.session_id)
+                    SessionManager.clear_generation_flags(ctx.session_id)
                     detail = f"{type(e).__name__}: {e}"[:200]
                     surface_msg = (
                         "백그라운드 작업 완료 후 화면 갱신에 실패했습니다. "

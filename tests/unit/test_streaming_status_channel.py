@@ -110,6 +110,17 @@ class _FakeSessionManager:
     def get_messages(cls, session_id: str | None = None) -> list[dict[str, Any]]:
         return list(cls._store.get("messages", []))
 
+    @classmethod
+    def begin_generation_turn(cls, sid: str, *, clear_cancel: bool = False) -> None:
+        cls.set("is_generating_answer", True, sid)
+        if clear_cancel:
+            cls.set("generation_cancel", False, sid)
+
+    @classmethod
+    def finish_generation_turn(cls, sid: str) -> None:
+        cls.set("is_generating_answer", False, sid)
+        cls.set("generation_cancel", False, sid)
+
 
 def _run_generator(
     chunks: list[StreamChunk],

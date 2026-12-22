@@ -315,6 +315,42 @@ class SessionManager:
             return cls._active_turn_counts.get(cls._canonical_sid(sid), 0) > 0
 
     @classmethod
+    def begin_generation_turn(cls, sid: str, *, clear_cancel: bool = False) -> None:
+        """Register one in-flight turn and arm the generating flag."""
+        sid = cls._canonical_sid(sid)
+        cls._acquire_generation_turn(sid)
+        if clear_cancel:
+            cls.set(
+                session_id=sid,
+                is_generating_answer=True,
+                generation_cancel=False,
+            )
+        else:
+            cls.set(session_id=sid, is_generating_answer=True)
+
+    @classmethod
+    def clear_generation_flags(cls, sid: str) -> None:
+        """Explicitly reset both generation flags (recovery/reset paths)."""
+        sid = cls._canonical_sid(sid)
+        cls.set(
+            session_id=sid,
+            is_generating_answer=False,
+            generation_cancel=False,
+        )
+
+    @classmethod
+    def finish_generation_turn(cls, sid: str) -> None:
+        """Release one turn; idle sessions clear both generation flags.
+
+        The last finisher owns the flag clear so concurrent turns cannot
+        idle the session while another turn is still running (round-12 pin).
+        """
+        sid = cls._canonical_sid(sid)
+        cls._release_generation_turn(sid)
+        if not cls.generation_turn_active(sid):
+            cls.clear_generation_flags(sid)
+
+    @classmethod
     def _remember_cleared_build_token(cls, sid: str, token: str) -> None:
         sid = cls._canonical_sid(sid)
         with cls._map_lock:

@@ -327,8 +327,7 @@ class RAGSystem:
         # reset until the in-flight answer stops writing into the session.
         # Refcounted (round-12 pin): concurrent turns must not clear the
         # flag while another turn is still running.
-        SessionManager._acquire_generation_turn(self.session_id)
-        SessionManager.set("is_generating_answer", True, session_id=self.session_id)
+        SessionManager.begin_generation_turn(self.session_id)
         try:
             rag_engine = await self._get_rag_engine()
             if not rag_engine:
@@ -392,11 +391,7 @@ class RAGSystem:
                 delete_spec_thread(self.session_id)
             except Exception as e:
                 logger.debug("[RAG] 투기 생성 정리 실패: %s", e)
-            SessionManager._release_generation_turn(self.session_id)
-            if not SessionManager.generation_turn_active(self.session_id):
-                SessionManager.set(
-                    "is_generating_answer", False, session_id=self.session_id
-                )
+            SessionManager.finish_generation_turn(self.session_id)
             # D1: 쿼리 스코프 pin 균형 — prepare 단계의 get_retrievers pin(+1)은
             # 쿼리마다 반드시 해제한다. 단일 문서 보호는
             # RetrieverPool.check_memory_pressure(len<=1 no-evict)가 담당하므로
@@ -421,8 +416,7 @@ class RAGSystem:
         # aquery와 동일하게 이 스트림이 is_generating_answer를 소유한다.
         # Refcounted (round-12 pin): concurrent turns share the flag via
         # the turn counter; only the last finisher clears it.
-        SessionManager._acquire_generation_turn(self.session_id)
-        SessionManager.set("is_generating_answer", True, session_id=self.session_id)
+        SessionManager.begin_generation_turn(self.session_id)
         # 소비자 finally가 닿지 못하는 경로(반복 시작 전 취소/버려짐)를 위해
         # weakref.finalize 백스톱에서도 해제하되, 정상 종료 후의 늦은
         # finalize는 이미 해제된 소유권을 다시 건드리지 않는다.
@@ -431,11 +425,7 @@ class RAGSystem:
         def _reset_generation_flag():
             if generation_active[0]:
                 generation_active[0] = False
-                SessionManager._release_generation_turn(self.session_id)
-                if not SessionManager.generation_turn_active(self.session_id):
-                    SessionManager.set(
-                        "is_generating_answer", False, session_id=self.session_id
-                    )
+                SessionManager.finish_generation_turn(self.session_id)
 
         def _safe_unpin():
             nonlocal unpinned

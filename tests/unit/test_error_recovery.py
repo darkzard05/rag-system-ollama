@@ -158,6 +158,24 @@ def _make_test_session_manager(
                 active_turns.pop(sid, None)
 
         @staticmethod
+        def begin_generation_turn(sid: str, *, clear_cancel: bool = False) -> None:
+            _TestSessionManager._acquire_generation_turn(sid)
+            store["is_generating_answer"] = True
+            if clear_cancel:
+                store["generation_cancel"] = False
+
+        @staticmethod
+        def clear_generation_flags(sid: str) -> None:
+            store["is_generating_answer"] = False
+            store["generation_cancel"] = False
+
+        @staticmethod
+        def finish_generation_turn(sid: str) -> None:
+            _TestSessionManager._release_generation_turn(sid)
+            if not _TestSessionManager.generation_turn_active(sid):
+                _TestSessionManager.clear_generation_flags(sid)
+
+        @staticmethod
         def generation_turn_active(sid: str) -> bool:
             return active_turns.get(sid, 0) > 0
 

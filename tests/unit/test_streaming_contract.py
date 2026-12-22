@@ -105,6 +105,24 @@ class _FakeSessionManager:
             cls._active_turns.pop(sid, None)
 
     @classmethod
+    def begin_generation_turn(cls, sid: str, *, clear_cancel: bool = False) -> None:
+        cls._acquire_generation_turn(sid)
+        cls.set("is_generating_answer", True, session_id=sid)
+        if clear_cancel:
+            cls.set("generation_cancel", False, session_id=sid)
+
+    @classmethod
+    def clear_generation_flags(cls, sid: str) -> None:
+        cls.set("is_generating_answer", False, session_id=sid)
+        cls.set("generation_cancel", False, session_id=sid)
+
+    @classmethod
+    def finish_generation_turn(cls, sid: str) -> None:
+        cls._release_generation_turn(sid)
+        if not cls.generation_turn_active(sid):
+            cls.clear_generation_flags(sid)
+
+    @classmethod
     def generation_turn_active(cls, sid: str) -> bool:
         return cls._active_turns.get(sid, 0) > 0
 

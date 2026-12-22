@@ -1418,7 +1418,7 @@ def main() -> None:
     # 무거운 임포트를 스크립트 스레드에 부과하지 않는다.
 
     if SessionManager.get("pdf_file_path") and not SessionManager.get("pdf_processed"):
-        SessionManager.set("is_generating_answer", False)
+        SessionManager.clear_generation_flags(SessionManager.get_session_id())
 
     # 도달 불가 안내는 사이드바(`sidebar_ollama_hint`)가 단일 지점에서 담당한다.
     # 메인 블록에 st.error 를 삽입하면 두 컬럼 위에 끼어들어 뷰어를 밀어낸다.

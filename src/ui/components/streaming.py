@@ -373,16 +373,13 @@ def consume_stream_into_message(
     # start: late events from this worker after a conversation reset must
     # not re-capture the post-reset generation (round-2 interrogate pin).
     stream_generation = _safe_session_generation(sid)
-    SessionManager._acquire_generation_turn(sid)
+    SessionManager.begin_generation_turn(sid)
 
     def _finish_generation_turn() -> None:
         # Clear the generating flags only when no other turn is in flight
         # (round-12 pin): the first finisher must not idle the session
         # while a concurrent turn is still running.
-        SessionManager._release_generation_turn(sid)
-        if not SessionManager.generation_turn_active(sid):
-            SessionManager.set("is_generating_answer", False, session_id=sid)
-            SessionManager.set("generation_cancel", False, session_id=sid)
+        SessionManager.finish_generation_turn(sid)
 
     # 플레이스홀더 타입 결정: 호출자가 전달한 기존 메시지가 streaming이면
     # streaming을 유지한다(타임라인 스트리밍 브랜치 일관성). 그 외에는

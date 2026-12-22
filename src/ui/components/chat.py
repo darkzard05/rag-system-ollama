@@ -353,15 +353,19 @@ def _render_unified_timeline(current_sid: str) -> None:
                 # 전에 비정상 종료(setup 예외 등)하면 플래그가 True로 고착된다.
                 # 정상/오류 경로는 이미 False로 리셋하므로 가드로 no-op 처리되고,
                 # 비정상 탈출 시에만 강제 리셋해 입력창 고착을 막는다.
+                turn_settled = [False]
                 try:
                     _render_streaming_with_write_stream(
-                        msg, current_sid, query=msg.get("query", "")
+                        msg,
+                        current_sid,
+                        query=msg.get("query", ""),
+                        turn_settled=turn_settled,
                     )
                 finally:
-                    if SessionManager.get("is_generating_answer", False, current_sid):
-                        SessionManager.set(
-                            "is_generating_answer", False, session_id=current_sid
-                        )
+                    if not turn_settled[0] and SessionManager.get(
+                        "is_generating_answer", False, current_sid
+                    ):
+                        SessionManager.finish_generation_turn(current_sid)
                 continue
             with st.chat_message("assistant", avatar=AVATARS["assistant"]):
                 _draw_streaming_message(msg, current_sid)
@@ -664,8 +668,7 @@ def _start_streaming_turn(
         processed_content=None,
         session_id=sid,
     )
-    SessionManager.set("is_generating_answer", True, sid)
-    SessionManager.set("generation_cancel", False, sid)
+    SessionManager.begin_generation_turn(sid, clear_cancel=True)
     SessionManager.set("active_stream_msg_id", stream_msg_id, sid)
     if turn_start is not None:
         _record_turn_start(sid, stream_msg_id, turn_start)
@@ -941,7 +944,11 @@ def _resolve_final_text(
 
 
 def _render_streaming_with_write_stream(
-    msg: dict[str, Any], current_sid: str, query: str
+    msg: dict[str, Any],
+    current_sid: str,
+    query: str,
+    *,
+    turn_settled: list[bool] | None = None,
 ) -> None:
     """st.write_stream 기반 스트리밍 렌더 (동기 조인).
 
@@ -1140,9 +1147,10 @@ def _render_streaming_with_write_stream(
         len(aux_state.get("citations", []) or []),
     )
     if _generation_unchanged(current_sid, render_generation):
-        SessionManager.set("is_generating_answer", False, session_id=current_sid)
-        SessionManager.set("generation_cancel", False, session_id=current_sid)
         _clear_aux_state(current_sid)
+    SessionManager.finish_generation_turn(current_sid)
+    if turn_settled is not None:
+        turn_settled[0] = True
     _t_fin = time.perf_counter()
     prev_page_annotations = _current_page_annotations(current_sid)
     _finalize_pdf_side_effects(current_sid, msg_id)

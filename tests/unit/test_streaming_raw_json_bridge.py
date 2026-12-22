@@ -121,6 +121,17 @@ class _FakeSessionManager:
     def get_messages(cls, session_id: str | None = None) -> list[dict[str, Any]]:
         return list(_FAKE_MESSAGES)
 
+    @classmethod
+    def begin_generation_turn(cls, sid: str, *, clear_cancel: bool = False) -> None:
+        cls.set("is_generating_answer", True, sid)
+        if clear_cancel:
+            cls.set("generation_cancel", False, sid)
+
+    @classmethod
+    def finish_generation_turn(cls, sid: str) -> None:
+        cls.set("is_generating_answer", False, sid)
+        cls.set("generation_cancel", False, sid)
+
 
 def _assert_no_json_scaffold(text: str) -> None:
     """raw JSON 스캐폴드 토큰이 하나도 없는지 검증한다."""
