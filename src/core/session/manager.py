@@ -1,4 +1,3 @@
-# src/core/session/manager.py
 """
 Session Management (Reliable Sync)
 

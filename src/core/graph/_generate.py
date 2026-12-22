@@ -1797,7 +1797,7 @@ async def generate(
             config=config,
         )
     # R1a-08: generate 진입 상태 로그는 단일 호출당 1회만 기록한다.
-    # SessionManager.add_status_log(manager.py:381-382)가 연속 동일 로그를 중복 제거하므로
+    # SessionManager.add_status_log(manager.py:1166-1167)가 연속 동일 로그를 중복 제거하므로
     # 노드 재실행이 발생해도 타임라인에 중복이 쌓이지 않는다. (retrieve/grade 재실행 로그는
     # T1/T4 소유 노드 영역 — 라우팅 결정 시점 로그로 개선하는 것은 별도 워크스트림)
     SessionManager.add_status_log(

@@ -41,12 +41,12 @@ logger = logging.getLogger(__name__)
 CACHE_SCHEMA_VERSION: int = 4
 
 # [R3a-03] semantic chunker의 임베딩 정규화 배선 (T8/R2-02에서 단위노름으로
-# 일원화 — src/core/semantic_chunker.py:711,724의 normalize=True). 이 배선이
+# 일원화 — src/core/semantic_chunker.py:1381,1392의 normalize=True). 이 배선이
 # 바뀌면(예: normalize=False) 청크 벡터가 달라지므로 서명에 반영해 스테일
 # 캐시 히트를 방지합니다. 배선 변경 시 이 상수도 함께 갱신해야 합니다.
 SEMANTIC_CHUNKER_NORMALIZE: bool = True
 
-# [R3a-03] retriever_factory(src/core/retriever_factory.py:106-112)가
+# [R3a-03] retriever_factory(src/core/retriever_factory.py:155-161)가
 # index_params에서 소비하는 키의 기본값 — 미설정(빈 dict)과 명시 기본값이
 # 동일 서명을 생성하도록 서명 직렬화 시 병합됩니다.
 _INDEX_PARAM_DEFAULTS: dict[str, Any] = {

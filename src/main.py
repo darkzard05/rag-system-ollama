@@ -1,5 +1,3 @@
-# src/main.py
-# Streamlit 기반 RAG 챗봇의 메인 진입점 및 전체 오케스트레이션을 담당하는 파일
 """
 RAG Chatbot 애플리케이션의 메인 진입점 파일입니다.
 Streamlit 프레임워크를 기반으로 UI를 구성하고 세션 상태를 관리합니다.

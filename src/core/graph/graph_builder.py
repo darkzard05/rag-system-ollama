@@ -72,9 +72,9 @@ logger = logging.getLogger(__name__)
 # Phase 2A (merge): _graph_cache/_graph_internals/_glue → _graph_core 단일 진원,
 # _grade/_verify → _grade_verify, _preprocess/_retrieve → _retrieval 로 병합.
 # graph_builder는 re-export + build_graph() 배선만 유지한다 (import-only 변경).
-# 구경로 7종(_graph_cache/_graph_internals/_glue/_grade/_verify/_preprocess/
-# _retrieve)은 alias shim으로 유지 — deep patch 타깃(core.graph._grade.X 등)이
-# 실 namespace를 계속 가리키도록 sys.modules 별칭을 사용한다.
+# 구경로 alias shim 4종(_glue/_grade/_verify/_preprocess)은 유지 — deep patch
+# 타깃(core.graph._grade.X 등)이 실 namespace를 계속 가리키도록 sys.modules
+# 별칭을 사용한다.
 #
 # Speculative-overlap safety (IMPORTANT): speculative generate events are buffered
 # via a ContextVar and are NEVER surfaced on the transform route; they only overlap

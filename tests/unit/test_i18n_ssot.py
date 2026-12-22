@@ -139,17 +139,16 @@ def test_comment_spoof_proof_ast_gate() -> None:
 
 
 def test_disabled_branch_decision() -> None:
-    """Decision: disabled branch in chat_build.py:148 button.
+    """Decision: the build-error retry CTA is always enabled.
 
-    The ``disabled=not actions["retryable"]`` branch is effectively dead code
-    because ``retryable`` is always ``True`` (set in ``get_build_error_actions``).
-    This test documents the decision: the button is always enabled.
+    ``get_build_error_actions`` delegates to ``common.retry_actions``, which
+    hardcodes ``retryable=True``, so any ``disabled=not actions["retryable"]``
+    wiring resolves to an always-enabled button. The chat_build.py:148 button
+    this test originally justified was removed in 47a8800; the live pin is the
+    retryable value itself.
     """
     from ui.components.chat_build import get_build_error_actions
 
     actions = get_build_error_actions("test-error")
     # retryable is always True in the current implementation
     assert actions["retryable"] is True, "retryable should always be True"
-
-    # The button's disabled state: disabled=not True = False, so always enabled
-    assert actions["retryable"] is True  # verify the decision boundary

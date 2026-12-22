@@ -1,6 +1,6 @@
 """P4 regression: JsonPlusSerializer round-trips + warning-free instantiation.
 
-Locks the serializer configuration from ``src/core/graph_builder.py:1008-1017``
+Locks the serializer configuration in ``build_graph`` (``src/core/graph/graph_builder.py``)
 (``JsonPlusSerializer(pickle_fallback=False, allowed_json_modules=[Human/AI/System])``,
 applied in T9) so a future drift -- allowlist collapse, pickle fallback re-enable,
 ``allowed_objects`` wording change -- fails loudly.

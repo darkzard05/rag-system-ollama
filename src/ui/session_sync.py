@@ -1,4 +1,3 @@
-# src/ui/session_sync.py
 """
 UI-sync adapter that mirrors ``SessionManager`` state into Streamlit.
 

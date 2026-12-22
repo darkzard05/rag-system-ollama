@@ -454,9 +454,10 @@ async def main_async(args: argparse.Namespace) -> dict[str, object]:
         _core_graph_core.QUERY_CACHE_ENABLED = True
         _core_graph_builder.QUERY_CACHE_ENABLED = True
 
-        # The query cache get/set is gated on SessionManager "file_hash" (see
-        # graph_builder.py:437/1427). Real entrypoints (main.py:539, api_server.py:435)
-        # set it after indexing; replicate that here so the S3 cache scenario can HIT.
+        # The query cache get/set is gated on the pinned build file_hash
+        # (_config_file_hash with a SessionManager "file_hash" no-pin fallback,
+        # see _generate.py/_retrieval.py). The API upload route sets it after
+        # indexing; replicate that here so the S3 cache scenario can HIT.
         _hash = compute_file_hash(str(PDF_PATH))
         SessionManager.set("file_hash", _hash, session_id=session_id)
 

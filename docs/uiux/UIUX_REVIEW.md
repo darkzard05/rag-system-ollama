@@ -207,7 +207,7 @@
 
 ## 7. 부록: 디자이너 레인 비평 원문
 
-4개 레인의 평결 원문은 .omo/evidence/uiux-review/lane-*.md에 보존되어 있다. 본 부록은 각 레인의 구성과 핵심 판정 요약을 담는다.
+4개 레인의 평결 원문은 제작자 로컬 워크스페이스의 .omo/evidence/uiux-review/lane-*.md에만 존재한다 (gitignore 대상이라 클론에서 해석할 수 없다). 본 부록은 각 레인의 구성과 핵심 판정 요약을 담는다.
 
 - Lane A 시각: .omo/evidence/uiux-review/lane-visual.md (VIS-1~14, 평결 14건, 인용 33)
 - Lane B 유용성: .omo/evidence/uiux-review/lane-usability.md (N1~N10, 평결 13건, 인용 49)

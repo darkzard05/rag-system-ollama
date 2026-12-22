@@ -1,4 +1,3 @@
-# src/ui/ui.py
 """
 Streamlit UI 컴포넌트들을 조립하여 전체 레이아웃을 구성하는 메인 UI 파일.
 
