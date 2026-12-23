@@ -5,6 +5,7 @@ Task 12의 streaming_handler.py에서 분리 (PHASE 3-P1)
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -20,6 +21,12 @@ __all__ = [
     "json_sanitize",
 ]
 
+# A str leaf fails the orjson wire encoder only when it carries an unpaired
+# (lone) surrogate. Each such code point is swapped for U+FFFD so the rest of
+# the text survives (interrogate 2026-12-23: nulling the whole leaf dropped
+# every good token coalesced with one bad escape).
+_LONE_SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
+
 
 def json_safe_value(value: Any) -> bool:
     """True when ``value`` survives the WIRE encoder (orjson) without error."""
@@ -30,8 +37,18 @@ def json_safe_value(value: Any) -> bool:
         return False
 
 
+def _rescue_str(value: str) -> str | None:
+    """Replace lone surrogates with U+FFFD; None if the result is still bad."""
+    rescued = _LONE_SURROGATE_RE.sub("\ufffd", value)
+    return rescued if json_safe_value(rescued) else None
+
+
 def json_sanitize(value: Any, _path: frozenset[int] | None = None) -> Any:
-    """Replace unserializable leaves with None, preserving structure.
+    """Replace unserializable leaves, preserving structure.
+
+    Strings failing the WIRE encoder carry lone surrogates; those code points
+    become U+FFFD instead of nulling the leaf, so the surrounding good tokens
+    stay on the wire. Every other unserializable leaf still becomes None.
 
     This is the one wire-sanitization pass: ``format_sse_event`` applies it
     to every payload at the encoder choke point, so no producer branch has
@@ -59,7 +76,11 @@ def json_sanitize(value: Any, _path: frozenset[int] | None = None) -> Any:
             return None
         path = (frozenset() if _path is None else _path) | {oid}
         return [json_sanitize(v, path) for v in value]
-    return value if json_safe_value(value) else None
+    if json_safe_value(value):
+        return value
+    if isinstance(value, str):
+        return _rescue_str(value)
+    return None
 
 
 class ServerSentEventsHandler:

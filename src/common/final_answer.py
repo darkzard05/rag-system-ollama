@@ -16,11 +16,18 @@ __all__ = [
     "recover_final_answer",
 ]
 
+# Complete JSON string-escape table — keep it in parity with json.loads
+# (and with _graph_core._extract_json_string's json_escapes map). A missing
+# key makes the display text keep a literal "\b"-style sequence where the
+# authoritative parse yields the control character.
 _ESCAPE_DECODE: dict[str, str] = {
     "n": "\n",
     '"': '"',
     "\\": "\\",
     "t": "\t",
+    "b": "\b",
+    "f": "\f",
+    "r": "\r",
     "/": "/",
 }
 
@@ -44,9 +51,11 @@ def extract_final_answer_delta(
     """
     n = len(buffer)
     key = '"final_answer"'
+    pending_high: str | None = None
 
     # --- Incremental state / verified fast path ---
-    # key_pos 구조: [key_idx, raw_pos, pending_escape, pending_u, closed, verified]
+    # key_pos 구조: [key_idx, raw_pos, pending_escape, pending_u, closed,
+    #               verified, pending_high]
     # verified(6번째 슬롯)는 ``FinalAnswerExtractor``만 설정한다: 키/콜론/여는
     # 따옴표를 이미 located 했고, 이후 버퍼가 append-only 이거나 소비된 앞부분만
     # 잘라내는 tail-compaction 이라는 호출자 불변식을 보증한다. verified 면
@@ -68,6 +77,7 @@ def extract_final_answer_delta(
         i = key_pos[1]
         pending_escape = bool(key_pos[2])
         pending_u = key_pos[3]
+        pending_high = key_pos[6] if len(key_pos) >= 7 else None
     else:
         # --- Phase 1: key search ---
         key_idx: int
@@ -106,6 +116,7 @@ def extract_final_answer_delta(
             i = key_pos[1] if key_pos[1] >= value_start else value_start
             pending_escape = bool(key_pos[2])
             pending_u = key_pos[3]
+            pending_high = key_pos[6] if len(key_pos) >= 7 else None
             if len(key_pos) >= 6:
                 # 따옴표까지 located — 다음 호출부터 Phase 1-3 생략 가능.
                 key_pos[5] = 1
@@ -118,6 +129,36 @@ def extract_final_answer_delta(
 
     while i < n:
         ch = buffer[i]
+
+        # Deferred high surrogate: json.loads combines it with a following
+        # \uDC00-\uDFFF escape; an unpairable one stays lone (parity).
+        if pending_high is not None:
+            if i + 6 <= n and buffer[i] == "\\" and buffer[i + 1] == "u":
+                hex4 = buffer[i + 2 : i + 6]
+                if all(c in "0123456789abcdefABCDEF" for c in hex4):
+                    low = int(hex4, 16)
+                    if 0xDC00 <= low <= 0xDFFF:
+                        delta_chars.append(
+                            chr(
+                                0x10000
+                                + ((ord(pending_high) - 0xD800) << 10)
+                                + (low - 0xDC00)
+                            )
+                        )
+                        pending_high = None
+                        i += 6
+                        # Recompute ch: the pair is consumed, and falling
+                        # through would reprocess the stale backslash.
+                        continue
+            if i + 6 <= n or not is_incremental:
+                # Not a low-surrogate escape (or one-shot EOF): emit the
+                # lone high surrogate and reprocess buffer[i] normally.
+                delta_chars.append(pending_high)
+                pending_high = None
+                continue
+            # Incremental scan hit the buffer end before the next escape
+            # resolved: defer across calls via key_pos[6].
+            break
 
         # Deferred escape from previous call
         if pending_escape:
@@ -144,9 +185,16 @@ def extract_final_answer_delta(
                 if len(pending_u) == 6:
                     hex_str = pending_u[2:]
                     try:
-                        delta_chars.append(chr(int(hex_str, 16)))
+                        code = int(hex_str, 16)
                     except ValueError:
                         delta_chars.append(pending_u)
+                    else:
+                        if 0xD800 <= code <= 0xDBFF:
+                            # High surrogate: defer until a following
+                            # \uDC00-\uDFFF can combine (json.loads parity).
+                            pending_high = chr(code)
+                        else:
+                            delta_chars.append(chr(code))
                     pending_u = None
                 continue
             else:
@@ -212,6 +260,8 @@ def extract_final_answer_delta(
         key_pos[1] = i
         key_pos[2] = 1 if pending_escape else 0
         key_pos[3] = pending_u
+        if len(key_pos) >= 7:
+            key_pos[6] = pending_high
         new_delta = "".join(delta_chars)
         return new_delta, start + len(new_delta)
     else:
@@ -251,8 +301,9 @@ class FinalAnswerExtractor:
     def __init__(self) -> None:
         self._blob: str = ""
         self._scan_pos = 0
-        # [key_idx, raw_pos, pending_escape, pending_u, closed, verified]
-        self._key_pos: list[Any] = [-1, -1, 0, None, 0, 0]
+        # [key_idx, raw_pos, pending_escape, pending_u, closed, verified,
+        #  pending_high]
+        self._key_pos: list[Any] = [-1, -1, 0, None, 0, 0, None]
 
     def feed(self, content: str) -> str:
         """raw_json 청크의 content를 누적하고 새 final_answer delta를 즉시 반환."""
