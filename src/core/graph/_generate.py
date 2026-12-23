@@ -1756,6 +1756,15 @@ async def generate(
                 assert spec_result is not None
                 for ev in spec_buffer[replayed:]:
                     await adispatch_custom_event(ev.name, ev.data, config=ev.config)
+                _deferred_cache: dict[str, Any] | None = getattr(
+                    spec_task, "_spec_cache_payload", None
+                )
+                if _deferred_cache:
+                    # The adopted answer is being served: the speculative
+                    # generate deferred its cache write here (see the
+                    # generate() cache-write site), so schedule it now and the
+                    # cache warms exactly like a sequential turn's.
+                    _schedule_query_cache_set(**_deferred_cache)
                 return spec_result
             # Buffered partial tokens were already replayed to the user;
             # the fresh pass below appends to them. Flag the end-of-generate
@@ -2201,19 +2210,30 @@ async def generate(
         file_hash = _config_file_hash(config) or SessionManager.get(
             "file_hash", session_id=sid, default=None
         )
-        _schedule_query_cache_set(
-            query=get_state_attr(state, "input", "") or "",
-            response=result["response"],
-            confidence=result.get("confidence", 0.0),
-            file_hash=file_hash or "",
-            model=_turn_model,
-            embedder=_turn_embedder,
-            citations=result["citations"],
+        _cache_kwargs = {
+            "query": get_state_attr(state, "input", "") or "",
+            "response": result["response"],
+            "confidence": result.get("confidence", 0.0),
+            "file_hash": file_hash or "",
+            "model": _turn_model,
+            "embedder": _turn_embedder,
+            "citations": result["citations"],
             # [최적화-01] preprocess가 선계산한 순수 쿼리 벡터를 저장에도 재사용해
             # 세맨틱 저장 시 재임베딩(Ollama HTTP)을 제거하고, 조회 경로와 동일한
             # 임베딩 텍스트를 보장한다.
-            query_embedding=get_state_attr(state, "query_embedding"),
-        )
+            "query_embedding": get_state_attr(state, "query_embedding"),
+        }
+        _current = asyncio.current_task()
+        if _current is not None and getattr(_current, "_is_speculative", False):
+            # Speculative execution: grade may still abandon this answer
+            # (route=transform), and a DONE task cannot be un-run. Defer the
+            # cache write to the adopting generate node so only a served
+            # answer is ever cached (interrogate 2026-12-23: the abandoned
+            # spec answer was persisted and replayed on the next identical
+            # query without retrieval/grade/verify).
+            _current._spec_cache_payload = _cache_kwargs  # type: ignore[attr-defined]
+        else:
+            _schedule_query_cache_set(**_cache_kwargs)
 
     _emit_query_timing(_query_timings)
     return result
