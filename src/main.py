@@ -46,6 +46,17 @@ from enum import Enum, auto
 from pathlib import Path
 from typing import Any, Literal, cast
 
+# [OMP 가드] faiss-cpu는 libomp140(LLVM OpenMP)를, torch는 libiomp5md(Intel
+# OpenMP)를 밴들한다. 두 런타임이 한 프로세스에서 초기화되면 둘 번째 초기화하는
+# 쪽이 OMP Error #15로 네이티브 abort 한다. 측정: 신규 빌드(청킹 배치 산정/
+# _warmup_faiss_import/_warm_heavy_imports가 torch를 임포트) 후 첫 faiss
+# Index.search가 프로세스를 죽였다(exit 3, 재현 2/2). CI는 동일 충돌을 동일
+# 환경변수로 이미 우회한다(.github/workflows/ci.yml, ci_parity.py;
+# decisions.tsv 2026-11-26). 무거운/프로젝트 임포트보다 먼저 설정해야
+# Streamlit UI와 FastAPI 진입점이 같은 프로세스에서 torch+faiss를 안전하게
+# 공존시킬 수 있다. 게이트: tests/unit/test_omp_guard_gate.py
+os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
+
 import streamlit as st
 
 from common.async_worker import AsyncWorker

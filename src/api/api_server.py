@@ -19,6 +19,12 @@ import threading
 import time
 from contextlib import asynccontextmanager
 
+# [OMP 가드] faiss-cpu(libomp140) × torch(libiomp5md) 이중 OpenMP 런타임 충돌
+# 방지 — 상세 배경은 src/main.py의 동일 가드 주석. 무거운/프로젝트 임포트보다
+# 먼저 설정해야 API 진입점이 빌드(청킹이 torch를 임포트) 후 첫 faiss search에서
+# 네이티브 abort 하는 것을 막는다. 게이트: tests/unit/test_omp_guard_gate.py
+os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
+
 # [패치] transformers 5.x auto_docstring stdout noise 원천 차단
 # (importlib 기반 — 해당 속성은 서브모듈이 아닌 데코레이터 함수로 노출된다)
 from common.logging_config import silence_transformers_auto_docstring
