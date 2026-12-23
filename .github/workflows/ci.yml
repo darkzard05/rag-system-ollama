@@ -97,7 +97,14 @@ jobs:
       OMP_NUM_THREADS: "1"
 
     steps:
+    # fetch-depth: 0 — the pre-fix proof gates in tests/unit pin real past
+    # revisions via `git show <sha>:<path>` (e.g. test_text_hygiene_gate,
+    # test_copy_isolation_gate). The default depth-1 checkout lacks those
+    # commits and failed 9 proof tests on run 51303268988 (reproduced locally
+    # with a shallow clone; full history makes them pass).
     - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
 
     - name: Set up Python 3.11
       uses: actions/setup-python@v5
