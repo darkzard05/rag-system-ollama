@@ -50,7 +50,7 @@ def _patch_pipeline(monkeypatch, llm: _RecordingLLM) -> None:
         ModelManager, "get_flashranker", AsyncMock(return_value=MagicMock())
     )
     monkeypatch.setattr(ModelManager, "get_llm", AsyncMock(return_value=llm))
-    monkeypatch.setattr(pb, "_warmup_flashranker", AsyncMock())
+    monkeypatch.setattr("core.model_loader.warmup_flashranker", AsyncMock())
 
 
 @pytest.mark.asyncio

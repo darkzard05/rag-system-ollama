@@ -106,21 +106,6 @@ _PRELOAD_IDLE_POLL_S = 0.5
 _PRELOAD_IDLE_WAIT_DEADLINE_S = 120.0
 
 
-async def _warmup_flashranker(ranker: Any) -> None:
-    """FlashRank ONNX 세션을 실제 스코어링 1회로 확정합니다.
-
-    ``get_flashranker()``는 파이썬 래퍼 객체만 반환하며, ONNX InferenceSession과
-    가중치는 첫 ``CrossEncoder.rerank``(= predict) 호출에서 로드됩니다. 따라서
-    acquire만으로는 첫 쿼리가 리랭킹 콜드 스타트를 그대로 지불합니다(측정 4.7s).
-
-    FlashRank는 빈 passages를 받으면 즉시 반환하므로 1건 이상을 반드시 넘깁니다.
-    """
-    from flashrank import RerankRequest
-
-    request = RerankRequest(query="warmup", passages=[{"id": 0, "text": "warmup"}])
-    await asyncio.to_thread(ranker.rerank, request)
-
-
 async def _preload_model(model_name: str | None = None) -> None:
     """임베딩·FlashRank·LLM을 프리로드합니다. 실패해도 앱을 중단하지 않으며 태스크 예외를 누출하지 않습니다.
 
@@ -130,7 +115,11 @@ async def _preload_model(model_name: str | None = None) -> None:
     """
     target_model = model_name or DEFAULT_OLLAMA_MODEL
     try:
-        from core.model_loader import ModelManager, bind_warmup_llm
+        from core.model_loader import (
+            ModelManager,
+            bind_warmup_llm,
+            warmup_flashranker,
+        )
 
         coordinator = get_resource_manager()
 
@@ -194,7 +183,7 @@ async def _preload_model(model_name: str | None = None) -> None:
         try:
             async with coordinator.use_flashranker(model_name=RERANKER_MODEL_NAME):
                 ranker = await ModelManager.get_flashranker()
-                await _warmup_flashranker(ranker)
+                await warmup_flashranker(ranker)
             logger.info("[RAG] [PRELOAD] FlashRank 워밍 완료")
         except Exception as e:
             logger.warning(

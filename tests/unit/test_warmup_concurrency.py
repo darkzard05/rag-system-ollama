@@ -28,6 +28,18 @@ from common.exceptions import LLMInferenceError
 from core.model_loader import ModelManager, _warmup_models
 from core.resource_manager import get_resource_manager
 
+
+# _warmup_models 의 FlashRank 단계는 ModelManager.get_flashranker 로 랭커를
+# 획득한다 — 클린 체크아웃(빈 .model_cache)에서 단위 테스트가 실제 ONNX
+# 빌드/다운로드를 트리거하지 않도록 스텁한다. 단계 자체의 동작 검증은
+# tests/unit/test_warmup_flashrank_stage.py 가 담당한다.
+@pytest.fixture(autouse=True)
+def _stub_flashrank_getter(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        ModelManager, "get_flashranker", AsyncMock(return_value=MagicMock())
+    )
+
+
 # ---------------------------------------------------------------------------
 # (a) WARMUP_NONFATAL — 모의 모델로 _warmup_models() 가 예외 없이 완료
 # ---------------------------------------------------------------------------

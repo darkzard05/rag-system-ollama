@@ -580,6 +580,24 @@ def bind_warmup_llm(llm: Any, *, num_predict: int = 1) -> Any:
     )
 
 
+async def warmup_flashranker(ranker: Any) -> None:
+    """FlashRank ONNX 세션을 실제 스코어링 1회로 확정한다.
+
+    ``get_flashranker()``는 파이썬 래퍼 객체만 반환하며, ONNX InferenceSession과
+    가중치는 첫 ``CrossEncoder.rerank``(= predict) 호출에서 로드된다. 따라서
+    acquire만으로는 첫 쿼리가 리랭킹 콜드 스타트를 그대로 지불한다(측정 4.7s).
+
+    FlashRank는 빈 passages를 받으면 즉시 반환하므로 1건 이상을 반드시 넘긴다.
+    쿼리 경로(AsyncCrossEncoderReranker), 시작 프리웜(:func:`_warmup_models`),
+    빌드 후 프리로드(pipeline_builder._preload_model)가 이 함수를 공유한다 —
+    스코어링 워밍의 단일 owner.
+    """
+    from flashrank import RerankRequest
+
+    request = RerankRequest(query="warmup", passages=[{"id": 0, "text": "warmup"}])
+    await asyncio.to_thread(ranker.rerank, request)
+
+
 async def _warmup_models() -> WarmupOutcome:
     """시스템 추론 세마포어를 보호하며 자원 누수 없이 실행되는 안정적 프리워밍.
 
@@ -615,8 +633,25 @@ async def _warmup_models() -> WarmupOutcome:
         logger.debug(f"[WARMUP] 임베더 프리웜 실패 (무시): {e}")
 
     if SessionManager.any_session_flag("is_generating_answer", "is_building_rag"):
-        logger.info("[WARMUP] 사용자 작업 우선 — LLM 워밍업 양보")
+        logger.info("[WARMUP] 사용자 작업 우선 — FlashRank/LLM 워밍업 양보")
         return "yielded"
+
+    # 1.5 FlashRank 웜업 — ONNX InferenceSession을 실질 스코어링 1회로 확정.
+    #     래퍼 획득만으로는 첫 쿼리가 리랭킹 콜드 스타트(측정 rerank_ex_ms
+    #     3.2~4.8s)를 지불한다. 빌드 후 프리로드는 사용자 작업 중 이 단계를
+    #     양보하므로, 빌드→즉시 쿼리 흐름의 첫 쿼리가 콜드 비용을 직접 지불한다.
+    #     실패는 격리해 LLM 웜업을 막지 않는다(프리로드 경로와 동일 정책).
+    try:
+        ranker = await ModelManager.get_flashranker()
+        async with coordinator.use_flashranker(ranker=ranker):
+            await warmup_flashranker(ranker)
+        logger.info("[WARMUP] FlashRank 프리웜 완료")
+    except Exception as e:
+        logger.warning(
+            f"[WARMUP] FlashRank 프리웜 실패 ({type(e).__name__}: {e}) — "
+            "LLM 웜업 계속 진행",
+            exc_info=True,
+        )
 
     # 2. LLM 웜업 (단일 1-토큰 invoke로 안전 완결)
     try:

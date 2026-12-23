@@ -54,6 +54,7 @@ from core._loaders import (  # noqa: F401 — re-exports for backward compat
     clear_available_models_cache,
     get_available_models,
     load_llm,
+    warmup_flashranker,
 )
 from core.model_identity import model_identity
 from core.resource_manager import (
