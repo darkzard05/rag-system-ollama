@@ -472,7 +472,6 @@ async def _warmup_models() -> str:
         if SessionManager.any_session_flag(
             "new_file_uploaded",
             "is_building_rag",
-            "pdf_file_path",
             "is_generating_answer",
         ):
             logger.info("[WARMUP] 사용자 상호작용 감지 — 프리워밍 즉시 중단")
