@@ -23,6 +23,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, Generic, TypeVar
 
 from common.config import (
@@ -596,10 +597,75 @@ class ClientPool:
             return entry.client
 
 
+# [NETWORK] FlashRank 모델 다운로드 유한 타임아웃 (connect, read 초).
+# flashrank 0.2.10의 Ranker._download_model_files는 requests.get(url,
+# stream=True)에 timeout이 없어 정지된 다운로드가 시작 워밍업을 영구히 붙잡고
+# 빌드 락을 점유한다(첫 쿼리 rerank·LLM 워밍 차단). read 타임아웃은 수신
+# 청크 간 최대 대기 시간이라, 느릿하지만 살아있는 링크의 큰 모델 파일은
+# 부당하게 잘리지 않는다.
+_FLASHRANK_DOWNLOAD_TIMEOUT: tuple[float, float] = (10.0, 60.0)
+
+
+def _download_flashrank_model(cache_dir: Path | str, model_name: str) -> None:
+    """FlashRank 모델을 유한 타임아웃으로 다운로드·추출합니다.
+
+    flashrank 0.2.10의 ``Ranker._download_model_files``를 미러링하되
+    ``requests.get``에 ``timeout=_FLASHRANK_DOWNLOAD_TIMEOUT``을 추가하고,
+    zip 아카이브를 항상 삭제한다 — 성공 시에는 이미 추출되었고, 실패 시에는
+    다음 실행에서 완전한 다운로드인 것처럼 보이면 안 되는 부분 파일이다.
+    """
+    import zipfile
+
+    import requests
+    from flashrank.Config import model_url
+
+    cache_path = Path(cache_dir)
+    cache_path.mkdir(parents=True, exist_ok=True)
+    local_zip_file = cache_path / f"{model_name}.zip"
+    formatted_model_url = model_url.format(model_name)
+
+    try:
+        with requests.get(
+            formatted_model_url,
+            stream=True,
+            timeout=_FLASHRANK_DOWNLOAD_TIMEOUT,
+        ) as response:
+            response.raise_for_status()
+            with open(local_zip_file, "wb") as fh:
+                for chunk in response.iter_content(chunk_size=8192):
+                    fh.write(chunk)
+
+        with zipfile.ZipFile(local_zip_file, "r") as zip_ref:
+            zip_ref.extractall(cache_path)
+    finally:
+        # 아카이브는 항상 제거한다. 정리 실패는 삼키지 않고 로그로 남겨
+        # 지울 수 없는 파일이 조용히 실패하지 않게 한다.
+        try:
+            local_zip_file.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.warning(
+                "[RESOURCE] Failed to remove FlashRank archive %s: %s",
+                local_zip_file,
+                exc,
+            )
+
+
 def _build_flashranker(name: str) -> Any:
     from flashrank import Ranker
 
-    ranker = Ranker(
+    class _BoundedDownloadRanker(Ranker):
+        """flashrank의 무제한 모델 다운로드를 유한 다운로드 대체.
+
+        베이스 ``_download_model_files``는 timeout 없는 ``requests.get(url,
+        stream=True)``를 호출하므로 정지된 다운로드가 빌드 락을 쥔 채
+        영구히 매달린다. 오버라이드는 ``_FLASHRANK_DOWNLOAD_TIMEOUT``을
+        적용하는 ``_download_flashrank_model``로 우회한다.
+        """
+
+        def _download_model_files(self, model_name: str) -> None:
+            _download_flashrank_model(self.cache_dir, model_name)
+
+    ranker = _BoundedDownloadRanker(
         model_name=name,
         cache_dir=MODEL_CACHE_DIR,
         max_length=RERANKER_MAX_LENGTH,
