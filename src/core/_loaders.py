@@ -406,34 +406,20 @@ def _build_no_truncate_ollama_embeddings_class() -> type[OllamaEmbeddings]:
                     return list(resp["embeddings"])
                 raise
 
-        def _embed_once(self, texts: list[str]) -> list[list[float]]:
-            if not getattr(self, "_client", None):
-                raise ValueError("Ollama client is not initialized.")
-            import concurrent.futures
+        def _embed_group_with_retry(
+            self, client: Any, group: list[str]
+        ) -> list[list[float]]:
+            """Payload group 1개에 대해서만 재시도한다.
 
-            client = self._client
-            groups = _split_by_payload_size(texts)
-            if len(groups) <= 1:
-                results: list[list[float]] = []
-                for group in groups:
-                    results.extend(self._embed_one_group(client, group))
-                return results
-
-            ordered: list[list[float]] = []
-            with concurrent.futures.ThreadPoolExecutor(
-                max_workers=min(4, len(groups))
-            ) as executor:
-                for embeddings in executor.map(
-                    lambda g: self._embed_one_group(client, g), groups
-                ):
-                    ordered.extend(embeddings)
-            return ordered
-
-        def _embed_with_retry(self, texts: list[str]) -> list[list[float]]:
+            이전 구현은 그룹 중 하나가 일시적 연결 거부로 실패하면 성공한
+            그룹까지 포함한 전체 배치를 다시 임베딩했다. 그룹 단위로 재시도
+            경계를 두면 실패한 그룹만 다시 보내면 되고, 성공한 그룹의 결과와
+            순서는 그대로 보존된다.
+            """
             last_exc: Exception | None = None
             for attempt in range(_EMBED_RETRY_MAX_ATTEMPTS):
                 try:
-                    return self._embed_once(texts)
+                    return self._embed_one_group(client, group)
                 except Exception as exc:
                     last_exc = exc
                     if not _is_embed_transient_failure(exc):
@@ -454,14 +440,70 @@ def _build_no_truncate_ollama_embeddings_class() -> type[OllamaEmbeddings]:
             assert last_exc is not None
             raise last_exc
 
+        def _embed_with_retry(self, texts: list[str]) -> list[list[float]]:
+            if not getattr(self, "_client", None):
+                raise ValueError("Ollama client is not initialized.")
+            import concurrent.futures
+
+            client = self._client
+            groups = _split_by_payload_size(texts)
+            if len(groups) <= 1:
+                results: list[list[float]] = []
+                for group in groups:
+                    results.extend(self._embed_group_with_retry(client, group))
+                return results
+
+            ordered: list[list[float]] = []
+            with concurrent.futures.ThreadPoolExecutor(
+                max_workers=min(4, len(groups))
+            ) as executor:
+                for embeddings in executor.map(
+                    lambda g: self._embed_group_with_retry(client, g), groups
+                ):
+                    ordered.extend(embeddings)
+            return ordered
+
+        async def _aembed_group_with_retry(
+            self,
+            client: Any,
+            group: list[str],
+            semaphore: asyncio.Semaphore,
+        ) -> list[list[float]]:
+            async def _attempt() -> list[list[float]]:
+                async with semaphore:
+                    return await asyncio.wait_for(
+                        asyncio.to_thread(self._embed_one_group, client, group),
+                        timeout=_EMBED_REQUEST_TIMEOUT_SECONDS,
+                    )
+
+            return await _aembed_retry_loop(_attempt, "임베딩 콜드스타트 감지")
+
         async def _aembed_with_retry(self, texts: list[str]) -> list[list[float]]:
-            return await _aembed_retry_loop(
-                lambda: asyncio.wait_for(
-                    asyncio.to_thread(self._embed_once, texts),
-                    timeout=_EMBED_REQUEST_TIMEOUT_SECONDS,
-                ),
-                "임베딩 콜드스타트 감지",
-            )
+            if not getattr(self, "_client", None):
+                raise ValueError("Ollama client is not initialized.")
+            client = self._client
+            groups = _split_by_payload_size(texts)
+            if not groups:
+                return []
+            semaphore = asyncio.Semaphore(4)
+            tasks = [
+                asyncio.create_task(
+                    self._aembed_group_with_retry(client, group, semaphore)
+                )
+                for group in groups
+            ]
+            try:
+                group_results = await asyncio.gather(*tasks)
+            except BaseException:
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                raise
+            ordered: list[list[float]] = []
+            for embeddings in group_results:
+                ordered.extend(embeddings)
+            return ordered
 
     return _NoTruncateOllamaEmbeddings
 
