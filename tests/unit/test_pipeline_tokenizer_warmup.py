@@ -35,6 +35,9 @@ async def test_pipeline_warms_tokenizer_before_split(monkeypatch):
 
     monkeypatch.setattr("core.pipeline_builder.is_test_env", lambda: False)
     monkeypatch.setattr(
+        "core.pipeline_builder._warmup_flashranker_for_build", AsyncMock()
+    )
+    monkeypatch.setattr(
         "core.pipeline_builder.warm_embedding_tokenizer_async", fake_warm
     )
     monkeypatch.setattr("core.pipeline_builder.load_pdf_docs", fake_load)
@@ -82,6 +85,9 @@ async def test_pipeline_continues_when_tokenizer_warmup_fails(monkeypatch):
         return [Document(page_content="chunk")], []
 
     monkeypatch.setattr("core.pipeline_builder.is_test_env", lambda: False)
+    monkeypatch.setattr(
+        "core.pipeline_builder._warmup_flashranker_for_build", AsyncMock()
+    )
     monkeypatch.setattr(
         "core.pipeline_builder.warm_embedding_tokenizer_async", failing_warm
     )

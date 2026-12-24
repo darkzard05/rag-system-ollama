@@ -21,6 +21,7 @@ import re
 import socket
 import threading
 import time
+import weakref
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
 from urllib.parse import urlparse
@@ -622,6 +623,26 @@ def bind_warmup_llm(llm: Any, *, num_predict: int = 1) -> Any:
     )
 
 
+# 이미 실질 스코어링 워밍을 마친 FlashRank 랭커 객체들. 같은 랭커를 빌드
+# 워밍·프리로드·시작 프리웜이 중복으로 스코어링하지 않게 한다. 풀에서 랭커가
+# 퇴출된 뒤 새로 생성되면 새 객체이므로 다시 워밍된다.
+_flashrank_warmed: weakref.WeakSet[Any] = weakref.WeakSet()
+
+
+def _flashrank_already_warmed(ranker: Any) -> bool:
+    try:
+        return ranker in _flashrank_warmed
+    except TypeError:
+        return False
+
+
+def _mark_flashrank_warmed(ranker: Any) -> None:
+    try:
+        _flashrank_warmed.add(ranker)
+    except TypeError:
+        logger.debug("[WARMUP] FlashRank 랭커가 hash 불가라 워밍 캐시 생략")
+
+
 async def warmup_flashranker(ranker: Any) -> None:
     """FlashRank ONNX 세션을 실제 스코어링 1회로 확정한다.
 
@@ -631,13 +652,17 @@ async def warmup_flashranker(ranker: Any) -> None:
 
     FlashRank는 빈 passages를 받으면 즉시 반환하므로 1건 이상을 반드시 넘긴다.
     쿼리 경로(AsyncCrossEncoderReranker), 시작 프리웜(:func:`_warmup_models`),
-    빌드 후 프리로드(pipeline_builder._preload_model)가 이 함수를 공유한다 —
-    스코어링 워밍의 단일 owner.
+    빌드 프리웜(pipeline_builder)이 이 함수를 공유한다 — 스코어링 워밍의 단일
+    owner. 같은 랭커 객체는 한 번만 스코어링한다.
     """
+    if _flashrank_already_warmed(ranker):
+        logger.debug("[WARMUP] FlashRank 이미 워밍됨 — 중복 스코어링 생략")
+        return
     from flashrank import RerankRequest
 
     request = RerankRequest(query="warmup", passages=[{"id": 0, "text": "warmup"}])
     await asyncio.to_thread(ranker.rerank, request)
+    _mark_flashrank_warmed(ranker)
 
 
 async def _warmup_models() -> WarmupOutcome:

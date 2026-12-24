@@ -89,6 +89,31 @@ def _warmup_faiss_import() -> None:
         logger.debug(f"[RAG] [INDEX] torch 프리로드 스킵: {e}")
 
 
+async def _warmup_flashranker_for_build() -> None:
+    """빌드가 끝나기 전에 FlashRank ONNX 세션을 실질 스코어링으로 확정한다.
+
+    빌드 후 프리로드(_schedule_model_preload)는 비차단 백그라운드 태스크이고
+    사용자 쿼리가 시작되면 FlashRank 단계를 양보한다. 그래서 빌드 직후 첫
+    쿼리의 검색 노드가 FlashRank 콜드 로드(~1.8s)를 직접 지불했다. 빌드
+    시작과 동시에 워밍을 띄워 빌드가 끝날 때까지 완료를 기다리면 첫 쿼리는
+    항상 워밍된 랭커를 만난다. 실패는 격리해 빌드를 막지 않는다.
+    """
+    try:
+        from core.model_loader import ModelManager, warmup_flashranker
+
+        coordinator = get_resource_manager()
+        ranker = await ModelManager.get_flashranker()
+        async with coordinator.use_flashranker(ranker=ranker):
+            await warmup_flashranker(ranker)
+        logger.info("[RAG] [INDEX] FlashRank 워밍 완료")
+    except Exception as e:
+        logger.warning(
+            f"[RAG] [INDEX] FlashRank 워밍 실패 ({type(e).__name__}: {e}) — "
+            "빌드 계속 진행",
+            exc_info=True,
+        )
+
+
 # --- 모델 프리로드 (1회성, 비차단) ---
 # _register_and_finalize 완료 시 기본 Ollama 모델을 백그라운드로 로드하여
 # 첫 쿼리 시 LLM 콜드 스타트 지연을 완화합니다. 단일 인스턴스 스케줄링 상태는
@@ -388,6 +413,13 @@ class PipelineBuilder:
             **{_BUILD_OWNER_KEY: build_owner},
         )
 
+        _flashrank_warmup: asyncio.Task[None] | None = None
+        if not is_test_env():
+            try:
+                _flashrank_warmup = asyncio.create_task(_warmup_flashranker_for_build())
+            except RuntimeError:
+                _flashrank_warmup = None
+
         try:
             result = await self._build_impl(
                 file_path,
@@ -399,7 +431,15 @@ class PipelineBuilder:
                 on_event,
                 cancel,
             )
+            # 첫 쿼리가 FlashRank 콜드 로드를 지불하지 않도록 빌드 반환 전에
+            # 워밍 완료를 보장한다(실패는 헬퍼 내부에서 격리).
+            if _flashrank_warmup is not None:
+                await _flashrank_warmup
         except BaseException:
+            if _flashrank_warmup is not None and not _flashrank_warmup.done():
+                _flashrank_warmup.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await _flashrank_warmup
             # A newer upload can replace the session state while this worker is
             # still building. Roll back only while this build still owns the
             # state it committed at entry. The hash/path check alone cannot
