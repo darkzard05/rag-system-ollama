@@ -330,12 +330,14 @@ def _render_settings_internal(
             value=bool(ENABLE_VECTOR_CACHE.get()),
             key=_draft_key(VECTOR_CACHE_TOGGLE_KEY),
             help=t("setting_vector_cache_help"),
+            disabled=is_generating,
         )
         st.toggle(
             t("setting_query_cache"),
             value=bool(QUERY_CACHE_ENABLED.get()),
             key=_draft_key(QUERY_CACHE_TOGGLE_KEY),
             help=t("setting_query_cache_help"),
+            disabled=is_generating,
         )
         engine_options = ["auto", "flashrank", "semantic"]
         engine = str(RERANKER_ENGINE.get())
@@ -345,12 +347,14 @@ def _render_settings_internal(
             index=engine_options.index(engine) if engine in engine_options else 0,
             key=_draft_key(RERANKER_ENGINE_SELECT_KEY),
             help=t("setting_reranker_engine_help"),
+            disabled=is_generating,
         )
         st.toggle(
             t("setting_grading"),
             value=bool(GRADING_ENABLED.get()),
             key=_draft_key(GRADING_TOGGLE_KEY),
             help=t("setting_grading_help"),
+            disabled=is_generating,
         )
         # 생성 파라미터 (common.config RuntimeSettings): 적용은 Save 시점 1회.
         st.slider(
@@ -361,6 +365,7 @@ def _render_settings_internal(
             value=_slider_default(float(OLLAMA_TEMPERATURE.get()), 0.0, 2.0, 0.05),
             key=_draft_key(TEMPERATURE_SLIDER_KEY),
             help=t("setting_temperature_help"),
+            disabled=is_generating,
         )
         st.slider(
             t("setting_max_tokens"),
@@ -372,12 +377,14 @@ def _render_settings_internal(
             ),
             key=_draft_key(MAX_TOKENS_SLIDER_KEY),
             help=t("setting_max_tokens_help"),
+            disabled=is_generating,
         )
         st.toggle(
             t("setting_thinking"),
             value=bool(OLLAMA_THINKING.get()),
             key=_draft_key(THINKING_TOGGLE_KEY),
             help=t("setting_thinking_help"),
+            disabled=is_generating,
         )
 
     # 실행 동작(왼쪽)과 설정 커밋 동작(오른쪽)을 구분선으로 분리한다.
@@ -397,6 +404,8 @@ def _render_settings_internal(
             and new_chat_callback
         ):
             new_chat_callback()
+            _close_settings()
+            st.rerun()
         if st.button(
             t("sidebar_reset"),
             width="content",
@@ -418,6 +427,7 @@ def _render_settings_internal(
             type="primary",
             help=t("settings_save_help"),
             key="settings_save_btn",
+            disabled=is_generating,
         ):
             _apply_settings_draft(model_selector_callback, embedding_selector_callback)
             _close_settings()
@@ -428,6 +438,7 @@ def _render_settings_internal(
             type="secondary",
             help=t("settings_cancel_help"),
             key="settings_cancel_btn",
+            disabled=is_generating,
         ):
             _close_settings()
             st.rerun()
@@ -449,19 +460,25 @@ def _render_settings_modal(
         st.caption(t("sidebar_locked_generating"))
     # Refresh Models writes this key; read it here so a dialog-fragment rerun
     # sees the new list without waiting for the full app to rerun.
+    # We MUST check reachability even when models are cached, because
+    # available_models_list being cached does not guarantee Ollama is up.
+    # The resolver always returns the current reachability status.
+    from core._loaders import resolve_available_models_for_ui
+
     models = st.session_state.get("available_models_list") or available_models
-    reachable = ollama_reachable
     if not models:
         # Resolve the model list only now that the dialog is actually open.
         # The resolver stays import-light and non-blocking: core._loaders no
         # longer imports langchain_ollama at load (its embedding subclass is
         # built lazily), so this path adds no ~2.9s import to the click.
-        from core._loaders import resolve_available_models_for_ui
-
         models, reachable = resolve_available_models_for_ui()
         st.session_state["available_models_list"] = models
-    elif reachable is None:
-        reachable = True
+    elif ollama_reachable is None:
+        # Models cached, but reachability unknown → check via resolver.
+        # This fixes a regression where re-opening would hardcode reachable=True.
+        _, reachable = resolve_available_models_for_ui()
+    else:
+        reachable = ollama_reachable
     _render_settings_internal(
         model_selector_callback,
         embedding_selector_callback,
