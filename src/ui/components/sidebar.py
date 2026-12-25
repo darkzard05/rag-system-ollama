@@ -467,19 +467,19 @@ def _render_settings_modal(
     from core._loaders import resolve_available_models_for_ui
 
     models = st.session_state.get("available_models_list") or available_models
-    if not models:
+    if models and ollama_reachable is not None:
+        reachable = ollama_reachable
+    else:
         # Resolve the model list only now that the dialog is actually open.
         # The resolver stays import-light and non-blocking: core._loaders no
         # longer imports langchain_ollama at load (its embedding subclass is
         # built lazily), so this path adds no ~2.9s import to the click.
-        models, reachable = resolve_available_models_for_ui()
-        st.session_state["available_models_list"] = models
-    elif ollama_reachable is None:
-        # Models cached, but reachability unknown → check via resolver.
-        # This fixes a regression where re-opening would hardcode reachable=True.
-        _, reachable = resolve_available_models_for_ui()
-    else:
-        reachable = ollama_reachable
+        # A cached model list is not a reachability signal: unknown
+        # reachability must still come from the resolver.
+        resolved_models, reachable = resolve_available_models_for_ui()
+        if not models:
+            models = resolved_models
+            st.session_state["available_models_list"] = models
     _render_settings_internal(
         model_selector_callback,
         embedding_selector_callback,
