@@ -10,26 +10,19 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from common.json_escapes import (
+    JSON_ESCAPE_DECODE,
+    combine_surrogate_pair,
+    is_hex4,
+    is_high_surrogate,
+    is_low_surrogate,
+)
+
 __all__ = [
     "FinalAnswerExtractor",
     "extract_final_answer_delta",
     "recover_final_answer",
 ]
-
-# Complete JSON string-escape table — keep it in parity with json.loads
-# (and with _graph_core._extract_json_string's json_escapes map). A missing
-# key makes the display text keep a literal "\b"-style sequence where the
-# authoritative parse yields the control character.
-_ESCAPE_DECODE: dict[str, str] = {
-    "n": "\n",
-    '"': '"',
-    "\\": "\\",
-    "t": "\t",
-    "b": "\b",
-    "f": "\f",
-    "r": "\r",
-    "/": "/",
-}
 
 # ``final_answer`` 는 JSON 문자열 **값**이므로 ``:`` 는 닫는 구분자가 될 수 없다.
 _VALUE_DELIMITERS = (",", "}", "]")
@@ -135,15 +128,11 @@ def extract_final_answer_delta(
         if pending_high is not None:
             if i + 6 <= n and buffer[i] == "\\" and buffer[i + 1] == "u":
                 hex4 = buffer[i + 2 : i + 6]
-                if all(c in "0123456789abcdefABCDEF" for c in hex4):
+                if is_hex4(hex4):
                     low = int(hex4, 16)
-                    if 0xDC00 <= low <= 0xDFFF:
+                    if is_low_surrogate(low):
                         delta_chars.append(
-                            chr(
-                                0x10000
-                                + ((ord(pending_high) - 0xD800) << 10)
-                                + (low - 0xDC00)
-                            )
+                            combine_surrogate_pair(ord(pending_high), low)
                         )
                         pending_high = None
                         i += 6
@@ -163,7 +152,7 @@ def extract_final_answer_delta(
         # Deferred escape from previous call
         if pending_escape:
             pending_escape = False
-            decoded = _ESCAPE_DECODE.get(ch)
+            decoded = JSON_ESCAPE_DECODE.get(ch)
             if decoded is not None:
                 delta_chars.append(decoded)
                 i += 1
@@ -189,7 +178,7 @@ def extract_final_answer_delta(
                     except ValueError:
                         delta_chars.append(pending_u)
                     else:
-                        if 0xD800 <= code <= 0xDBFF:
+                        if is_high_surrogate(code):
                             # High surrogate: defer until a following
                             # \uDC00-\uDFFF can combine (json.loads parity).
                             pending_high = chr(code)
@@ -206,7 +195,7 @@ def extract_final_answer_delta(
         if ch == "\\":
             if i + 1 < n:
                 nxt = buffer[i + 1]
-                decoded = _ESCAPE_DECODE.get(nxt)
+                decoded = JSON_ESCAPE_DECODE.get(nxt)
                 if decoded is not None:
                     delta_chars.append(decoded)
                     i += 2

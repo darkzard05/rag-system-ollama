@@ -37,6 +37,7 @@ from common.config import (
     QUERY_CACHE_SIMILARITY,
     QUERY_CACHE_TTL,
 )
+from common.json_escapes import decode_json_escape
 from common.utils import (
     _CITATION_ANCHOR_ALIASES,
     _CITATION_ID_ALIASES,
@@ -519,52 +520,13 @@ def _extract_json_string(
         return None, start
     i += 1
     chars: list[str] = []
-    json_escapes = {
-        '"': '"',
-        "\\": "\\",
-        "/": "/",
-        "b": "\b",
-        "f": "\f",
-        "n": "\n",
-        "r": "\r",
-        "t": "\t",
-    }
-    hex_digits = "0123456789abcdefABCDEF"
     while i < n:
         ch = blob[i]
         if ch == "\\":
-            if i + 1 < n:
-                nxt = blob[i + 1]
-                decoded = json_escapes.get(nxt)
-                if decoded is not None:
-                    chars.append(decoded)
-                    i += 2
-                    continue
-                if nxt == "u":
-                    hex4 = blob[i + 2 : i + 6]
-                    if len(hex4) == 4 and all(c in hex_digits for c in hex4):
-                        code = int(hex4, 16)
-                        if 0xD800 <= code <= 0xDBFF and blob[i + 6 : i + 8] == "\\u":
-                            low_hex = blob[i + 8 : i + 12]
-                            if len(low_hex) == 4 and all(
-                                c in hex_digits for c in low_hex
-                            ):
-                                low = int(low_hex, 16)
-                                if 0xDC00 <= low <= 0xDFFF:
-                                    chars.append(
-                                        chr(
-                                            0x10000
-                                            + ((code - 0xD800) << 10)
-                                            + (low - 0xDC00)
-                                        )
-                                    )
-                                    i += 12
-                                    continue
-                        chars.append(chr(code))
-                        i += 6
-                        continue
-                chars.append(ch)
-                i += 1
+            decoded_escape = decode_json_escape(blob, i)
+            if decoded_escape is not None:
+                decoded_text, i = decoded_escape
+                chars.append(decoded_text)
                 continue
             chars.append(ch)
             i += 1
