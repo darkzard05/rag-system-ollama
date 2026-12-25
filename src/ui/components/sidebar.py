@@ -257,6 +257,7 @@ def _render_settings_internal(
             index=lang_idx,
             key=_draft_key(LANGUAGE_SELECTOR_KEY),
             help=t("sidebar_language_help"),
+            disabled=is_generating,
         )
 
         # 모델 설정 그룹
