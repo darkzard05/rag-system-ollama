@@ -48,10 +48,16 @@ def test_vector_cache_disabled_guard_is_explicit() -> None:
 
 @pytest.mark.asyncio
 async def test_to_thread_keeps_loop_responsive() -> None:
-    """행위 가드: 0.05s 블로킹 작업을 offload하면 하트비트가 계속 틱한다."""
+    """행위 가드: 0.12s 블로킹 작업을 offload하면 하트비트가 계속 틱한다.
+
+    0.05s was too tight on Windows: the ~15.6ms timer tick yields only 3
+    heartbeats in 50ms, so the >=4 threshold flaked under full-suite load.
+    A 0.12s sleep leaves headroom while a direct (blocking) call still
+    freezes the loop for >0.045s and fails the max_gap check.
+    """
 
     def _blocking_load() -> str:
-        time.sleep(0.05)
+        time.sleep(0.12)
         return "cache-hit"
 
     beats: list[float] = []
