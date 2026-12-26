@@ -25,6 +25,7 @@
        (.streamlit/config.toml deliberately has no [theme]), so mirror Streamlit's
        default light/dark palette via prefers-color-scheme. */
     --background-color: #ffffff;
+    --secondary-background-color: #f0f2f6;
     /* VIS-1: brand hue tokens — dedicated indigo hue (217), NOT the
        Streamlit default red. --primary-color and the focus ring derive
        from hue/sat/lit via hsl() so all tones move together.
@@ -46,6 +47,7 @@
 @media (prefers-color-scheme: dark) {
     :root {
         --background-color: #0e1117;
+        --secondary-background-color: #262730;
         /* Dark theme lifts lightness only — hue/sat stay single-sourced.
            Brand text 7.93:1 on #0e1117; keep lit >= 70% in dark. */
         --primary-lit: 72%;
@@ -743,9 +745,11 @@ iframe[title="ui.components.chat_autoscroll.render_autoscroll_sentinel"] {
 
 /* Native st.dialog has no size cap: its content kept a fixed 794px height and
    overflowed short viewports. Cap both axes to the viewport and let only the
-   content area scroll, so the title and action bar stay reachable. */
+   content area scroll, so the title and action bar stay reachable.
+   800px (was 720px) gives the settings group cards room for two comfortable
+   columns; the dialog still renders at its natural medium width (~752px). */
 div:has(> section[role="dialog"]) {
-    max-width: min(720px, calc(100vw - 2rem));
+    max-width: min(800px, calc(100vw - 2rem));
 }
 
 section[role="dialog"] {
@@ -766,6 +770,60 @@ section[role="dialog"] > div {
     overflow-y: auto;
 }
 
+/* B: settings group cards. The settings dialog's two-column grid renders as
+   two cards (hairline border + subtle fill + inner padding). No priority
+   overrides added (the hygiene budget is capped and already saturated): the
+   global stHorizontalBlock gap is priority-locked at 4px, so the ~20px rhythm
+   between the cards comes from a margin on the non-first column instead.
+   Scoped to the settings dialog itself (:has the settings-only footer divider)
+   so the reset-confirmation dialog's two-button row is never turned into
+   cards. Scoped to exactly-two-column rows inside it (:has a 2nd column, :not
+   a 3rd) so the 3-column action row stays untouched. stHorizontalBlock/
+   stColumn are both in the testID hygiene baseline. */
+section[role="dialog"]:has(.rag-settings-divider)
+    [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"]:nth-child(2)):not(
+        :has(> [data-testid="stColumn"]:nth-child(3))
+    )
+    > [data-testid="stColumn"] {
+    box-sizing: border-box;
+    padding: 16px 18px 18px;
+    border: 1px solid
+        color-mix(in srgb, var(--text-color, #31333f) 12%, transparent);
+    border-radius: 14px;
+    background: color-mix(
+        in srgb,
+        var(--secondary-background-color, #f0f2f6) 55%,
+        var(--background-color, #ffffff)
+    );
+}
+
+section[role="dialog"]:has(.rag-settings-divider)
+    [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"]:nth-child(2)):not(
+        :has(> [data-testid="stColumn"]:nth-child(3))
+    )
+    > [data-testid="stColumn"]:not(:first-child) {
+    margin-left: 16px;
+}
+
+/* Settings footer stays reachable on short viewports: the dialog content
+   area scrolls, so the 3-column action row is pinned to the scrollport bottom
+   with an opaque theme background (the cards scroll underneath it). The
+   selector matches only the 3-column row holding the settings-only footer
+   divider; the reset-confirmation 2-button row is never affected. */
+section[role="dialog"]:has(.rag-settings-divider)
+    [data-testid="stLayoutWrapper"]:has(
+        > [data-testid="stHorizontalBlock"] .rag-settings-divider
+    ) {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: var(--background-color);
+    border-top: 1px solid
+        color-mix(in srgb, var(--text-color) 12%, transparent);
+    padding-top: 10px;
+    padding-bottom: 14px;
+}
+
 /* Settings footer: thin vertical rule between session actions and Save/Cancel.
    Plain class selector — no new testID or priority override (hygiene gate). */
 .rag-settings-divider {
@@ -773,6 +831,41 @@ section[role="dialog"] > div {
     height: 40px;
     margin: 0 auto;
     background-color: var(--border-color);
+}
+
+/* Short viewports (laptops at 768px or less): compact the settings dialog's
+   vertical rhythm so the two cards and sticky footer fit without clipping.
+   Scoped to the settings dialog via the settings-only footer divider. */
+@media (max-height: 800px) {
+    section[role="dialog"]:has(.rag-settings-divider) > h2 {
+        padding: 14px 20px 8px;
+    }
+
+    section[role="dialog"]:has(.rag-settings-divider) > div {
+        padding: 8px 20px 10px;
+    }
+
+    section[role="dialog"]:has(.rag-settings-divider) > div
+        [data-testid="stVerticalBlock"] {
+        gap: 10px;
+    }
+
+    section[role="dialog"]:has(.rag-settings-divider)
+        [data-testid="stHorizontalBlock"]:has(
+            > [data-testid="stColumn"]:nth-child(2)
+        ):not(:has(> [data-testid="stColumn"]:nth-child(3)))
+        > [data-testid="stColumn"] {
+        padding: 12px 16px;
+    }
+
+    section[role="dialog"]:has(.rag-settings-divider)
+        [data-testid="stLayoutWrapper"]:has(
+            > [data-testid="stHorizontalBlock"] .rag-settings-divider
+        ) {
+        padding-top: 8px;
+        padding-bottom: 10px;
+    }
+
 }
 
 /* Chat auto-scroll rollout: sentinel marker only (append-only).
