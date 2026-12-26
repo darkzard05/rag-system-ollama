@@ -950,11 +950,16 @@ def resolve_available_models_for_ui() -> tuple[list[str], bool]:
     기본 모델로 즉시 반환한다. 호출 시점의 import 비용(1회성)은 다이얼로그가
     실제로 열리는 래런에서만 지불한다 — 첫 페인트 전에 호출하면 사이드바
     렌더가 모델 스택 import(약 2.6s, langchain_ollama)만큼 늦어진다.
+
+    도달 가능성은 캐시/폴백 모델 목록이 아닌 라이브 포트 점검으로 판정한다.
+    TTL 캐시나 캐시 미스 폴백 목록은 데몬이 지금 살아있는지를 말해주지 않는다.
+    목록이 남아 있으면 다운 상태에서 reachable=True로 오판해 설정 셀렉터를
+    잠그지 못한다(게이트: test_settings_reachability_gate).
     """
     from common.config import DEFAULT_OLLAMA_MODEL
 
     raw = get_available_models(non_blocking_fallback=True)
-    reachable = bool(raw) and MSG_ERROR_OLLAMA_NOT_RUNNING not in raw
+    reachable = _quick_probe_port(OLLAMA_BASE_URL, timeout_seconds=0.05)
     models = [m for m in raw if m != MSG_ERROR_OLLAMA_NOT_RUNNING]
     return models or [DEFAULT_OLLAMA_MODEL], reachable
 
