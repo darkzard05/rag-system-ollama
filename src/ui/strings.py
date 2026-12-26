@@ -111,9 +111,15 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         # PDF/LLM/Ollama stay as-is); no emoji in action buttons
         # (status/info banners keep theirs); no hybrid "A / B" labels.
         "sidebar_upload_label": "Upload PDF Document",
-        # UX-8: inline "?" help for core concepts (uploader/LLM/embedding roles)
+        # UX-8: inline "?" help for core concepts (uploader/LLM/embedding roles).
+        # While generating, the uploader is disabled and its help explains why
+        # (the lock reason lives here instead of an inline sidebar caption).
         "sidebar_upload_help": (
             "The PDF is split into chunks and indexed as answer sources."
+        ),
+        "sidebar_upload_locked_generating_help": (
+            "Uploading is locked while an answer is generated. It unlocks when "
+            "the answer finishes or when you press \u25a0 Stop."
         ),
         # Document collection list (components/doc_list.py — multi-doc management)
         "doc_list_title": "Documents",
@@ -130,6 +136,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "sidebar_settings": "Settings",
         "sidebar_settings_help": (
             "Open the language, model, and session settings in a compact dialog."
+        ),
+        "sidebar_settings_locked_generating_help": (
+            "Settings are locked while an answer is generated. Press \u25a0 Stop "
+            "to change them now."
         ),
         "settings_intro": "Manage models and retrieval behavior in one place.",
         "settings_save": "Save",
@@ -199,7 +209,7 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "sidebar_cancel": "Cancel",
         "sidebar_confirm_reset": "Reset",
         "sidebar_switching": "⏳ Switching model... Please wait.",
-        # INT-4: why sidebar controls are locked during generation
+        # INT-4: why the settings dialog controls are locked during generation
         "sidebar_locked_generating": (
             "Settings unlock when the answer finishes. "
             "Stop generation with the ■ button to change them sooner."
@@ -346,6 +356,10 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "sidebar_upload_help": (
             "PDF를 청크로 나누어 인덱싱하고 답변 근거로 사용합니다."
         ),
+        "sidebar_upload_locked_generating_help": (
+            "답변을 생성하는 동안에는 업로드할 수 없습니다. 생성이 끝나거나 "
+            "■ 중지 버튼을 누르면 업로드할 수 있습니다."
+        ),
         # 문서 컬렉션 목록 (components/doc_list.py — 멀티 문서 관리)
         "doc_list_title": "문서",
         "doc_switch": "전환",
@@ -360,6 +374,9 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "sidebar_settings": "설정",
         "sidebar_settings_help": (
             "언어·모델·세션 설정을 화면 중앙의 작은 창에서 엽니다."
+        ),
+        "sidebar_settings_locked_generating_help": (
+            "생성 중에는 설정이 잠깁니다. ■ 중지 버튼을 누르면 지금 바로 바꿀 수 있습니다."
         ),
         "settings_intro": "모델과 검색 동작을 이곳에서 관리합니다.",
         "settings_save": "저장",

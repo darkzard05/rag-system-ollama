@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import streamlit as st
@@ -448,7 +449,7 @@ def inject_custom_css() -> None:
     st.iframe(js, height="content")
 
 
-def render_main_content() -> None:
+def render_main_content(after_input: Callable[[], None] | None = None) -> None:
     """Render the two-column layout with chat input inside the chat column.
 
     ┌────────────────────────┬──────────────────────────┐
@@ -466,10 +467,6 @@ def render_main_content() -> None:
     from ui.components.viewer import render_pdf_area
 
     col_pdf, col_chat = st.columns(_COLUMN_RATIO, gap="small")
-    with col_pdf:
-        t0 = time.perf_counter()
-        render_pdf_area()
-        logger.debug("[PERF] render_pdf_area took %.3fs", time.perf_counter() - t0)
     with col_chat:
         # [TASK5-a VERDICT: stream-DOM 제약 검증 결론 — DOM 순서 유지 확정]
         # render_chat_input_area()를 render_chat_messages_area()보다 먼저 호출해야
@@ -488,6 +485,19 @@ def render_main_content() -> None:
             "[PERF] render_chat_input_area took %.3fs", time.perf_counter() - t0
         )
 
+    # main._render_app_layout renders the sidebar + pending dialogs here: the
+    # submission is handled inside render_chat_input_area above and arms
+    # is_generating_answer only at that point, so the in-flight streaming run
+    # emits the app-scoped Settings button (a fragment click would queue
+    # behind the streaming join and the locked modal would never open).
+    if after_input is not None:
+        after_input()
+
+    with col_pdf:
+        t0 = time.perf_counter()
+        render_pdf_area()
+        logger.debug("[PERF] render_pdf_area took %.3fs", time.perf_counter() - t0)
+    with col_chat:
         t1 = time.perf_counter()
         render_chat_messages_area()
         logger.debug(

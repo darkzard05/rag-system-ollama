@@ -167,13 +167,18 @@ def _render_sidebar_logo():
 def _render_upload_section(file_uploader_callback, is_generating: bool) -> None:
     """PDF uploader stays in the sidebar; the rest of the settings move to the modal."""
     is_building = bool(SessionManager.get("is_building_rag", False))
+    upload_help = (
+        t("sidebar_upload_locked_generating_help")
+        if is_generating
+        else t("sidebar_upload_help")
+    )
     with st.container(border=True):
         st.file_uploader(
             t("sidebar_upload_label"),
             type="pdf",
             key="pdf_uploader",
             on_change=file_uploader_callback,
-            help=t("sidebar_upload_help"),
+            help=upload_help,
             disabled=is_generating or is_building,
         )
         # [COLLECTION] 업로더 바로 아래 문서 컬렉션 목록 (풀이 비었으면 생략).
@@ -181,6 +186,82 @@ def _render_upload_section(file_uploader_callback, is_generating: bool) -> None:
         from ui.components.doc_list import render_doc_list
 
         render_doc_list()
+
+
+def _open_settings_dialog(
+    model_selector_callback,
+    embedding_selector_callback,
+    new_chat_callback,
+    refresh_models_callback,
+    is_generating: bool,
+    is_swapping_model: bool,
+    current_file_name,
+    available_models,
+    ollama_reachable: bool | None,
+) -> None:
+    """Mount the centered settings modal (shared by idle and generating paths)."""
+    dialog = st.dialog(
+        t("sidebar_settings"),
+        width="medium",
+        position="center",
+        on_dismiss=_on_settings_dismiss,
+    )
+    dialog(_render_settings_modal)(
+        model_selector_callback,
+        embedding_selector_callback,
+        new_chat_callback,
+        refresh_models_callback,
+        is_generating,
+        is_swapping_model,
+        current_file_name,
+        available_models,
+        ollama_reachable,
+    )
+
+
+@st.fragment
+def _render_settings_opener_fragment(
+    model_selector_callback,
+    embedding_selector_callback,
+    new_chat_callback,
+    refresh_models_callback,
+    is_swapping_model: bool,
+    current_file_name,
+    available_models,
+    ollama_reachable: bool | None,
+) -> None:
+    """Idle Settings entry: a fragment rerun mounts the dialog without a full app rerun.
+
+    A full-app rerun replays the sidebar, PDF viewer and chat timeline before
+    the modal paints; a fragment rerun repaints only this button and mounts the
+    dialog. This entry is only rendered while idle: during generation the
+    sidebar renders the app-scoped button in ``render_settings_content``,
+    because Streamlit does not let a fragment rerun preempt an active script
+    run (the click would queue behind the streaming join and the locked modal
+    would not open until the turn ended).
+    """
+    if st.button(
+        t("sidebar_settings"),
+        width="stretch",
+        type="secondary",
+        icon=":material/settings:",
+        help=t("sidebar_settings_help"),
+        key="settings_dialog_button",
+    ):
+        _bump_draft_generation()
+        st.session_state[SETTINGS_DIALOG_OPEN_KEY] = True
+    if st.session_state.get(SETTINGS_DIALOG_OPEN_KEY, False):
+        _open_settings_dialog(
+            model_selector_callback,
+            embedding_selector_callback,
+            new_chat_callback,
+            refresh_models_callback,
+            False,
+            is_swapping_model,
+            current_file_name,
+            available_models,
+            ollama_reachable,
+        )
 
 
 def render_settings_content(
@@ -199,23 +280,37 @@ def render_settings_content(
     """Render the sidebar entry point: brand, uploader, and the settings button."""
     set_lang(str(SessionManager.get("ui_lang", "en") or "en"))
     _render_sidebar_logo()
-    # INT-4: locked controls need a reason — chat input stays live as ■ stop,
-    # settings wait for the turn to end.
-    if is_generating:
-        st.caption(t("sidebar_locked_generating"))
     if is_swapping_model:
         st.info(t("sidebar_switching"))
     _render_upload_section(file_uploader_callback, is_generating)
-    if st.button(
-        t("sidebar_settings"),
-        width="stretch",
-        type="secondary",
-        icon=":material/settings:",
-        help=t("sidebar_settings_help"),
-        key="settings_dialog_button",
-    ):
-        _bump_draft_generation()
-        st.session_state[SETTINGS_DIALOG_OPEN_KEY] = True
+    if is_generating:
+        # App-scoped on purpose: a full-app rerun preempts the active streaming
+        # run, so the locked modal opens immediately (a fragment rerun would
+        # queue behind the streaming join). Distinct key from the idle fragment
+        # button keeps this widget app-scoped. The lock reason lives in the
+        # button tooltip and the locked modal caption (not an inline sidebar
+        # caption, which shifted the layout and duplicated the dialog text).
+        if st.button(
+            t("sidebar_settings"),
+            width="stretch",
+            type="secondary",
+            icon=":material/settings:",
+            help=t("sidebar_settings_locked_generating_help"),
+            key="settings_dialog_button_generating",
+        ):
+            _bump_draft_generation()
+            st.session_state[SETTINGS_DIALOG_OPEN_KEY] = True
+    else:
+        _render_settings_opener_fragment(
+            model_selector_callback,
+            embedding_selector_callback,
+            new_chat_callback,
+            refresh_models_callback,
+            is_swapping_model,
+            current_file_name,
+            available_models,
+            ollama_reachable,
+        )
 
 
 def _render_settings_internal(
@@ -508,23 +603,19 @@ def render_pending_dialogs(
     """Render at most one queued modal from the app scope.
 
     Streamlit allows only one dialog per script run. The reset confirmation
-    wins over the settings modal; the settings dialog is created here, outside
-    ``st.sidebar``, so it renders centered over the main app.
+    wins over the settings modal. While generating, the settings dialog is
+    created here, outside ``st.sidebar``, so it renders centered over the main
+    app; the idle settings dialog is mounted in place by the idle opener
+    fragment instead (fast path that skips the full app rerun).
     """
     if st.session_state.pop(CONFIRM_RESET_PENDING_KEY, False):
         st.session_state[SETTINGS_DIALOG_OPEN_KEY] = False
         # 제목은 호출 시점 언어로 생성한다 (모듈 import 시점에 고정되지 않게).
         st.dialog(t("sidebar_reset_title"))(_confirm_reset_all)()
         return
-    if not st.session_state.get(SETTINGS_DIALOG_OPEN_KEY, False):
+    if not is_generating or not st.session_state.get(SETTINGS_DIALOG_OPEN_KEY, False):
         return
-    dialog = st.dialog(
-        t("sidebar_settings"),
-        width="medium",
-        position="center",
-        on_dismiss=_on_settings_dismiss,
-    )
-    dialog(_render_settings_modal)(
+    _open_settings_dialog(
         model_selector_callback,
         embedding_selector_callback,
         new_chat_callback,

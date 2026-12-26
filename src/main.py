@@ -1098,13 +1098,40 @@ def _render_app_layout(
     from core.session import SessionManager
     from ui.components.sidebar import render_pending_dialogs, render_settings_content
 
-    is_generating = bool(SessionManager.get("is_generating_answer", False))
     is_swapping_model = bool(SessionManager.get("is_swapping_model", False))
     current_file_name = SessionManager.get("last_uploaded_file_name")
 
-    with st.sidebar:
-        render_settings_content(
-            file_uploader_callback=on_file_upload,
+    def _render_sidebar_and_dialogs() -> None:
+        # Runs right after render_chat_input_area (see render_main_content) so
+        # a chat submission handled there has already armed is_generating_answer
+        # when the sidebar renders: the streaming run must emit the app-scoped
+        # Settings button, because Streamlit queues fragment reruns behind an
+        # active run and the locked modal could not open mid-answer.
+        is_generating = bool(SessionManager.get("is_generating_answer", False))
+        if is_generating:
+            # The sidebar chrome rendered in its locked state during this run.
+            # Mark it so the clean stream tail does not skip st.rerun() (which
+            # would leave the locked caption/disabled uploader stale after the
+            # answer ends). render_chat_input_area ran earlier in this run and
+            # only saw the pre-submit flag, hence the mark is needed here too.
+            SessionManager.set("_ui_rendered_while_generating", True)
+        with st.sidebar:
+            render_settings_content(
+                file_uploader_callback=on_file_upload,
+                model_selector_callback=on_model_change,
+                embedding_selector_callback=on_embedding_change,
+                new_chat_callback=on_new_chat,
+                refresh_models_callback=on_refresh_models,
+                is_generating=is_generating,
+                is_swapping_model=is_swapping_model,
+                current_file_name=current_file_name,
+                available_models=available_models,
+                ollama_reachable=ollama_reachable,
+            )
+
+        # The settings modal must be created outside st.sidebar so it stays
+        # centered over the main app. Only one dialog may be open per script run.
+        render_pending_dialogs(
             model_selector_callback=on_model_change,
             embedding_selector_callback=on_embedding_change,
             new_chat_callback=on_new_chat,
@@ -1116,23 +1143,9 @@ def _render_app_layout(
             ollama_reachable=ollama_reachable,
         )
 
-    # The settings modal must be created outside st.sidebar so it stays centered
-    # over the main app. Only one dialog may be open per script run.
-    render_pending_dialogs(
-        model_selector_callback=on_model_change,
-        embedding_selector_callback=on_embedding_change,
-        new_chat_callback=on_new_chat,
-        refresh_models_callback=on_refresh_models,
-        is_generating=is_generating,
-        is_swapping_model=is_swapping_model,
-        current_file_name=current_file_name,
-        available_models=available_models,
-        ollama_reachable=ollama_reachable,
-    )
-
     from ui.ui import render_main_content
 
-    render_main_content()
+    render_main_content(after_input=_render_sidebar_and_dialogs)
 
 
 def _handle_pending_tasks() -> None:
