@@ -939,8 +939,8 @@ def _resolve_ctx_budgets(system_tokens: int = 0) -> tuple[int, int]:
     (``usable * 0.85``)으로 다시 한 번 상한을 건다. 이렇게 해야 system
     템플릿이 커져도 문서가 과도하게 3개로 트림되는 회귀를 막을 수 있다.
 
-    ``OLLAMA_NUM_PREDICT >= OLLAMA_NUM_CTX`` (예: .env.example 의 4096/4096)
-    이면 기존 계산식은 예산이 0/음수가 되어 모든 문서를 제거하고도 프롬프트가
+    ``OLLAMA_NUM_PREDICT >= OLLAMA_NUM_CTX`` (예: num_predict=10240,
+    num_ctx=10240)이면 기존 계산식은 예산이 0/음수가 되어 모든 문서를 제거하고도 프롬프트가
     넘친다. 출력 예약을 num_ctx 절반으로 clamp해 입력 예산을 항상 양수로
     보장한다. 실제 출력 상한 정합은 별도로 .env/config 검증에서 다룬다.
     """

@@ -160,6 +160,13 @@ def _resolve_cache_hmac_secret(configured: str | None) -> str:
 _config = _load_config()
 
 # --- 1. 모델 설정 (Models) ---
+# Tuned-value invariant: the pinned knobs below (timeout, keep_alive, num_ctx,
+# ollama_num_predict, temperature, top_p) carry the same value in all three
+# layers — this file's ``_models_config.get()`` fallback, config.yml, and
+# .env.example. Env vars override config.yml, and a stale fallback resurrects
+# known-bad values when a yml key is missing (120s timeout cut long streams,
+# "5m" keep_alive reloaded idle models; 1d8fea4/ef8c2cd). Gate:
+# tests/unit/test_config_tuning_gate.py.
 _models_config = _config.get("models", {})
 DEFAULT_OLLAMA_MODEL: str = os.getenv(
     "DEFAULT_OLLAMA_MODEL",
@@ -174,7 +181,7 @@ OLLAMA_BASE_URL: str = _get_env(
 # core.graph._generate._resolve_ctx_budgets and are not user-facing knobs.
 OLLAMA_NUM_PREDICT: RuntimeSetting = RuntimeSetting(
     "ollama_num_predict",
-    _get_env("OLLAMA_NUM_PREDICT", _models_config.get("ollama_num_predict", 4096), int),
+    _get_env("OLLAMA_NUM_PREDICT", _models_config.get("ollama_num_predict", 2048), int),
 )
 OLLAMA_TEMPERATURE: RuntimeSetting = RuntimeSetting(
     "ollama_temperature",
@@ -194,7 +201,7 @@ OLLAMA_THINKING: RuntimeSetting = RuntimeSetting(
 )
 OLLAMA_KEEP_ALIVE: str = _get_env(
     "OLLAMA_KEEP_ALIVE",
-    _models_config.get("keep_alive", "5m"),
+    _models_config.get("keep_alive", "30m"),
 )
 MODEL_CACHE_DIR: str = _get_env(
     "MODEL_CACHE_DIR",
@@ -254,7 +261,7 @@ MAX_RESOURCE_POOL_SIZE_BYTES: int = _get_env(
     int,
 )
 OLLAMA_TIMEOUT: int = _get_env(
-    "OLLAMA_TIMEOUT", _models_config.get("timeout", 120), int
+    "OLLAMA_TIMEOUT", _models_config.get("timeout", 300), int
 )
 ENABLE_OLLAMA_PRESSURE_FALLBACK: bool = _get_env(
     "ENABLE_OLLAMA_PRESSURE_FALLBACK",

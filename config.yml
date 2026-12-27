@@ -9,7 +9,7 @@ models:
   # Ollama 서버 주소 (로컬: http://127.0.0.1:11434, 도커: http://host.docker.internal:11434)
   base_url: "http://127.0.0.1:11434"
 
-  # Ollama 모델의 토큰 생성 제한 (기본값: 4096)
+  # Ollama 모델의 토큰 생성 제한 (앱 기본값: 2048 — config.py 폴백과 동일하게 유지)
   # -1로 설정하면 모델의 기본 설정 또는 무제한(컨텍스트 윈도우까지)으로 생성합니다.
   ollama_num_predict: 2048
 
