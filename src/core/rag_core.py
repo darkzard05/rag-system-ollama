@@ -22,6 +22,7 @@ from common.config import (
 )
 from common.exceptions import VectorStoreError
 from common.qa_trace import record_qa_turn
+from common.ranking import safe_score
 from common.resilience import get_circuit_breaker_registry, retry_stream
 from common.utils import doc_stable_id
 from core.build_state import BuildEvent
@@ -361,7 +362,7 @@ class RAGSystem:
                 answer=result.get("response", "") or "",
                 model=model_name,
                 citations=result.get("citations", []),
-                confidence=float(result.get("confidence", 0.0) or 0.0),
+                confidence=safe_score(result.get("confidence")),
                 prompt_version=str(result.get("prompt_version", "") or ""),
                 is_cached=bool(result.get("is_cached", False)),
                 regenerated=str(result.get("regenerated", "") or ""),
@@ -555,7 +556,7 @@ class RAGSystem:
                         answer=qa_generate.get("response", "") or "",
                         model=model_name,
                         citations=recorded_citations,
-                        confidence=float(qa_generate.get("confidence", 0.0) or 0.0),
+                        confidence=safe_score(qa_generate.get("confidence")),
                         prompt_version=str(qa_generate.get("prompt_version", "") or ""),
                         is_cached=bool(
                             qa_preprocess.get("is_cached", False)

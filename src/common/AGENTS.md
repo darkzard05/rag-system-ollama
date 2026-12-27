@@ -12,6 +12,7 @@ Shared utilities, configuration management, and resilience patterns for the RAG 
 - `logging_config.py`: Standardized logging configuration.
 - `resilience.py`: Resilience patterns for external calls (`CircuitBreaker`).
 - `async_worker.py`: Async task executor replacing `nest_asyncio`.
+- `ranking.py`: Shared ranking/score helpers — `top_k_indices` (stable top-k) and `safe_score` (the only malformed score/confidence coercion owner).
 
 ## WHERE TO LOOK
 | Task | File | Notes |

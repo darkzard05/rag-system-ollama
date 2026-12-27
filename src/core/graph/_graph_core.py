@@ -38,6 +38,7 @@ from common.config import (
     QUERY_CACHE_TTL,
 )
 from common.json_escapes import decode_json_escape
+from common.ranking import safe_score
 from common.utils import (
     _CITATION_ANCHOR_ALIASES,
     _CITATION_ID_ALIASES,
@@ -157,7 +158,7 @@ def _is_valid_query_cache_value(cached: Any, min_conf: float) -> bool:
         return False
     if not isinstance(cached.get("response"), str) or not cached["response"].strip():
         return False
-    conf = _safe_score(cached.get("confidence", 0.0))
+    conf = safe_score(cached.get("confidence", 0.0))
     if conf < min_conf:
         return False
     if cached.get("version") != _QUERY_CACHE_VALUE_VERSION:
@@ -477,17 +478,6 @@ def _doc_stable_id(doc: Document) -> str:
     공용 구현은 `common.utils.doc_stable_id` 를 참조합니다 (R: 중복 통합).
     """
     return doc_stable_id(doc)
-
-
-def _safe_score(raw: Any) -> float:
-    """Convert a score to float, mapping None/invalid/NaN to 0.0."""
-    if raw is None:
-        return 0.0
-    try:
-        val = float(raw)
-        return 0.0 if (val != val) else val  # NaN 방어 (val != val is True for NaN)
-    except (TypeError, ValueError):
-        return 0.0
 
 
 # ============================================================================

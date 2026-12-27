@@ -34,6 +34,7 @@ from common.config import (
     VERIFY_PROMPT_CONFIG,
 )
 from common.constants import GRADE_MEMO_KEY
+from common.ranking import safe_score
 from common.utils import fast_hash
 from core.graph._generate import format_context, resolve_cached_context
 from core.graph._graph_core import (
@@ -43,7 +44,6 @@ from core.graph._graph_core import (
     _enter_stage,
     _get_session_id,
     _safe_invoke,
-    _safe_score,
     _start_speculative_generate,
     _strip_json_fence,
     get_state_attr,
@@ -202,7 +202,7 @@ def _safe_rerank_score(doc: Document) -> float:
         if hasattr(doc, "metadata") and doc.metadata
         else None
     )
-    return _safe_score(raw)
+    return safe_score(raw)
 
 
 async def grade_documents(

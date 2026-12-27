@@ -3,17 +3,13 @@
 Behavior under test: a None or non-numeric rerank_score is treated as
 0.0 by the shared score conversion, so _filter_min_section_len still
 keeps its best-document fallback and _apply_ctx_guard still trims.
-A source gate pins the single conversion helper at every site.
+The single-conversion-owner source gate lives in test_safe_score_gate.py.
 """
-
-from pathlib import Path
 
 from langchain_core.documents import Document
 
 from core.graph._generate import _apply_ctx_guard
 from core.graph._retrieval import _filter_min_section_len
-
-GRAPH_DIR = Path(__file__).resolve().parents[2] / "src" / "core" / "graph"
 
 
 def test_filter_min_section_len_tolerates_none_score() -> None:
@@ -46,12 +42,3 @@ def test_ctx_guard_tolerates_none_score_over_budget() -> None:
     kept, _context, _removed = _apply_ctx_guard(docs, "query about something")
 
     assert 1 <= len(kept) <= len(docs)
-
-
-def test_graph_sources_route_scores_through_safe_conversion() -> None:
-    offenders = []
-    for path in GRAPH_DIR.glob("*.py"):
-        text = path.read_text(encoding="utf-8")
-        if 'float(d.metadata.get("rerank_score"' in text:
-            offenders.append(path.name)
-    assert offenders == []

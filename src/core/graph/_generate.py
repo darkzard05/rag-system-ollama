@@ -41,6 +41,7 @@ from common.config import (
 )
 from common.exceptions import CoordCacheReadError
 from common.query_signals import is_term_lookup_query
+from common.ranking import safe_score
 from common.utils import coerce_citation_mapping, count_tokens_rough, strict_page_int
 from core.graph._graph_core import (
     _QUERY_CACHE_VALUE_VERSION,
@@ -55,7 +56,6 @@ from core.graph._graph_core import (
     _get_session_id,
     _query_cache_key,
     _recover_citations,
-    _safe_score,
     _sanitize_channel_value,
     _stage_timing_var,
     _strip_json_fence,
@@ -172,7 +172,7 @@ def _schedule_query_cache_set(
         return False
     # NaN confidence must not slip past the threshold comparison (all NaN
     # comparisons are False) and poison the cache with an invalid value.
-    conf = _safe_score(confidence)
+    conf = safe_score(confidence)
     if conf < float(QUERY_CACHE_MIN_CONF):
         return False
     key = _query_cache_key(file_hash, query, model, embedder)
@@ -779,7 +779,7 @@ def _enrich_citations(
                 "section": meta.get("section_path")
                 or meta.get("current_section", "일반 본문"),
                 "page": _span_locus_page(meta, text_span),
-                "score": meta.get("rerank_score", meta.get("score", 0.0)),
+                "score": safe_score(meta.get("rerank_score", meta.get("score", 0.0))),
             }
         )
     return enriched
@@ -835,7 +835,7 @@ def _render_doc_block(d: Document, *, content: str | None = None) -> str:
         "current_section", "일반 본문"
     )
     page = d.metadata.get("page", "?")
-    score = _safe_score(d.metadata.get("rerank_score", d.metadata.get("score", 0.0)))
+    score = safe_score(d.metadata.get("rerank_score", d.metadata.get("score", 0.0)))
     return (
         f"[doc:{stable_id}] [section:{section}] [page:{page}] [score:{score:.3f}]\n"
         f"{rendered_content}\n\n"
@@ -889,7 +889,9 @@ def _docs_fingerprint(docs: list[Document] | None) -> str:
             "current_section", ""
         )
         page = d.metadata.get("page", "?")
-        score = d.metadata.get("rerank_score", d.metadata.get("score", 0.0))
+        # The fingerprint must hash what _render_doc_block emits, so the
+        # score goes through the same owner as the rendered field.
+        score = safe_score(d.metadata.get("rerank_score", d.metadata.get("score", 0.0)))
         parts.append(f"{_doc_stable_id(d)}|{section}|{page}|{score}|{content}")
     return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
 
@@ -1029,7 +1031,7 @@ def _apply_ctx_guard(
     if est > token_budget:
         ranked = sorted(
             docs,
-            key=lambda d: _safe_score(d.metadata.get("rerank_score")),
+            key=lambda d: safe_score(d.metadata.get("rerank_score")),
             reverse=True,
         )
         over_tokens = est - token_budget
@@ -1089,7 +1091,7 @@ def _apply_ctx_guard(
         # 블록을 재사용하므로 재렌더·재해시는 없다.
         ranked = sorted(
             docs,
-            key=lambda d: _safe_score(d.metadata.get("rerank_score")),
+            key=lambda d: safe_score(d.metadata.get("rerank_score")),
             reverse=True,
         )
         max_removable = max(0, len(ranked) - min_docs_keep)
@@ -1261,9 +1263,11 @@ def _schema_fallback_answer(payload: Any) -> AnswerStructure:
             with contextlib.suppress(ValidationError, TypeError):
                 citations.append(Citation.model_validate(item))
     raw_conf = data.get("confidence")
-    # _safe_score maps NaN/non-numeric to 0.0 (json.loads accepts the NaN
-    # literal); min/max clamping alone propagates NaN past the schema.
-    confidence = _safe_score(raw_conf) if isinstance(raw_conf, (int, float)) else 0.0
+    # safe_score maps NaN/non-numeric to 0.0 (json.loads accepts the NaN
+    # literal); min/max clamping alone propagates NaN past the schema. The
+    # owner also accepts numeric strings, matching AnswerStructure's lax
+    # float coercion on the primary path instead of drifting from it.
+    confidence = safe_score(raw_conf)
     return AnswerStructure(
         final_answer=final_answer,
         citations=citations,
@@ -2213,7 +2217,7 @@ async def generate(
         _cache_kwargs = {
             "query": get_state_attr(state, "input", "") or "",
             "response": result["response"],
-            "confidence": result.get("confidence", 0.0),
+            "confidence": safe_score(result.get("confidence", 0.0)),
             "file_hash": file_hash or "",
             "model": _turn_model,
             "embedder": _turn_embedder,

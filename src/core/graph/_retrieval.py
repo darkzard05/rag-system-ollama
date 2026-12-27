@@ -34,6 +34,7 @@ from common.query_signals import (
     is_keyword_heavy_query,
     is_semantic_heavy_query,
 )
+from common.ranking import safe_score
 from common.utils import doc_stable_id
 from core.graph._graph_core import (
     _add_stage_ms,
@@ -44,7 +45,6 @@ from core.graph._graph_core import (
     _is_valid_query_cache_value,
     _query_cache_key,
     _reset_stage_timings,
-    _safe_score,
     _valid_enriched_citations,
     get_state_attr,
     query_cache_embedder,
@@ -518,7 +518,7 @@ def _filter_min_section_len(docs: list[Document]) -> list[Document]:
     if kept:
         return kept
     # 모든 문서가 저정보 파편인 경우: 최고 점수 1건으로 컨텍스트 공백 방지.
-    best = max(docs, key=lambda d: _safe_score(d.metadata.get("rerank_score")))
+    best = max(docs, key=lambda d: safe_score(d.metadata.get("rerank_score")))
     logger.warning(
         "[RAG] [RETRIEVE] 전 문서가 저정보 파편 — 최고 점수 1건만 유지 (%d건 중, 대표 %d자)",
         len(docs),
@@ -814,7 +814,7 @@ async def retrieve_and_rerank(
                 AggregatedSearchResult(
                     doc_id=doc_id,
                     content=doc.page_content,
-                    score=_safe_score(raw_score),
+                    score=safe_score(raw_score),
                     node_id=source,
                     metadata=doc.metadata,
                 )
@@ -1013,7 +1013,7 @@ def _merge_adjacent_chunks(
         key = (next_m.get("source"), next_m.get("page"), next_m.get("current_section"))
         next_start, next_end = next_m.get("start_index"), next_m.get("end_index")
         next_idx = _safe_int(next_m.get("chunk_index"))
-        next_score = _safe_score(next_m.get("rerank_score"))
+        next_score = safe_score(next_m.get("rerank_score"))
 
         merged = False
         for idx in group_map.get(key, []):
@@ -1061,7 +1061,7 @@ def _merge_adjacent_chunks(
                     )
                     existing_doc.metadata["chunk_index"] = max(next_idx, curr_idx)
                 existing_doc.metadata["rerank_score"] = max(
-                    _safe_score(curr_m.get("rerank_score")), next_score
+                    safe_score(curr_m.get("rerank_score")), next_score
                 )
                 # Union the page span (round-12 pin): keeping only the
                 # first chunk's pages made cross-page citations resolve

@@ -42,6 +42,7 @@ from common.config import (
 from common.final_answer import FinalAnswerExtractor as _FinalAnswerExtractor
 from common.final_answer import extract_final_answer_delta as _extract_impl
 from common.final_answer import recover_final_answer as _recover_impl
+from common.ranking import safe_score
 from common.stream_worker import (
     acquire_stream_slot,
     active_stream_count,
@@ -579,15 +580,16 @@ def _build_process(msg: dict[str, Any]) -> dict[str, Any]:
     top_scores: list[dict[str, Any]] = []
     for d in documents:
         meta = get_doc_metadata(d)
-        if (score := meta.get("rerank_score")) is None:
+        if meta.get("rerank_score") is None:
             continue
-        with contextlib.suppress(TypeError, ValueError):
-            top_scores.append(
-                {
-                    "section": meta.get("current_section", ""),
-                    "score": round(float(score), 3),
-                }
-            )
+        # safe_score owns the coercion: NaN becomes 0.0 and numeric strings
+        # convert, instead of rendering "nan" or being silently dropped.
+        top_scores.append(
+            {
+                "section": meta.get("current_section", ""),
+                "score": round(safe_score(meta.get("rerank_score")), 3),
+            }
+        )
     top_scores.sort(key=lambda s: s["score"], reverse=True)
     top_scores = top_scores[:3]
 

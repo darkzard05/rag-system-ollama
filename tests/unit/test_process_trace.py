@@ -94,7 +94,7 @@ def test_top_scores_desc_top3_rounded():
     ]
 
 
-def test_top_scores_skips_none_missing_and_non_numeric():
+def test_top_scores_skips_missing_and_coerces_malformed():
     docs = [
         _Doc({"current_section": "A", "rerank_score": None}),
         _Doc({"current_section": "B", "rerank_score": "n/a"}),
@@ -102,7 +102,13 @@ def test_top_scores_skips_none_missing_and_non_numeric():
         _Doc({"current_section": "D", "rerank_score": 2.0}),
     ]
     p = _build_process({"documents": docs})
-    assert p["top_scores"] == [{"section": "D", "score": 2.0}]
+    # Missing/None rerank scores skip the status line; malformed values go
+    # through common.ranking.safe_score and rank-preservingly become 0.0
+    # (one contract at every boundary — tests/unit/test_safe_score_gate.py).
+    assert p["top_scores"] == [
+        {"section": "D", "score": 2.0},
+        {"section": "B", "score": 0.0},
+    ]
 
 
 def test_top_scores_empty_when_all_lack_scores():
