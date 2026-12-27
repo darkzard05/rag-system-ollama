@@ -11,9 +11,10 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
 from langchain_core.documents import Document
 
-from api._deps import _doc_to_source
+from api._deps import _doc_to_source, _is_source_document
 from api.stream_pipeline import chunk_to_stream_events
 from common.utils import doc_stable_id
 from ui.components.streaming_core import merge_citations_add
@@ -44,6 +45,93 @@ def test_source_accepts_dict_document() -> None:
     assert source["content"] == "dict body"
     assert source["doc_id"] == "doc-d"
     assert source["page"] == 2
+
+
+def test_is_source_document_accepts_only_document_shaped_items() -> None:
+    """3b14954: scalar/None/page_content 없는 dict는 문서가 아니다.
+
+    pre-fix(3b14954^): 이 오너 자체가 없어 호출부가 무방비로 직렬화했다.
+    """
+    assert _is_source_document(Document(page_content="a", metadata={"page": 1})) is True
+    assert _is_source_document({"page_content": "b", "metadata": {"page": 2}}) is True
+    assert _is_source_document({"metadata": {"page": 2}}) is False
+    assert _is_source_document(None) is False
+    assert _is_source_document(5) is False
+    assert _is_source_document("") is False
+    assert _is_source_document(SimpleNamespace(page=1)) is False
+
+
+def test_sse_sources_event_drops_non_document_items() -> None:
+    """3b14954: SSE sources 경로는 Document 형태 항목만 와이어에 보낸다.
+
+    pre-fix(3b14954^): 필터 없이 전부 _doc_to_source로 직렬화되어
+    None/scalar가 빈 zero-id 소스로 위조된다 (5항목).
+    """
+    from api.routes_chat import chunk_to_sse_entries
+
+    chunk = SimpleNamespace(
+        content="hi",
+        metadata={
+            "documents": [
+                Document(page_content="alpha", metadata={"page": 1}),
+                None,
+                5,
+                {"metadata": {"page": 2}},
+                {"page_content": "dict body", "metadata": {"page": 3}},
+            ]
+        },
+    )
+    entries, _counter = chunk_to_sse_entries(chunk, 0)
+    sources = [payload for event_type, payload, _ in entries if event_type == "sources"]
+    assert len(sources) == 1
+    docs = sources[0]["documents"]
+    assert len(docs) == 2
+    assert docs[0]["content"] == "alpha"
+    assert docs[1]["content"] == "dict body"
+
+
+@pytest.mark.asyncio
+async def test_query_rag_drops_non_document_sources(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """3b14954: 쿼리 경로(sources 구성)도 Document 형태 항목만 보존한다."""
+    from api import routes_chat
+    from api.schemas import QueryRequest
+
+    fake_doc = Document(page_content="alpha", metadata={"page": 1})
+    aquery_result = {
+        "response": "ok",
+        "relevant_docs": [
+            fake_doc,
+            None,
+            5,
+            {"metadata": {"page": 2}},
+            {"page_content": "dict body", "metadata": {"page": 3}},
+        ],
+    }
+
+    class _FakeRAGSystem:
+        def __init__(self, session_id: str | None = None) -> None:
+            self.session_id = session_id
+
+        async def aquery(self, query: str, model_name: str | None = None) -> dict:
+            return aquery_result
+
+    fake_srv = SimpleNamespace(RAGSystem=_FakeRAGSystem)
+    monkeypatch.setattr(routes_chat, "_app_server_module", lambda: fake_srv)
+    monkeypatch.setattr(
+        routes_chat,
+        "_prepare_query_session",
+        lambda srv, req, uid, ctx: ("sid", "file"),
+    )
+
+    resp = await routes_chat.query_rag(
+        QueryRequest(query="q"), user_id="u", _session_ctx="sid"
+    )
+
+    assert len(resp.sources) == 2
+    assert resp.sources[0]["content"] == "alpha"
+    assert resp.sources[1]["content"] == "dict body"
 
 
 def test_source_suffix_only_when_truncated() -> None:
