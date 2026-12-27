@@ -235,7 +235,12 @@ class BuildProgressResponse(BaseModel):
 
 
 class ModelListResponse(BaseModel):
-    """Ollama 모델 목록 응답."""
+    """Ollama 모델 목록 응답.
+
+    ollama_reachable은 기본값이 없다: verdict는 live probe에서 와야 하며,
+    "모르므로 up"으로 직렬화되는 와이어 기본값은 금지된다
+    (GATE: tests/unit/test_settings_reachability_gate.py).
+    """
 
     models: list[str] = []
-    ollama_reachable: bool = True
+    ollama_reachable: bool

@@ -275,7 +275,7 @@ def render_settings_content(
     current_file_name=None,
     current_embedding_model=None,
     available_models=None,
-    ollama_reachable=True,
+    ollama_reachable: bool | None = None,
 ):
     """Render the sidebar entry point: brand, uploader, and the settings button."""
     set_lang(str(SessionManager.get("ui_lang", "en") or "en"))
@@ -322,7 +322,7 @@ def _render_settings_internal(
     is_swapping_model,
     current_file_name,
     available_models,
-    ollama_reachable=True,
+    ollama_reachable: bool | None = None,
     reset_callback: Callable[[], None] | None = None,
 ):
     # LANG 단일 배선: 스토어 값이 매 렌더 strings 활성 언어를 결정한다.

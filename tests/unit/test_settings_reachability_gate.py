@@ -18,6 +18,18 @@ and behavior-pins cached models plus unknown reachability to the resolver's
 real verdict; the proof test flags the real ``d6d8ba8^`` source. It also pins
 the resolver itself: reachability must come from the live ``_quick_probe_port``
 check, and the proof test flags the pre-fix resolver source.
+
+The enforcement was widened after the same inference shapes survived in three
+more signatures (``9758e63`` state): ``main._is_ollama_reachable`` (dead code
+deriving the verdict from the cached list — a copy-ready template for the
+fixed bug), ``ollama_reachable=True`` parameter defaults in
+``sidebar.render_settings_content``/``_render_settings_internal`` (unknown
+defaulting to up), and ``ModelListResponse.ollama_reachable: bool = True``
+(the wire claiming up when a handler forgets the verdict). The gate now
+rejects, across all of ``src/``: boolean constant defaults on any
+``*reachable*`` parameter/field, and any function named ``*reachable*`` whose
+verdict comes from the sentinel/cached list instead of the live probe.
+Proof flags the real pre-fix sources at ``9758e63``.
 """
 
 from __future__ import annotations
@@ -55,6 +67,97 @@ def _constant_reachability_violations(source: str) -> list[str]:
                     f"line {node.lineno}: reachable hardcoded to {value.value!r}"
                 )
     return problems
+
+
+def _bool_default_violations(source: str) -> list[str]:
+    """Reject ``*reachable*`` parameters/fields defaulting to a boolean.
+
+    Unknown reachability must be ``None`` (resolved live by the modal) or
+    explicit; a ``True`` default re-creates the ``c6ea18b`` "unknown means
+    up" bug inside a signature, where the assignment-based modal detector
+    cannot see it.
+    """
+    problems: list[str] = []
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            args = node.args
+            positional = list(args.posonlyargs) + list(args.args)
+            defaults: list[ast.expr | None] = [None] * (
+                len(positional) - len(args.defaults)
+            ) + list(args.defaults)
+            # kw_defaults entries are None when the argument has no default;
+            # None never matches the Constant-bool check below.
+            pairs = list(zip(positional, defaults, strict=True))
+            pairs += list(zip(args.kwonlyargs, args.kw_defaults, strict=True))
+            for arg, default in pairs:
+                if (
+                    "reachable" in arg.arg
+                    and isinstance(default, ast.Constant)
+                    and isinstance(default.value, bool)
+                ):
+                    problems.append(
+                        f"line {node.lineno}: {arg.arg} defaults to "
+                        f"{default.value!r}; unknown must be None"
+                    )
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            target = node.target
+            value = node.value
+            if (
+                isinstance(target, ast.Name)
+                and "reachable" in target.id
+                and isinstance(value, ast.Constant)
+                and isinstance(value.value, bool)
+            ):
+                problems.append(
+                    f"line {node.lineno}: {target.id} defaults to "
+                    f"{value.value!r}; the verdict must be stated, never defaulted"
+                )
+    return problems
+
+
+def _cached_list_verdict_violations(source: str) -> list[str]:
+    """Reject ``*reachable*`` functions inferring from the cached model list.
+
+    The only supported verdict sources are the live ``_quick_probe_port``
+    probe (directly or through ``resolve_available_models_for_ui``). A
+    function whose name promises a reachability verdict but whose body reads
+    the sentinel/cached list is the ``0dbe518``/``4746b2d`` inference shape.
+    """
+    problems: list[str] = []
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if "reachable" not in node.name:
+            continue
+        probes_live = False
+        reads_cache = False
+        for child in ast.walk(node):
+            if isinstance(child, ast.Call) and _call_target_name(child.func) in {
+                "_quick_probe_port",
+                "resolve_available_models_for_ui",
+            }:
+                probes_live = True
+            if isinstance(child, ast.Name) and child.id in {
+                "MSG_ERROR_OLLAMA_NOT_RUNNING",
+                "_get_available_models_cached",
+            }:
+                reads_cache = True
+        if reads_cache and not probes_live:
+            problems.append(
+                f"{node.name}:{node.lineno} infers reachability from the "
+                "cached model list; use the live probe"
+            )
+    return problems
+
+
+def _call_target_name(func: ast.expr) -> str | None:
+    if isinstance(func, ast.Name):
+        return func.id
+    if isinstance(func, ast.Attribute):
+        return func.attr
+    return None
 
 
 def _git_show(spec: str) -> str:
@@ -228,3 +331,80 @@ def test_gate_rejects_real_pre_fix_resolver_reachability() -> None:
     problems = _reachability_inference_violations(old_source)
     assert any("live probe" in p for p in problems), problems
     assert any("cached model list" in p for p in problems), problems
+
+
+def test_no_src_module_defaults_a_reachability_flag_to_a_boolean() -> None:
+    problems: list[str] = []
+    for path in sorted((_ROOT / "src").rglob("*.py")):
+        source = path.read_text(encoding="utf-8")
+        for problem in _bool_default_violations(source):
+            problems.append(f"{path.relative_to(_ROOT)}: {problem}")
+    assert not problems, (
+        "Reachability flags have no boolean default: unknown is None (the "
+        "modal resolves it live), and wire/response fields state the verdict. "
+        f"A True default re-creates the c6ea18b bug in a signature: {problems}"
+    )
+
+
+def test_no_src_function_infers_a_reachability_verdict_from_the_cache() -> None:
+    problems: list[str] = []
+    for path in sorted((_ROOT / "src").rglob("*.py")):
+        source = path.read_text(encoding="utf-8")
+        for problem in _cached_list_verdict_violations(source):
+            problems.append(f"{path.relative_to(_ROOT)}: {problem}")
+    assert not problems, (
+        "A function named *reachable* must take its verdict from the live "
+        "_quick_probe_port probe; the sentinel/cached model list is not a "
+        f"reachability signal: {problems}"
+    )
+
+
+def test_gate_rejects_real_pre_fix_boolean_defaults() -> None:
+    sidebar_source = _git_show("9758e63:src/ui/components/sidebar.py")
+    sidebar_problems = _bool_default_violations(sidebar_source)
+    assert len(sidebar_problems) == 2, sidebar_problems
+    schema_source = _git_show("9758e63:src/api/schemas.py")
+    schema_problems = _bool_default_violations(schema_source)
+    assert any("ollama_reachable" in p for p in schema_problems), schema_problems
+
+
+def test_gate_rejects_real_pre_fix_cached_list_verdict() -> None:
+    old_source = _git_show("9758e63:src/main.py")
+    problems = _cached_list_verdict_violations(old_source)
+    assert any("_is_ollama_reachable" in p for p in problems), problems
+
+
+def test_internal_renderer_fails_closed_on_unknown_reachability() -> None:
+    """ollama_reachable=None disables both selectors; it never claims up."""
+    with (
+        patch("ui.components.sidebar.st") as mock_st,
+        patch(
+            "core.model_catalog.get_filtered_models",
+            return_value={"llm": ["llm-a"], "embedding": ["emb-a"]},
+        ),
+    ):
+        mock_st.button.return_value = False
+        mock_st.session_state.get.return_value = 0
+        mock_st.columns.side_effect = lambda spec, *a, **k: (mock_st,) * len(spec)
+        sidebar_mod._render_settings_internal(
+            lambda: None,
+            lambda: None,
+            lambda: None,
+            lambda: None,
+            False,
+            False,
+            None,
+            ["llm-a", "emb-a"],
+            None,
+        )
+
+    disabled = {
+        call.kwargs.get("key"): call.kwargs.get("disabled")
+        for call in mock_st.selectbox.call_args_list
+        if call.kwargs.get("key")
+        in {"model_selector_d0", "embedding_model_selector_d0"}
+    }
+    assert disabled == {
+        "model_selector_d0": True,
+        "embedding_model_selector_d0": True,
+    }, disabled

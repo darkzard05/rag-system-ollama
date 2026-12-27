@@ -310,19 +310,6 @@ def _load_available_models(non_blocking_fallback: bool = True) -> list[str]:
     return filtered or [DEFAULT_OLLAMA_MODEL]
 
 
-def _is_ollama_reachable() -> bool:
-    """Return True if the cached model list indicates Ollama is reachable.
-
-    Reads the cached result through the non-blocking path (no extra blocking
-    call) and checks for the sentinel error string or an empty list.
-    """
-    try:
-        models = _get_available_models_cached(non_blocking_fallback=True)
-    except Exception:
-        return False
-    return bool(models) and MSG_ERROR_OLLAMA_NOT_RUNNING not in models
-
-
 def _warm_available_models() -> None:
     """RC-C: 프로세스 부트 시 Ollama 모델 목록을 비동기 프리워밍합니다.
 
