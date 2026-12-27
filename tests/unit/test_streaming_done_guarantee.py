@@ -6,6 +6,8 @@ Covers the three paths that previously bypassed run() finally:
 - outer bg exception (loop failure) -> error + done
 """
 
+import ast
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -80,7 +82,15 @@ def test_outer_bg_exception_surfaces_error_not_hang(monkeypatch: Any) -> None:
 
 
 def test_done_sent_exactly_once_on_success(monkeypatch: Any) -> None:
-    """Normal path still terminates with a single done (no duplicate)."""
+    """Normal path terminates with EXACTLY ONE done through the real queue.
+
+    The old harness scripted ``Queue.get`` with fabricated items, so the
+    consumer never drained the real queue, and the assertion (``<= 2``)
+    accepted the duplicate it claimed to forbid. This version drives the
+    real producer path: the mocked handler yields one chunk, the runner's
+    ``finally`` emits the single done via the ``_done_once`` guard, and the
+    consumer drains it. Dropping the guard emits done twice -> fails.
+    """
     _reset_stream_worker_state()
     import queue as _q
 
@@ -99,33 +109,19 @@ def test_done_sent_exactly_once_on_success(monkeypatch: Any) -> None:
 
     monkeypatch.setattr(_q.Queue, "put", _spy_put)
 
-    async def _hang(*a: Any, **kw: Any) -> Any:
-        import asyncio
+    async def _ready_astream(*a: Any, **kw: Any) -> Any:
+        return object()
 
-        await asyncio.sleep(9999)
+    async def _one_chunk_stream(_gen: Any, **kw: Any) -> Any:
+        yield MagicMock()
 
     mock_handler = MagicMock()
-    mock_handler.stream_graph_events.side_effect = lambda gen, **kw: _hang()
-
-    # Force the consumer to see done on the 2nd poll so bg thread is joined.
-    call_idx = 0
-    real_get = _q.Queue.get
-
-    def _scripted_get(self: Any, *a: Any, **k: Any) -> Any:
-        # Only intercept streaming_core queues (tuple messages).
-        # Other threads (e.g. posthog) use different payloads/block kwargs.
-        if "block" in k:
-            return real_get(self, *a, **k)
-        nonlocal call_idx
-        call_idx += 1
-        if call_idx == 1:
-            return ("chunk", MagicMock())
-        return ("done", None)
-
-    monkeypatch.setattr(_q.Queue, "get", _scripted_get)
+    mock_handler.stream_graph_events.side_effect = lambda gen, **kw: _one_chunk_stream(
+        gen
+    )
 
     with (
-        patch("core.rag_core.RAGSystem.astream", side_effect=_hang),
+        patch("core.rag_core.RAGSystem.astream", side_effect=_ready_astream),
         patch(
             "ui.components.streaming_core.get_streaming_handler",
             return_value=mock_handler,
@@ -133,33 +129,122 @@ def test_done_sent_exactly_once_on_success(monkeypatch: Any) -> None:
     ):
         result = list(stream_chunks("q", "m", "done-once-sess"))
 
-    assert isinstance(result, list)
-    done_count = sum(1 for m, _ in puts if m == "done")
-    assert done_count <= 2, f"duplicate done spam: {done_count}"
+    assert len(result) == 1, "the single chunk must flow through the real queue"
+    tuples = [item for item in puts if isinstance(item, tuple) and len(item) == 2]
+    done_count = sum(1 for kind, _ in tuples if kind == "done")
+    assert done_count == 1, (
+        f"done must be emitted exactly once per turn (_done_once guard): {done_count}"
+    )
+    assert not any(kind == "error" for kind, _ in tuples)
     _reset_stream_worker_state()
 
 
-def test_slot_wait_stop_sends_done_directly() -> None:
-    """Unit: runner funnels every early return through the single _emit_done helper.
-
-    The stop-event itself is internal to stream_chunks, so assert the
-    runner keeps a single ``finally`` that emits done on all exit paths
-    (early returns included) instead of bare returns. Prevents regression
-    to a silent hang.
+def _find_stream_runner(tree: ast.AST) -> ast.FunctionDef | ast.AsyncFunctionDef:
+    """Locate the stream runner: the function that both awaits run() and
+    releases the slot. Name-agnostic on purpose — the historical shape was
+    ``bg_task`` (pre-6f679e8) and a rename must not silently disable the
+    no-hang contract check below.
     """
-    import pathlib
-
-    src = pathlib.Path("src/ui/components/streaming_core.py").read_text(
-        encoding="utf-8"
+    candidates = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and any(
+            isinstance(n, ast.Call)
+            and (
+                (isinstance(n.func, ast.Name) and n.func.id == "run")
+                or (isinstance(n.func, ast.Attribute) and n.func.attr == "run")
+            )
+            for n in ast.walk(node)
+        )
+        and any(
+            isinstance(n, ast.Call)
+            and isinstance(n.func, ast.Name)
+            and n.func.id == "release_stream_slot"
+            for n in ast.walk(node)
+        )
+    ]
+    # Keep the innermost candidate: the outer stream_chunks nests the runner,
+    # and ast.walk on the outer function sees the inner calls too.
+    innermost = [
+        cand
+        for cand in candidates
+        if not any(
+            other is not cand and any(node is other for node in ast.walk(cand))
+            for other in candidates
+        )
+    ]
+    assert len(innermost) == 1, (
+        f"expected exactly one stream runner (run() + release_stream_slot), "
+        f"found {[getattr(c, 'name', '?') for c in innermost]}"
     )
-    assert "def _emit_done" in src
-    # stream_chunks() body must not contain a bare q.put done outside the
-    # helper: extract the runner onwards and check there.
-    body = src.split("def runner_wrapper", 1)[1]
-    body = body.split("def stream_content", 1)[0]
-    assert 'q.put(("done", None))' not in body
-    # The runner has a single finally that emits done for all exit paths.
-    assert "finally:" in body
-    assert "_emit_done()" in body
-    # Stop during slot wait short-circuits without wedging.
-    assert "슬롯 대기 중 중단" in src
+    return innermost[0]
+
+
+def test_every_runner_exit_path_emits_done_via_finally() -> None:
+    """Hang-prevention contract: every runner return funnels through a
+    finally that emits done, and done is only put by the _emit_done owner.
+
+    Substring presence checks (``"finally:" in body``) passed even when an
+    early return bypassed the done emission — the exact 05886c1 hang shape
+    (slot-wait stop returned without done). This AST check fails on the
+    real pre-fix source: bg_task at 05886c1^ has uncovered returns and a
+    bare ``q.put(("done", None))`` on the slot-exhaustion path.
+    """
+    src_path = (
+        Path(__file__).resolve().parents[2]
+        / "src"
+        / "ui"
+        / "components"
+        / "streaming_core.py"
+    )
+    tree = ast.parse(src_path.read_text(encoding="utf-8"))
+    runner = _find_stream_runner(tree)
+
+    def _emits_done_in_finally(try_node: ast.Try) -> bool:
+        return any(
+            isinstance(n, ast.Call)
+            and isinstance(n.func, ast.Name)
+            and n.func.id == "_emit_done"
+            for stmt in try_node.finalbody
+            for n in ast.walk(stmt)
+        )
+
+    covered: set[int] = set()
+    for try_node in (n for n in ast.walk(runner) if isinstance(n, ast.Try)):
+        if not _emits_done_in_finally(try_node):
+            continue
+        branches: list[list[ast.stmt]] = [try_node.body, try_node.orelse]
+        branches.extend(handler.body for handler in try_node.handlers)
+        for branch in branches:
+            for stmt in branch:
+                for n in ast.walk(stmt):
+                    covered.add(id(n))
+
+    uncovered_returns = [
+        node
+        for node in ast.walk(runner)
+        if isinstance(node, ast.Return) and id(node) not in covered
+    ]
+    assert not uncovered_returns, (
+        f"{runner.name}: {len(uncovered_returns)} return path(s) bypass the "
+        "done-emitting finally (silent hang regression)"
+    )
+
+    bare_done_puts = [
+        node
+        for node in ast.walk(runner)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "put"
+        and node.args
+        and isinstance(node.args[0], ast.Tuple)
+        and any(
+            isinstance(el, ast.Constant) and el.value == "done"
+            for el in node.args[0].elts
+        )
+    ]
+    assert not bare_done_puts, (
+        f"{runner.name}: done must be emitted only through the _emit_done "
+        "owner (single-writer), not by a bare q.put"
+    )

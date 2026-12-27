@@ -184,6 +184,22 @@ def friendly_error_message(exc: Exception) -> FriendlyError:
     )
 
 
+def _docs_have_coords(documents: list[Any]) -> bool:
+    """모든 문서가 page/word 좌표를 이미 들고 있는지 판정한다 (finalize 적중).
+
+    single owner: PERF 로그와 테스트는 이 함수를 호출하며 메타데이터 식을
+    손으로 복제하지 않는다 (복제본은 프로덕션과 조용히 드리프트한다).
+    """
+    return bool(
+        documents
+        and all(
+            ((getattr(d, "metadata", {}) or {}).get("page_coords"))
+            or ((getattr(d, "metadata", {}) or {}).get("word_coords"))
+            for d in documents
+        )
+    )
+
+
 def _finalize_pdf_side_effects(sid: str, msg_id: str) -> None:
     """완료된 스트리밍 턴의 PDF 주석을 반영합니다 (논블로킹).
 
@@ -290,14 +306,7 @@ def _finalize_pdf_side_effects(sid: str, msg_id: str) -> None:
                 _prewarmed,
             )
             return
-        _cache_hit = bool(
-            documents
-            and all(
-                ((getattr(d, "metadata", {}) or {}).get("page_coords"))
-                or ((getattr(d, "metadata", {}) or {}).get("word_coords"))
-                for d in documents
-            )
-        )
+        _cache_hit = _docs_have_coords(documents)
         logger.info(
             "[PERF] pdf finalize took %.3fs (%d docs, %d annotations,"
             " cache_hit=%s, prewarmed=%s)",
