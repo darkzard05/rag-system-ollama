@@ -20,8 +20,21 @@ CONFIG = ROOT / "config.yml"
 
 
 def test_p4_content_buffer_config_intact():
-    text = CONFIG.read_text(encoding="utf-8")
-    assert "content_buffer_size: 4" in text
+    """content_buffer_size=4는 buffered tail의 설계 결정(P4)이다.
+
+    구 검사는 원시 문자열 존재뿐이라 서식 변화와 의미 변화를 구분하지
+    못했다. 이제 yaml 파싱 실값과 로더(common.config)가 싣는 값을 함께
+    검사한다 — yml 키 실종 시 로더 폴백(4)이 결정 변경을 삼키는 것도
+    두 값 비교로 드러낸다.
+    """
+    import yaml
+
+    import common.config as config
+
+    raw = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
+    value = raw["ui"]["streaming"]["content_buffer_size"]
+    assert value == 4, f"config.yml design decision changed: {value!r}"
+    assert config.UI_CONTENT_BUFFER_SIZE == 4
 
 
 def test_p4_mobile_scrollers_opt_out_of_anchoring():

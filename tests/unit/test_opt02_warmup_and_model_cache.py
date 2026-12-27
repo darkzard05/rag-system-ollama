@@ -193,8 +193,31 @@ def test_model_list_cache_is_process_global_core_ttl() -> None:
     assert hasattr(loaders, "clear_available_models_cache")
 
 
-def test_boot_warmup_thread_is_singleton() -> None:
-    """모델 목록 부트 웜업 스레드도 rerun마다 재생성되지 않아야 한다."""
-    assert hasattr(main_module._start_model_list_warmup, "clear")
-    source = inspect.getsource(main_module._start_model_list_warmup)
-    assert "threading.Thread" in source
+def test_boot_warmup_thread_is_singleton(monkeypatch: pytest.MonkeyPatch) -> None:
+    """모델 목록 부트 웜업은 rerun마다 스레드를 재생성하지 않는다.
+
+    구 검사는 ``hasattr(..., "clear")`` + 소스 내 ``threading.Thread``
+    substring뿐이라 singleton 계약을 검증하지 못했다 — 프로덕션이 rerun마다
+    스레드를 다시 생성해도 통과했다. 이제 캐시를 비운 뒤 두 번 호출해
+    스레드 생성 횟수로 계약을 행동 검증한다.
+    """
+    fn = main_module._start_model_list_warmup
+    fn.clear()
+    created: list[str] = []
+
+    class _FakeThread:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            created.append(str(kwargs.get("name", "")))
+
+        def start(self) -> None:
+            pass
+
+    monkeypatch.setattr(main_module.threading, "Thread", _FakeThread)
+    try:
+        assert fn() is True
+        first_call = list(created)
+        assert first_call == ["model-list-warmup", "heavy-import-warmup"]
+        assert fn() is True
+        assert created == first_call, "rerun이 웜업 스레드를 재생성하면 안 된다"
+    finally:
+        fn.clear()

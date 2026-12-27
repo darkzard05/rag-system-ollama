@@ -43,13 +43,55 @@ def test_main_module_level_does_not_load_transformers() -> None:
 
 
 def test_huggingface_loader_silences_before_transformers_import() -> None:
+    """The silencer must be a sequential statement in the SAME block before
+    the HF import.
+
+    The old textual index check passed when the silencer sat in an earlier
+    dead branch anywhere in the file — position in text, not position on
+    the execution path. AST block-order pins the real contract (f870859).
+    """
+    import ast
+
     source = (_PROJECT_ROOT / "src" / "core" / "model_loader.py").read_text(
         encoding="utf-8"
     )
-    silencer = "silence_transformers_auto_docstring()"
-    hf_import = "from langchain_huggingface import HuggingFaceEmbeddings"
-    assert silencer in source
-    assert source.index(silencer) < source.index(hf_import)
+    tree = ast.parse(source)
+
+    def _is_silencer(node: ast.AST) -> bool:
+        return (
+            isinstance(node, ast.Expr)
+            and isinstance(node.value, ast.Call)
+            and isinstance(node.value.func, ast.Name)
+            and node.value.func.id == "silence_transformers_auto_docstring"
+        )
+
+    def _is_hf_import(node: ast.AST) -> bool:
+        return (
+            isinstance(node, ast.ImportFrom)
+            and node.module == "langchain_huggingface"
+            and any(alias.name == "HuggingFaceEmbeddings" for alias in node.names)
+        )
+
+    found = False
+    for node in ast.walk(tree):
+        for field in ("body", "orelse", "finalbody"):
+            block = getattr(node, field, None)
+            if not isinstance(block, list):
+                continue
+            stmts = [s for s in block if isinstance(s, ast.stmt)]
+            hf_idx = next((i for i, s in enumerate(stmts) if _is_hf_import(s)), None)
+            if hf_idx is None:
+                continue
+            found = True
+            silencer_idx = next(
+                (i for i, s in enumerate(stmts) if _is_silencer(s)), None
+            )
+            assert silencer_idx is not None and silencer_idx < hf_idx, (
+                "silence_transformers_auto_docstring() must be a sequential "
+                "statement in the same block before the langchain_huggingface "
+                "import (not a dead branch earlier in the file)"
+            )
+    assert found, "langchain_huggingface import site not found in model_loader.py"
 
 
 def test_sidebar_import_does_not_load_model_loader() -> None:
