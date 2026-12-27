@@ -551,16 +551,20 @@ def test_thread_safe_global_state():
     errors = []
     iterations = 500
 
-    def worker(value):
+    def worker(tag, value):
+        # 스레드별 키 네임스페이스: 두 스레드가 같은 키 공간을 공유하면
+        # set->get 창 사이 다른 스레드의 쓰기가 끼어드는 것이 정상 인터리빙이라
+        # (test race) 로드된 CI에서 오탐으로 실패한다. 각 스레드가 자기 쓰기만
+        # 읽는 만큼, 동일 매니저·락·딕셔너리를 동시에 두드리는 stress 의미는 유지된다.
         for i in range(iterations):
-            SessionManager.set(f"key{i}", value)
-            val = SessionManager.get(f"key{i}")
+            SessionManager.set(f"{tag}_key{i}", value)
+            val = SessionManager.get(f"{tag}_key{i}")
             if val != value:
                 errors.append(f"Expected {value}, got {val}")
                 return
 
-    thread1 = threading.Thread(target=worker, args=("value1",))
-    thread2 = threading.Thread(target=worker, args=("value2",))
+    thread1 = threading.Thread(target=worker, args=("t1", "value1"))
+    thread2 = threading.Thread(target=worker, args=("t2", "value2"))
 
     thread1.start()
     thread2.start()
