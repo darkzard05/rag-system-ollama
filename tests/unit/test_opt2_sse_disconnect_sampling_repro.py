@@ -30,7 +30,7 @@ class _FakeHandler:
     def __init__(self, chunks: list[StreamChunk]) -> None:
         self._chunks = chunks
 
-    async def stream_graph_events(self, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003
+    async def stream_graph_events(self, *args, **kwargs):
         for ch in self._chunks:
             yield ch
 
@@ -47,7 +47,7 @@ def _make_fake_srv(chunks: list[StreamChunk]) -> SimpleNamespace:
         def __init__(self, session_id: str = "") -> None:
             self.session_id = session_id
 
-        async def astream(self, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003
+        async def astream(self, *args, **kwargs):
             return object()
 
     return SimpleNamespace(SessionManager=fake_session, RAGSystem=_FakeRAG)

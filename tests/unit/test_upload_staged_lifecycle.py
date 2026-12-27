@@ -20,10 +20,10 @@ sys.path.append(
     os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 )
 
-import src.main as main_module  # noqa: E402
+import src.main as main_module
 
-from core.build_state import BuildPhase  # noqa: E402
-from core.session import SessionManager  # noqa: E402
+from core.build_state import BuildPhase
+from core.session import SessionManager
 
 
 class FakeSessionState(dict):

@@ -15,11 +15,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 os.environ.setdefault("IS_CI_TEST", "true")
 
-import pytest  # noqa: E402
-from langchain_core.documents import Document  # noqa: E402
+import pytest
+from langchain_core.documents import Document
 
-from core.graph.graph_builder import preprocess, retrieve_and_rerank  # noqa: E402
-from core.session import SessionManager  # noqa: E402
+from core.graph.graph_builder import preprocess, retrieve_and_rerank
+from core.session import SessionManager
 
 _SID = "opt01-session"
 

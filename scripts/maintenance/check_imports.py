@@ -56,7 +56,7 @@ def _resolve_module(module: str) -> tuple[object | None, Exception | None]:
         module = module[len("src.") :]
     try:
         return importlib.import_module(module), None
-    except Exception as err:  # noqa: BLE001 - report any import failure
+    except Exception as err:
         return None, err
 
 

@@ -35,12 +35,12 @@ from unittest.mock import MagicMock, patch
 
 os.environ.setdefault("IS_CI_TEST", "true")
 
-import ui.components.streaming_core as streaming_core_mod  # noqa: E402
-import ui.components.streaming_runtime as runtime_mod  # noqa: E402
-import ui.components.streaming_state as state_mod  # noqa: E402
-from api.streaming_handler import StreamChunk  # noqa: E402
-from core.session import SessionManager  # noqa: E402
-from ui.components.streaming_core import _STATUS_PLACEHOLDER  # noqa: E402
+import ui.components.streaming_core as streaming_core_mod
+import ui.components.streaming_runtime as runtime_mod
+import ui.components.streaming_state as state_mod
+from api.streaming_handler import StreamChunk
+from core.session import SessionManager
+from ui.components.streaming_core import _STATUS_PLACEHOLDER
 
 # Pre-final raw_json fragment: key "final_answer" not yet arrived ->
 # _FinalAnswerExtractor.feed returns "" (extractors 206-217).

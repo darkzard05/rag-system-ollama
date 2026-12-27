@@ -10,11 +10,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-import src.main as main_module  # noqa: E402
+import src.main as main_module
 
-from core.build_state import initial_build_state  # noqa: E402
-from core.session import SessionManager  # noqa: E402
-from ui.components.doc_analysis.actions import on_retry  # noqa: E402
+from core.build_state import initial_build_state
+from core.session import SessionManager
+from ui.components.doc_analysis.actions import on_retry
 
 SID = "test-retry-error-bubble"
 

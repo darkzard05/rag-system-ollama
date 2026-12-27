@@ -77,7 +77,7 @@ def _worker(thread_idx: int, errors: list[Exception]) -> None:
             f"t{thread_idx}_status",
             session_id=SESSION_ID,
         )
-    except Exception as exc:  # noqa: BLE001 - capture any escaping error
+    except Exception as exc:
         errors.append(exc)
 
 
@@ -96,7 +96,7 @@ def _reader(errors: list[Exception], stop: threading.Event) -> None:
             logs = SessionManager.get("status_logs", [], session_id=SESSION_ID)
             assert isinstance(logs, list)
             assert len(logs) <= STATUS_LOG_CAP
-    except Exception as exc:  # noqa: BLE001 - capture any escaping error
+    except Exception as exc:
         errors.append(exc)
 
 
@@ -172,7 +172,7 @@ def test_concurrent_dirty_key_snapshot_is_atomic():
             while not stop.is_set():
                 SessionManager.sync_to_streamlit(session_id=SESSION_ID)
                 time.sleep(0.001)  # GIL 및 per-session Lock 양보 (Lock contention 방지)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             errors.append(exc)
 
     spammers = [

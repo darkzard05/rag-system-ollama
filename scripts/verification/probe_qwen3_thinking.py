@@ -86,7 +86,7 @@ def probe_stream(payload: dict) -> dict:
     final_chunk: dict | None = None
 
     t0 = time.monotonic()
-    with urllib.request.urlopen(req, timeout=STREAM_TIMEOUT_S) as resp:  # noqa: S310 - local Ollama
+    with urllib.request.urlopen(req, timeout=STREAM_TIMEOUT_S) as resp:
         for raw_line in resp:
             line = raw_line.decode("utf-8", errors="replace").strip()
             if not line:
@@ -241,7 +241,7 @@ def main() -> int:
         try:
             with urllib.request.urlopen(
                 f"{BASE_URL}/api/tags", timeout=10
-            ) as tags_resp:  # noqa: S310
+            ) as tags_resp:
                 tags_json = json.load(tags_resp)
             models_present = [m.get("name") for m in tags_json.get("models", [])]
             emit(f"[reachability] /api/tags OK — models: {models_present}")

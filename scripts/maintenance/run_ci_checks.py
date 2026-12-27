@@ -15,7 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ci_parity import main as _ci_parity_main  # noqa: E402
+from ci_parity import main as _ci_parity_main
 
 
 def main(argv: list[str] | None = None) -> int:

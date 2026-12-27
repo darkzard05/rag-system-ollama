@@ -7,10 +7,10 @@ from core import chunking
 
 
 class _FakeSplitter:
-    def __init__(self, **kwargs: object) -> None:  # noqa: ARG002
+    def __init__(self, **kwargs: object) -> None:
         return None
 
-    def split_documents(self, docs: list[Document]) -> list[Document]:  # noqa: ARG002
+    def split_documents(self, docs: list[Document]) -> list[Document]:
         return [
             Document(page_content="!" * 200, metadata={"page": 1}),
             Document(page_content="!" * 200, metadata={"page": 1}),

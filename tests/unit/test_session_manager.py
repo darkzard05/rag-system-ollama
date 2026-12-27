@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from core.session.manager import (  # noqa: E402
+from core.session.manager import (
     MAX_MESSAGE_HISTORY,
     SessionManager,
 )

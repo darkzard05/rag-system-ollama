@@ -28,7 +28,7 @@ for _path in (str(ROOT_DIR), str(ROOT_DIR / "src")):
     if _path not in sys.path:
         sys.path.append(_path)
 
-# ruff: noqa: E402 - sys.path 부트스트랩 이후 임포트 (scripts 표준 패턴)
+
 
 TRACE_PATH_DEFAULT = ROOT_DIR / "logs" / "qa_trace.jsonl"
 TESTSET_PATH_DEFAULT = ROOT_DIR / "tests" / "data" / "testset_2201.csv"
@@ -179,7 +179,7 @@ async def judge_records(
                     }
                 )
             )
-        except Exception as exc:  # noqa: BLE001 - per-record isolation
+        except Exception as exc:
             record["judge"] = None
             record["judge_excluded"] = True
             record["judge_error"] = f"{type(exc).__name__}: {exc}"[:200]

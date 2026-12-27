@@ -62,7 +62,7 @@ os.environ["IS_CI_TEST"] = "true"
 
 sys.path.append(os.path.join(os.getcwd(), "src"))
 
-from core.session import SessionManager  # noqa: E402
+from core.session import SessionManager
 
 PDF_PATH = os.path.join("tests", "data", "2201.07520v1.pdf")
 ANALYSIS_WALL_TIMEOUT = 240  # seconds

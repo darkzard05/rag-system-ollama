@@ -78,11 +78,11 @@ class _StubCoordinator:
     """
 
     @asynccontextmanager
-    async def use_llm(self, model_name, **kwargs):  # noqa: ARG002
+    async def use_llm(self, model_name, **kwargs):
         yield None
 
     @asynccontextmanager
-    async def inference_session(self, timeout=None):  # noqa: ARG002
+    async def inference_session(self, timeout=None):
         yield
 
 
@@ -100,15 +100,15 @@ class TrackingLLM:
             '"final_answer": "테스트 응답입니다.", "citations": []}'
         ]
 
-    def bind(self, **kwargs):  # noqa: ARG002
+    def bind(self, **kwargs):
         self.bind_count += 1
         return self
 
-    async def ainvoke(self, *args, **kwargs):  # noqa: ARG002
+    async def ainvoke(self, *args, **kwargs):
         # grade 의 _safe_invoke 경로(레드 시 grade 가 발동하는 경우)용.
         return type("Res", (), {"content": ""})()
 
-    async def astream(self, messages, config=None):  # noqa: ARG002
+    async def astream(self, messages, config=None):
         for c in self._chunks:
             yield type("Chunk", (), {"content": c})()
 
@@ -153,7 +153,7 @@ def _response_chunks(events) -> list[str]:
 def _make_fake_retrieve(docs):
     """docs 를 반환하는 실제 async retrieve 노드 함수 (sig: state, config, *, writer)."""
 
-    async def _fake_retrieve(state, config, *, writer=None):  # noqa: ARG001
+    async def _fake_retrieve(state, config, *, writer=None):
         return {"relevant_docs": list(docs)}
 
     return _fake_retrieve

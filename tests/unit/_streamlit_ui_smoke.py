@@ -16,13 +16,13 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.getcwd(), "src")))
 
 os.environ.setdefault("IS_CI_TEST", "true")
 
-from common.config import DEFAULT_OLLAMA_MODEL  # noqa: E402
-from core.session import SessionManager  # noqa: E402
-from ui.components.chat import (  # noqa: E402
+from common.config import DEFAULT_OLLAMA_MODEL
+from core.session import SessionManager
+from ui.components.chat import (
     render_chat_input_area,
     render_chat_messages_area,
 )
-from ui.components.sidebar import (  # noqa: E402
+from ui.components.sidebar import (
     render_pending_dialogs,
     render_settings_content,
 )

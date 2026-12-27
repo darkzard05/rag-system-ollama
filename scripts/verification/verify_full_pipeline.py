@@ -227,7 +227,7 @@ def preflight(base_url: str, required_models: list[str]) -> list[str]:
         problems.append(f"missing golden set: {GOLDEN_PATH}")
 
     try:
-        with urllib.request.urlopen(  # noqa: S310 - local Ollama
+        with urllib.request.urlopen(
             f"{base_url}/api/tags", timeout=10
         ) as response:
             payload = json.load(response)
@@ -350,16 +350,16 @@ async def consume_stream(
 
 
 async def run(args: argparse.Namespace) -> int:
-    from common.config import (  # noqa: PLC0415  # type: ignore[import-not-found]
+    from common.config import (  # type: ignore[import-not-found]
         DEFAULT_EMBEDDING_MODEL,
         DEFAULT_OLLAMA_MODEL,
         OLLAMA_BASE_URL,
     )
-    from common.logging_config import setup_logging  # noqa: PLC0415  # type: ignore[import-not-found]
-    from core.build_state import BuildEvent, BuildPhase  # noqa: PLC0415  # type: ignore[import-not-found]
-    from core.model_loader import ModelManager  # noqa: PLC0415  # type: ignore[import-not-found]
-    from core.rag_core import RAGSystem  # noqa: PLC0415  # type: ignore[import-not-found]
-    from core.session import SessionManager  # noqa: PLC0415  # type: ignore[import-not-found]
+    from common.logging_config import setup_logging  # type: ignore[import-not-found]
+    from core.build_state import BuildEvent, BuildPhase  # type: ignore[import-not-found]
+    from core.model_loader import ModelManager  # type: ignore[import-not-found]
+    from core.rag_core import RAGSystem  # type: ignore[import-not-found]
+    from core.session import SessionManager  # type: ignore[import-not-found]
 
     setup_logging(log_level=args.log_level, log_file=None, console_output=True)
 

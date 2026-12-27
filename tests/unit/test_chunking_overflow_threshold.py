@@ -17,8 +17,8 @@ from langchain_core.documents import Document
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-import core.chunking as chunking_mod  # noqa: E402
-from core.chunking import split_documents  # noqa: E402
+import core.chunking as chunking_mod
+from core.chunking import split_documents
 
 TOKEN_LIMIT = 448
 

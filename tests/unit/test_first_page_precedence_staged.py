@@ -12,9 +12,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-import src.main as main_module  # noqa: E402
-from core.build_state import BuildPhase  # noqa: E402
-from core.session import SessionManager  # noqa: E402
+import src.main as main_module
+from core.build_state import BuildPhase
+from core.session import SessionManager
 
 
 class FakeSessionState(dict):

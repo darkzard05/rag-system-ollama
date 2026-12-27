@@ -14,7 +14,7 @@ async def _old_answer() -> dict[str, str]:
     return {"response": "이전 질문의 답변"}
 
 
-async def _aborting_stream(*args: object, **kwargs: object):  # noqa: ARG001
+async def _aborting_stream(*args: object, **kwargs: object):
     raise asyncio.CancelledError
     yield  # pragma: no cover - makes this an async generator
 

@@ -34,7 +34,7 @@ class _NullAsyncCtx:
 
 # captured._append_async 를 쓰기 위해 스파이를 리스트 서브클래스로 만든다.
 class _Captured(list):
-    async def _append_async(self, name, data, config=None):  # noqa: ANN001
+    async def _append_async(self, name, data, config=None):
         self.append({"name": name, "data": data, "ts": time.perf_counter()})
 
 
@@ -69,7 +69,7 @@ async def test_raw_json_live_5_tokens():
     # bind() 가 모킹된 astream 을 가진 자기 자신을 리턴하도록 세팅한다.
     llm.bind.return_value = llm
 
-    async def mock_astream(messages, config=None):  # noqa: ANN001
+    async def mock_astream(messages, config=None):
         for tok in tokens:
             yield SimpleNamespace(content=tok, response_metadata={})
 
@@ -149,7 +149,7 @@ async def test_parse_failure_preserves_flag():
     llm = MagicMock()
     llm.bind.return_value = llm
 
-    async def mock_astream(messages, config=None):  # noqa: ANN001
+    async def mock_astream(messages, config=None):
         for tok in bad_tokens:
             yield SimpleNamespace(content=tok, response_metadata={})
 

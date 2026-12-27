@@ -84,7 +84,7 @@ async def run_quick_evaluation(pdf_path: str, testset_csv: str):
             if match is None:
                 raise ValueError("judge 응답에서 1-5 점수 미발견")
             score = int(match.group())
-        except Exception as exc:  # noqa: BLE001 - 호출/파싱 실패는 샘플 스킵
+        except Exception as exc:
             score_error = "judge 측정 실패: " + str(exc)
             logger.warning("[Quick Eval] 샘플 %s score 측정 건너뜀: %s", seq, exc)
 
@@ -97,7 +97,7 @@ async def run_quick_evaluation(pdf_path: str, testset_csv: str):
                 eval_embeddings.embed_query(str(answer)),
             )
             sim = float(np.dot(v1, v2) / (np.linalg.norm(v1) * np.linalg.norm(v2)))
-        except Exception as exc:  # noqa: BLE001 - 임베딩/수치 실패는 샘플 스킵
+        except Exception as exc:
             sim_error = "similarity 측정 실패: " + str(exc)
             logger.warning("[Quick Eval] 샘플 %s similarity 측정 건너뜀: %s", seq, exc)
 

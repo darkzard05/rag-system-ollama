@@ -35,7 +35,7 @@ async def test_adoption_replays_buffer_in_emission_order() -> None:
             _current_spec.reset(token)
         return {"response": "ok"}
 
-    async def _record(name: str, data: dict, config=None) -> None:  # noqa: ARG001
+    async def _record(name: str, data: dict, config=None) -> None:
         sent.append(name)
         await asyncio.sleep(0)
 

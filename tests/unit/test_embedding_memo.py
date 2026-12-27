@@ -99,7 +99,7 @@ class TestMemoQueryDedup:
         def run() -> None:
             try:
                 results.append(memo.embed_query("동시 문구"))
-            except BaseException as exc:  # noqa: BLE001
+            except BaseException as exc:
                 errors.append(exc)
 
         t_a = threading.Thread(target=run, daemon=True)
@@ -135,7 +135,7 @@ class TestMemoQueryDedup:
         def run() -> None:
             try:
                 results.append(memo.embed_query("실패 문구"))
-            except BaseException as exc:  # noqa: BLE001
+            except BaseException as exc:
                 errors.append(exc)
 
         t_computer = threading.Thread(target=run, daemon=True)
@@ -322,7 +322,7 @@ class TestMemoTakeover:
         def run() -> None:
             try:
                 memo.embed_query("x")
-            except BaseException as exc:  # noqa: BLE001
+            except BaseException as exc:
                 errors.append(exc)
 
         t_a = threading.Thread(target=run, daemon=True)

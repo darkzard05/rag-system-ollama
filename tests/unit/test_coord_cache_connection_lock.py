@@ -22,7 +22,7 @@ class _FakeConnection:
     def __init__(self) -> None:
         self.closed = False
 
-    async def execute(self, sql: str, *args: object) -> None:  # noqa: ARG002
+    async def execute(self, sql: str, *args: object) -> None:
         if self.closed:
             raise ValueError("no active connection")
 

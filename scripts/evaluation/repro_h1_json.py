@@ -172,7 +172,7 @@ def try_strict_parse(s: str) -> tuple[bool, str]:
         obj = json.loads(s)
         assert isinstance(obj, dict) and "final_answer" in obj
         return True, ""
-    except Exception as e:  # noqa: BLE001 - repro harness, report any parse error
+    except Exception as e:
         return False, f"{type(e).__name__}: {e}"
 
 
@@ -210,7 +210,7 @@ def main() -> int:
                 "{query}", case["query"]
             )
             render_ok = "{context}" not in rendered and "{query}" not in rendered
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             rendered = ""
             render_ok = False
             print(f"WARN template render failed: {e}", file=sys.stderr)

@@ -33,7 +33,7 @@ if SRC_ROOT not in sys.path:
 class _BlockStreamlit:
     """meta_path finder that makes ``streamlit`` (and submodules) unimportable."""
 
-    def find_spec(self, name, path=None, target=None):  # noqa: ANN001, D401
+    def find_spec(self, name, path=None, target=None):
         if name == "streamlit" or name.startswith("streamlit."):
             raise ImportError(f"streamlit is blocked for test: {name}")
         return None
@@ -128,7 +128,7 @@ def test_core_import_succeeds_with_streamlit_blocked() -> None:
             for mod in list(sys.modules):
                 if mod.startswith("core.session"):
                     sys.modules.pop(mod, None)
-            import core.session.manager as m  # noqa: F401
+            import core.session.manager as m
 
             assert hasattr(m.SessionManager, "set_ui_sync")
     finally:

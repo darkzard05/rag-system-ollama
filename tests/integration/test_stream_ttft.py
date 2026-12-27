@@ -35,7 +35,7 @@ class _NullAsyncCtx:
 
 # captured._append_async 를 쓰기 위해 스파이를 리스트 서브클래스로 만든다.
 class _Captured(list):
-    async def _append_async(self, name, data, config=None):  # noqa: ANN001
+    async def _append_async(self, name, data, config=None):
         self.append({"name": name, "data": data, "ts": time.perf_counter()})
 
 
@@ -55,7 +55,7 @@ async def test_structured_stream_ttft_first_chunk_before_completion():
 
     llm = MagicMock()
 
-    async def mock_astream(messages, config=None):  # noqa: ANN001
+    async def mock_astream(messages, config=None):
         for tok in tokens:
             # 각 토큰 사이에 실제 시간을 소비 → first_chunk_time < completion_time 이
             # 진짜 타이밍 단언이 되도록 한다.

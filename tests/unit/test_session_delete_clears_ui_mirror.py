@@ -31,7 +31,7 @@ def test_reset_all_state_does_not_resurrect_old_mirror_values(monkeypatch) -> No
     monkeypatch.setattr(
         SessionManager,
         "_is_streamlit_running",
-        classmethod(lambda cls: True),  # noqa: ARG005
+        classmethod(lambda cls: True),
     )
     monkeypatch.setattr(
         "streamlit.runtime.scriptrunner.get_script_run_ctx",

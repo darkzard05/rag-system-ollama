@@ -32,10 +32,10 @@ except ImportError:  # pragma: no cover — Streamlit < 1.60 호환
 
 os.environ.setdefault("IS_CI_TEST", "true")
 
-import ui.components.chat as chat_mod  # noqa: E402
-import ui.components.streaming as streaming_mod  # noqa: E402
-import ui.components.streaming_core as streaming_core_mod  # noqa: E402
-from api.streaming_handler import StreamChunk  # noqa: E402
+import ui.components.chat as chat_mod
+import ui.components.streaming as streaming_mod
+import ui.components.streaming_core as streaming_core_mod
+from api.streaming_handler import StreamChunk
 
 _STATUS_A = StreamChunk(content="", status="관련 지식 검색 중...")
 _STATUS_B = StreamChunk(content="", status="답변 설계 및 생성 중...")

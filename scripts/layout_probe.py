@@ -338,7 +338,7 @@ async def _goto_budget(page: Page, budget_s: float) -> str | None:
                 timeout=int(min(remaining_ms, GOTO_TIMEOUT_S * 1000)),
             )
             return None
-        except Exception as exc:  # noqa: BLE001 - any boot failure is retried
+        except Exception as exc:
             last_error = f"{type(exc).__name__}: {exc}"
             await asyncio.sleep(2.0)
     return (
@@ -531,7 +531,7 @@ async def _capture_splash(page: Page, out_dir: Path, deadline: float) -> dict[st
     while time.monotonic() < deadline:
         try:
             splash = await page.evaluate(SPLASH_MEASURE_JS)
-        except Exception:  # noqa: BLE001 - navigation in progress
+        except Exception:
             await asyncio.sleep(POLL_INTERVAL_S)
             continue
         if splash is None:
@@ -593,7 +593,7 @@ async def _wait_terminal_status(page: Page, timeout_s: float) -> bool:
                 "Boolean(document.querySelector("
                 "'[data-testid=\"stStatusWidgetRunningIcon\"]'))"
             )
-        except Exception:  # noqa: BLE001 - navigation in progress
+        except Exception:
             has_running = True
         if not has_running:
             return True

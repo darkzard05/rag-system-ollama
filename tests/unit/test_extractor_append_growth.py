@@ -19,9 +19,9 @@ from unittest.mock import patch
 
 os.environ.setdefault("IS_CI_TEST", "true")
 
-import ui.components.streaming as streaming_mod  # noqa: E402
-import ui.components.streaming_core as streaming_core_mod  # noqa: E402
-from api.streaming_handler import StreamChunk  # noqa: E402
+import ui.components.streaming as streaming_mod
+import ui.components.streaming_core as streaming_core_mod
+from api.streaming_handler import StreamChunk
 
 
 def test_extractor_accumulates_without_full_copy() -> None:

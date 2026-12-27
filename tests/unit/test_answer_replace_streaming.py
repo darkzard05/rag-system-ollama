@@ -24,19 +24,19 @@ import pytest
 
 os.environ.setdefault("IS_CI_TEST", "true")
 
-from api.stream_pipeline import (  # noqa: E402
+from api.stream_pipeline import (
     StreamChunk,
     StreamingResponseHandler,
     chunk_to_stream_events,
 )
-from core.rag_core import RAGSystem  # noqa: E402
-from core.session import SessionManager  # noqa: E402
-from ui.components.chat import _resolve_final_text  # noqa: E402
-from ui.components.streaming import (  # noqa: E402
+from core.rag_core import RAGSystem
+from core.session import SessionManager
+from ui.components.chat import _resolve_final_text
+from ui.components.streaming import (
     _AUX_STATE_KEY,
     consume_stream_into_message,
 )
-from ui.components.streaming_core import _content_generator  # noqa: E402
+from ui.components.streaming_core import _content_generator
 
 _SHORT = "1차 패스의 짧은 답변입니다."
 _FINAL = "재생성된 최종 답변입니다. " * 40

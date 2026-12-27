@@ -30,10 +30,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-import src.main as main_module  # noqa: E402
+import src.main as main_module
 
-from core.document_processor import compute_file_hash  # noqa: E402
-from core.session import SessionManager  # noqa: E402
+from core.document_processor import compute_file_hash
+from core.session import SessionManager
 
 SID = "test_deferred_persist"
 

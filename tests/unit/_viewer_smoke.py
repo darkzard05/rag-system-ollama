@@ -13,6 +13,6 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.getcwd(), "src")))
 
 os.environ.setdefault("IS_CI_TEST", "true")
 
-from ui.components.viewer import render_pdf_area  # noqa: E402
+from ui.components.viewer import render_pdf_area
 
 render_pdf_area()

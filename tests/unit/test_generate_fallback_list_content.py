@@ -34,7 +34,7 @@ async def test_generate_fallback_merges_list_content():
     if hasattr(mock_llm, "_convert_chunk_to_thought_and_content"):
         del mock_llm._convert_chunk_to_thought_and_content
 
-    async def mock_astream(messages, config=None):  # noqa: ARG001
+    async def mock_astream(messages, config=None):
         yield AIMessageChunk(
             content=[
                 {"type": "text", "text": "리스트 "},
@@ -73,7 +73,7 @@ async def test_generate_fallback_mixed_content_blocks():
     if hasattr(mock_llm, "_convert_chunk_to_thought_and_content"):
         del mock_llm._convert_chunk_to_thought_and_content
 
-    async def mock_astream(messages, config=None):  # noqa: ARG001
+    async def mock_astream(messages, config=None):
         yield AIMessageChunk(
             content=[
                 {"type": "reasoning", "reasoning": "생각 중..."},

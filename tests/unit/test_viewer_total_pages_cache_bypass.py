@@ -14,8 +14,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-import ui.components.viewer as viewer_module  # noqa: E402
-from core.session import SessionManager  # noqa: E402
+import ui.components.viewer as viewer_module
+from core.session import SessionManager
 
 SID = "test_viewer_cache_bypass_sid"
 

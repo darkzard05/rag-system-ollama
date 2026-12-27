@@ -149,7 +149,7 @@ async def test_generate_overwrites_stale_context_on_regenerate() -> None:
     mock_llm = MagicMock()
     mock_llm._convert_chunk_to_thought_and_content = lambda chunk: (chunk.content, "")
 
-    async def mock_astream(messages, config=None):  # noqa: ARG001
+    async def mock_astream(messages, config=None):
         yield AIMessageChunk(
             content='{"final_answer": "답변", "reasoning": "추론"}',
             response_metadata={"prompt_eval_count": 5},

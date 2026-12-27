@@ -17,14 +17,14 @@ from unittest.mock import AsyncMock, patch
 
 os.environ.setdefault("IS_CI_TEST", "true")
 
-import pytest  # noqa: E402
-from langchain_community.vectorstores import FAISS  # noqa: E402
-from langchain_community.vectorstores.utils import DistanceStrategy  # noqa: E402
-from langchain_core.documents import Document  # noqa: E402
-from langchain_core.embeddings import Embeddings  # noqa: E402
-from langchain_core.vectorstores import VectorStoreRetriever  # noqa: E402
+import pytest
+from langchain_community.vectorstores import FAISS
+from langchain_community.vectorstores.utils import DistanceStrategy
+from langchain_core.documents import Document
+from langchain_core.embeddings import Embeddings
+from langchain_core.vectorstores import VectorStoreRetriever
 
-from core.graph.graph_builder import retrieve_and_rerank  # noqa: E402
+from core.graph.graph_builder import retrieve_and_rerank
 
 _TOKENS = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta"]
 

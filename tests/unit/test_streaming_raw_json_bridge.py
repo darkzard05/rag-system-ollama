@@ -29,10 +29,10 @@ from unittest.mock import MagicMock, patch
 
 os.environ.setdefault("IS_CI_TEST", "true")
 
-import ui.components.chat as chat_mod  # noqa: E402
-import ui.components.streaming as streaming_mod  # noqa: E402
-import ui.components.streaming_core as streaming_core_mod  # noqa: E402
-from api.streaming_handler import StreamChunk  # noqa: E402
+import ui.components.chat as chat_mod
+import ui.components.streaming as streaming_mod
+import ui.components.streaming_core as streaming_core_mod
+from api.streaming_handler import StreamChunk
 
 _FINAL_ANSWER = "안녕하세요, 세상!"
 _FINAL_ANSWER_NEWLINE = "안녕하세요, 세상!\n"

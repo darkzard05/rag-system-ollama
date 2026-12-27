@@ -21,7 +21,7 @@ async def test_context_and_query_are_not_wrapped_in_braces() -> None:
     """A model reading the prompt sees the context, not a braced literal."""
     sent_messages: list[list] = []
 
-    async def mock_astream(messages, config=None):  # noqa: ARG001
+    async def mock_astream(messages, config=None):
         sent_messages.append(messages)
         payload = json.dumps(
             {"final_answer": "답변", "citations": [], "confidence": 0.9},

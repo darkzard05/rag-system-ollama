@@ -21,7 +21,7 @@ async def _capture_prompt(state: dict) -> str:
     mock_llm = MagicMock()
     mock_llm._convert_chunk_to_thought_and_content = lambda chunk: (chunk.content, "")
 
-    async def mock_astream(messages, config=None):  # noqa: ARG001
+    async def mock_astream(messages, config=None):
         sent.append(messages)
         yield AIMessageChunk(content='{"final_answer": "답변"}', response_metadata={})
 

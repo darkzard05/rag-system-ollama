@@ -17,7 +17,7 @@ class _FakeConnection:
     def __init__(self) -> None:
         self.executed = False
 
-    async def execute(self, sql: str, *args: object) -> None:  # noqa: ARG002
+    async def execute(self, sql: str, *args: object) -> None:
         self.executed = True
         if sql == "SELECT 1":
             raise RuntimeError("connection lost")

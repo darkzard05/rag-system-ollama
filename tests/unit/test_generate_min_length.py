@@ -76,7 +76,7 @@ async def _run_generate(
     calls = {"n": 0}
     mock_dispatch = AsyncMock()
 
-    async def mock_astream(messages, config=None):  # noqa: ARG001
+    async def mock_astream(messages, config=None):
         sent_messages.append(messages)
         index = min(calls["n"], len(answers) - 1)
         calls["n"] += 1

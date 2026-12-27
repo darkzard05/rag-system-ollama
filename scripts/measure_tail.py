@@ -103,9 +103,9 @@ def _run_tail_turn(
     import sys
 
     sys.path.insert(0, str(REPO_ROOT / "src"))
-    from common.utils import extract_annotations_from_docs  # noqa: PLC0415
-    from ui.components import chat as chat_mod  # noqa: PLC0415
-    from ui.components import chat_references as refs  # noqa: PLC0415
+    from common.utils import extract_annotations_from_docs
+    from ui.components import chat as chat_mod
+    from ui.components import chat_references as refs
 
     spans: dict[str, float] = {}
 

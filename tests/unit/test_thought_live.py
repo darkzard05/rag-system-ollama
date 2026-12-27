@@ -38,7 +38,7 @@ class _NullAsyncCtx:
 class _Captured(list):
     """이벤트 캡처용 리스트 서브클래스 (async append 스파이)."""
 
-    async def _append_async(self, name, data, config=None):  # noqa: ANN001
+    async def _append_async(self, name, data, config=None):
         self.append({"name": name, "data": data, "ts": time.perf_counter()})
 
 
@@ -61,7 +61,7 @@ async def test_non_structured_thought_interleaved():
         SimpleNamespace(content='nswer":"Hello"}', response_metadata={}),
     ]
 
-    async def mock_astream(messages, config=None):  # noqa: ANN001
+    async def mock_astream(messages, config=None):
         for c in ordered:
             yield c
 
@@ -151,7 +151,7 @@ async def test_structured_thought_stays_empty():
     llm = MagicMock()
     llm.bind.return_value = llm
 
-    async def mock_astream(messages, config=None):  # noqa: ANN001
+    async def mock_astream(messages, config=None):
         for tok in tokens:
             yield SimpleNamespace(content=tok, response_metadata={})
 

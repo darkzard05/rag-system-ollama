@@ -12,9 +12,9 @@ sys.path.append(
     os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 )
 
-import src.main as main_module  # noqa: E402
+import src.main as main_module
 
-from core.session import SessionManager  # noqa: E402
+from core.session import SessionManager
 
 SID = "test_first_page_precedence_sid"
 

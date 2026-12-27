@@ -13,9 +13,9 @@ sys.path.append(
     os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 )
 
-from core.build_state import BuildPhase, initial_build_state  # noqa: E402
-from ui.components.doc_analysis.viewmodel import to_viewmodel  # noqa: E402
-from ui.strings import set_lang, t  # noqa: E402
+from core.build_state import BuildPhase, initial_build_state
+from ui.components.doc_analysis.viewmodel import to_viewmodel
+from ui.strings import set_lang, t
 
 
 class TestDocAnalysisPanelTransition(unittest.TestCase):

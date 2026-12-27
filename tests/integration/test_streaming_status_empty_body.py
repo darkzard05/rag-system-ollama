@@ -33,7 +33,7 @@ os.environ.setdefault("IS_CI_TEST", "true")
 
 sys.path.append(os.path.join(os.getcwd(), "src"))
 
-from core.session import SessionManager  # noqa: E402
+from core.session import SessionManager
 
 # How long each script run may take before AppTest raises. Boot is ~1.5s.
 _RUN_TIMEOUT = 60

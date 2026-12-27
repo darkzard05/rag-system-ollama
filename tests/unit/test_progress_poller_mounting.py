@@ -12,9 +12,9 @@ import pytest
 
 os.environ.setdefault("IS_CI_TEST", "true")
 
-import ui.components.chat as chat_mod  # noqa: E402
-from core.build_state import BuildPhase, initial_build_state  # noqa: E402
-from core.session import SessionManager  # noqa: E402
+import ui.components.chat as chat_mod
+from core.build_state import BuildPhase, initial_build_state
+from core.session import SessionManager
 
 
 def _seed_build_state(sid: str, phase: BuildPhase | None) -> None:

@@ -176,7 +176,7 @@ def _install_llm_counter(llm: object | None) -> _LLMCallCounter:
         from src.core.custom_ollama import DeepThinkingChatOllama
 
         _patch_llm_class(DeepThinkingChatOllama, counter)
-    except Exception:  # noqa: BLE001 - best-effort; get_llm patch covers the rest
+    except Exception:
         pass
     # (2) Safety net: patch get_llm so any future fetch is also wrapped.
     get_llm_orig = ModelManager.get_llm  # bound classmethod
@@ -422,7 +422,7 @@ async def main_async(args: argparse.Namespace) -> dict[str, object]:
 
     try:
         embedder = await ModelManager.get_embedder(DEFAULT_EMBEDDING_MODEL)
-    except Exception as exc:  # noqa: BLE001 - fail fast with clear message
+    except Exception as exc:
         msg = str(exc).lower()
         if "connection" in msg or "refused" in msg or "ollama" in msg:
             print(f"ERROR: {MSG_ERROR_OLLAMA_NOT_RUNNING}", file=sys.stderr)
@@ -463,7 +463,7 @@ async def main_async(args: argparse.Namespace) -> dict[str, object]:
 
     try:
         await rag.build_pipeline(str(PDF_PATH), file_name, embedder)
-    except Exception as exc:  # noqa: BLE001 - fail fast with clear message
+    except Exception as exc:
         msg = str(exc).lower()
         if "connection" in msg or "refused" in msg or "ollama" in msg:
             print(f"ERROR: {MSG_ERROR_OLLAMA_NOT_RUNNING}", file=sys.stderr)

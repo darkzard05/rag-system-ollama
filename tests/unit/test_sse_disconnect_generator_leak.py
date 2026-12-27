@@ -44,7 +44,7 @@ async def test_sse_disconnect_aclose_race_and_pin_leak() -> None:
         def __init__(self, session_id: str = "") -> None:
             self.session_id = session_id
 
-        async def astream(self, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003
+        async def astream(self, *args, **kwargs):
             async def _consumer():
                 try:
                     yield ("custom", {"content": "start"})

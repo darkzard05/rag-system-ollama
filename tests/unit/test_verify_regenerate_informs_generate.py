@@ -38,7 +38,7 @@ async def _run_generate(state: dict, sent_messages: list) -> dict:
     mock_llm = MagicMock()
     mock_llm._convert_chunk_to_thought_and_content = lambda chunk: (chunk.content, "")
 
-    async def mock_astream(messages, config=None):  # noqa: ARG001
+    async def mock_astream(messages, config=None):
         sent_messages.append(messages)
         yield AIMessageChunk(
             content='{"final_answer": "답변", "reasoning": "추론"}',
@@ -48,7 +48,7 @@ async def _run_generate(state: dict, sent_messages: list) -> dict:
     mock_llm.bind.return_value.astream = mock_astream
     config = {"configurable": {"llm": mock_llm}}
 
-    def fake_count(text: str) -> int:  # noqa: ARG001
+    def fake_count(text: str) -> int:
         return 1
 
     with (

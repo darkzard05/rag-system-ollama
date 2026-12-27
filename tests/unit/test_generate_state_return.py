@@ -50,7 +50,7 @@ def _patch_inference_session() -> MagicMock:
 async def _run_generate(mock_llm: MagicMock, docs, fake_count) -> tuple:
     sent_messages: list = []
 
-    async def mock_astream(messages, config=None):  # noqa: ARG001
+    async def mock_astream(messages, config=None):
         sent_messages.append(messages)
         yield AIMessageChunk(
             content="최종 답변", response_metadata={"prompt_eval_count": 5}
@@ -97,7 +97,7 @@ async def test_generate_returns_trimmed_docs_in_state_channel():
 async def test_generate_no_trim_does_not_overwrite_state_channel():
     """예산 이내이면 트림이 없으므로 relevant_docs를 반환하지 않아 기존 상태를 보존합니다."""
 
-    def fake_count(text: str) -> int:  # noqa: ARG001
+    def fake_count(text: str) -> int:
         return _BUDGET - 1000
 
     mock_llm = MagicMock()

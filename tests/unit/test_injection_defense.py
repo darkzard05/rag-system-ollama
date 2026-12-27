@@ -101,7 +101,7 @@ async def test_generate_excludes_flagged_doc_and_adds_reinforcement():
     mock_llm.bind.return_value = mock_llm
     sent_messages: list = []
 
-    async def mock_astream(messages, config=None):  # noqa: ARG001
+    async def mock_astream(messages, config=None):
         sent_messages.append(messages)
         yield AIMessageChunk(
             content="안전한 답변", response_metadata={"prompt_eval_count": 3}

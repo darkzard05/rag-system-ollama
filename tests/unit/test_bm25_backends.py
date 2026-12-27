@@ -34,7 +34,7 @@ def test_duck_typed_adapter_scoring():
     """_bm25_results_with_scores works on any vectorizer/docs/preprocess_func."""
 
     class _Vec:
-        def get_scores(self, tokens):  # noqa: ANN001, ANN202
+        def get_scores(self, tokens):
             return [3.0, 1.0, 2.0]
 
     class _Fake:
@@ -42,7 +42,7 @@ def test_duck_typed_adapter_scoring():
         k = 2
 
         @staticmethod
-        def preprocess_func(q):  # noqa: ANN001, ANN205
+        def preprocess_func(q):
             return q.split()
 
         vectorizer = _Vec()
@@ -65,7 +65,7 @@ async def test_bm25s_adapter_uses_scored_path():
     from core.retriever_factory import search_bm25_with_scores
 
     class _Idx:
-        def get_scores(self, tokens):  # noqa: ANN001, ANN202
+        def get_scores(self, tokens):
             assert tokens  # tokenizer produced non-empty tokens
             return [2.0, 5.0, 1.0]
 
