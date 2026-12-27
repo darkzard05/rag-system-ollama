@@ -18,11 +18,15 @@ from collections.abc import Callable
 from typing import Any, Literal, cast
 
 import numpy as np
-import xxhash
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 
 from common.constants import ChunkingConstants
+from common.embedding_cache import (
+    embedding_cache_key,
+    embedding_cache_payload,
+    normalize_embedding_text,
+)
 from common.identity import stable_instance_identity
 from common.similarity import cosine_similarity
 from core.model_identity import model_identity
@@ -122,7 +126,8 @@ class EmbeddingBasedSemanticChunker:
         )
 
         # [최적화] 모델 식별을 위한 이름 추출 (Ollama 및 HuggingFace 지원 강화)
-        # 모델명은 항상 문자열이어야 하므로 (emb:{model}:{hash} 캐시 키) cast로 보장.
+        # 모델명은 항상 문자열이어야 하므로 (common.embedding_cache 키 스키마의
+        # 네임스페이스 칸) cast로 보장.
         # Nameless embedders get a per-instance namespace instead of a
         # shared "default_model"/None bucket (round-6 interrogate pin):
         # with a shared CacheManager two distinct nameless embedders would
@@ -484,7 +489,8 @@ class EmbeddingBasedSemanticChunker:
         newly_embedded: list[tuple[int, str, np.ndarray]] = []
 
         # 1. 정제 및 캐시 확인 (중복 제거 후 gather 병렬 조회)
-        norm_texts: list[str] = [" ".join(text.split()) for text in texts]
+        # 키 스키마(정규화+해시)는 common.embedding_cache 오너만 결정한다.
+        norm_texts: list[str] = [normalize_embedding_text(text) for text in texts]
         norm_to_indices: dict[str, list[int]] = {}
         unique_norms: list[str] = []
         for i, norm_text in enumerate(norm_texts):
@@ -493,7 +499,7 @@ class EmbeddingBasedSemanticChunker:
                 unique_norms.append(norm_text)
             norm_to_indices[norm_text].append(i)
         norm_to_key: dict[str, str] = {
-            norm_text: f"emb:{self.model_name}:{xxhash.xxh64(norm_text.encode()).hexdigest()}"
+            norm_text: embedding_cache_key(self.model_name, norm_text)
             for norm_text in unique_norms
         }
 
@@ -596,8 +602,10 @@ class EmbeddingBasedSemanticChunker:
             # [수정] 모든 배치 성공 후 단일 wait_for + gather 병렬 배치 저장
             # (순차 per-item wait_for는 miss가 많을수록 t_embed 지배 → 1회로 축소)
             # P1: CacheBackedEmbeddings 패턴 — 저장 키도 조회와 동일하게
-            # 정규화(" ".join(split))한다. 기존에는 조회는 정규화 키,
-            # 저장은 원문 키라 공백 차이만으로 영구 miss가 발생했다.
+            # 정규화한다. 기존에는 조회는 정규화 키, 저장은 원문 키라 공백
+            # 차이만으로 영구 miss가 발생했다. 정규화와 키 파생은 이제
+            # common.embedding_cache 오너가 한 곳에서 결정한다 (P1 형태의
+            # 조회/저장 키 갈라짐은 구조적으로 불가능).
             #
             # [최적화-04] 청킹 중 문장 단위 임베딩은 L1 메모리 캐시에만 저장한다.
             # persist_to_disk=True는 문장마다 개별 .cache/.cache.meta 파일을 쓰고
@@ -608,14 +616,15 @@ class EmbeddingBasedSemanticChunker:
             # file_hash 캐시 히트) 문장 임베딩의 중복 디스크 저장은 불필요하다.
             try:
                 unique_new = {
-                    " ".join(text.split()): vec for _, text, vec in newly_embedded
+                    normalize_embedding_text(text): vec
+                    for _, text, vec in newly_embedded
                 }
                 await asyncio.wait_for(
                     asyncio.gather(
                         *(
                             self.cache_manager.set(
-                                f"emb:{self.model_name}:{xxhash.xxh64(t.encode()).hexdigest()}",
-                                {"vector": v.tolist(), "cache_version": "1.0"},
+                                embedding_cache_key(self.model_name, t),
+                                embedding_cache_payload(v.tolist()),
                                 persist_to_disk=False,
                             )
                             for t, v in unique_new.items()
@@ -705,7 +714,7 @@ class EmbeddingBasedSemanticChunker:
 
     async def _reembed_single(self, text: str, expected_dim: int) -> np.ndarray:
         """차원 불일치/None 캐시 벡터에 대해 해당 텍스트를 재임베딩하여 복구합니다."""
-        norm_text = " ".join(text.split())
+        norm_text = normalize_embedding_text(text)
         try:
             from core.resource_manager import get_resource_manager
 
@@ -732,13 +741,11 @@ class EmbeddingBasedSemanticChunker:
                 f"got: {vec_np.shape})."
             )
 
-        cache_key = (
-            f"emb:{self.model_name}:{xxhash.xxh64(norm_text.encode()).hexdigest()}"
-        )
+        cache_key = embedding_cache_key(self.model_name, norm_text)
         await asyncio.wait_for(
             self.cache_manager.set(
                 cache_key,
-                {"vector": vec_np.tolist(), "cache_version": "1.0"},
+                embedding_cache_payload(vec_np.tolist()),
                 persist_to_disk=True,
             ),
             timeout=30.0,

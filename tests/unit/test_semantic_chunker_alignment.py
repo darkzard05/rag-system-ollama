@@ -8,9 +8,9 @@ Bug A: ``_get_embeddings``가 차원 불일치/None 캐시 벡터를 제거(drop
 
 import numpy as np
 import pytest
-import xxhash
 from langchain_core.embeddings import FakeEmbeddings
 
+from common.embedding_cache import embedding_cache_key
 from core.semantic_chunker import EmbeddingBasedSemanticChunker
 
 SENTENCES = [
@@ -40,8 +40,9 @@ class PoisonedCacheManager:
 
 
 def _emb_key(model_name: str, text: str) -> str:
-    norm_text = " ".join(text.split())
-    return f"emb:{model_name}:{xxhash.xxh64(norm_text.encode()).hexdigest()}"
+    # 스키마 오너를 직접 사용한다: 테스트 측 재구현이 프로덕션 스키마와
+    # 어긋나면 조용한 miss(테스트 무의미화)가 생기므로 재구현을 금지한다.
+    return embedding_cache_key(model_name, text)
 
 
 def _make_chunker(

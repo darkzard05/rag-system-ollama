@@ -28,6 +28,7 @@ from common.config import (
     OLLAMA_BASE_URL,
     is_test_env,
 )
+from common.embedding_cache import normalize_embedding_text
 from common.exceptions import EmbeddingModelError
 from common.system_pressure import eviction_allowed
 from core._loaders import (  # noqa: F401 — re-exports for backward compat
@@ -521,8 +522,12 @@ class MemoizingEmbedding(Embeddings):
 
     @staticmethod
     def _norm_key(text: str) -> str:
-        """CacheBackedEmbeddings 패턴: 공백 정규화 키로 경미한 변형을 합친다."""
-        return " ".join(text.split())
+        """CacheBackedEmbeddings 패턴: 공백 정규화 키로 경미한 변형을 합친다.
+
+        정규화는 임베딩 캐시 키 오너(``common.embedding_cache``)에 위임한다 —
+        조회/저장 키가 갈라져 영구 miss가 나는 P1 형태의 재발 차단.
+        """
+        return normalize_embedding_text(text)
 
     def embed_query(self, text: str) -> list[float]:
         """단일-flight 메모이징 쿼리 임베딩.

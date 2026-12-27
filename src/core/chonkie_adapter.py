@@ -6,8 +6,8 @@ section body to chonkie, then re-attach ``current_section``/``section_path``
 metadata so downstream (retrieval/citations) keeps working unchanged.
 
 Embedding: project Ollama ``nomic-embed-text-v2-moe`` wrapped in chonkie's
-``BaseEmbeddings`` with L3 disk-cache passthrough (same
-``emb:{model}:{xxh64}`` key scheme as ``core.semantic_chunker``).
+``BaseEmbeddings`` with L3 disk-cache passthrough (cache entry schema is
+owned by ``common.embedding_cache``, shared with ``core.semantic_chunker``).
 ``minishlab/potion-base-32M`` is the fallback when Ollama is unavailable.
 """
 
@@ -18,9 +18,13 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import xxhash
 from langchain_core.documents import Document
 
+from common.embedding_cache import (
+    embedding_cache_key,
+    embedding_cache_payload,
+    normalize_embedding_text,
+)
 from common.text_utils import split_by_headers
 
 logger = logging.getLogger(__name__)
@@ -69,7 +73,8 @@ class OllamaV2MoeEmbeddings:
         self._dim: int | None = None
 
     def _key(self, norm_text: str) -> str:
-        return f"emb:{self.model_name}:{xxhash.xxh64(norm_text.encode()).hexdigest()}"
+        # 스키마 오너 위임: common.embedding_cache 가 키 파생의 유일한 결정자.
+        return embedding_cache_key(self.model_name, norm_text)
 
     @staticmethod
     def _as_vector(raw: Any) -> np.ndarray | None:
@@ -82,7 +87,7 @@ class OllamaV2MoeEmbeddings:
 
     def embed_batch(self, texts: list[str]) -> list[np.ndarray]:
         """Embed a batch with L3 lookup + single-request miss fill."""
-        norms = [" ".join(t.split()) for t in texts]
+        norms = [normalize_embedding_text(t) for t in texts]
         results: list[np.ndarray | None] = [None] * len(texts)
         missing: list[str] = []
         missing_idx: list[int] = []
@@ -109,7 +114,7 @@ class OllamaV2MoeEmbeddings:
                 try:
                     self._bridge.set_sync(
                         self._key(norm),
-                        {"vector": arr.tolist(), "cache_version": "1.0"},
+                        embedding_cache_payload(arr.tolist()),
                     )
                 except Exception as e:
                     logger.debug(f"[chonkie] L3 cache store skipped: {e}")

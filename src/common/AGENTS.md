@@ -13,6 +13,7 @@ Shared utilities, configuration management, and resilience patterns for the RAG 
 - `resilience.py`: Resilience patterns for external calls (`CircuitBreaker`).
 - `async_worker.py`: Async task executor replacing `nest_asyncio`.
 - `ranking.py`: Shared ranking/score helpers — `top_k_indices` (stable top-k) and `safe_score` (the only malformed score/confidence coercion owner).
+- `embedding_cache.py`: The only owner of the embedding cache entry schema — `embedding_cache_key` (`emb:{model}:{xxh64}`, normalizes internally), `normalize_embedding_text`, `embedding_cache_payload`, `CACHE_VERSION`. Never hand-write an `emb:` key f-string elsewhere; gate: `tests/unit/test_embedding_cache_schema_gate.py`.
 
 ## WHERE TO LOOK
 | Task | File | Notes |
