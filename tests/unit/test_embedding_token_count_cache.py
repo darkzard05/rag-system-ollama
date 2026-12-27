@@ -10,7 +10,6 @@ swap must invalidate the cache instead of leaking stale counts.
 from __future__ import annotations
 
 import threading
-import time
 from typing import Any
 
 from core import chunking
@@ -82,15 +81,22 @@ def test_stale_capture_cannot_roll_back_completed_swap(monkeypatch):
             self.calls.append(list(texts))
             return {"input_ids": [[0] * (len(t) * self.per_char) for t in texts]}
 
-    chunking._token_count_cache.clear()
-    chunking._token_count_cache_tokenizer = None  # type: ignore[attr-defined]
-    chunking._token_capture_generation = 0  # type: ignore[attr-defined]
+    # Globals are patched (not mutated in place) so the test restores them —
+    # a direct clear/rebind leaked cache state into later tests (isolation
+    # class: same as the thread-shared key namespace fixed in 3992d3d).
+    monkeypatch.setattr(chunking, "_token_count_cache", {})
+    monkeypatch.setattr(chunking, "_token_count_cache_tokenizer", None)  # type: ignore[attr-defined]
+    monkeypatch.setattr(chunking, "_token_capture_generation", 0)  # type: ignore[attr-defined]
     t_a, t_b = FastTok(1), FastTok(3)
     delay = threading.Event()
+    in_factory = threading.Event()
     state = {"mode": "A"}
 
     def fake_hf() -> Any:
         if state["mode"] == "A":
+            # Deterministic handoff: the main thread waits until the stale
+            # thread is INSIDE the factory, instead of guessing with sleep.
+            in_factory.set()
             delay.wait(timeout=5)
             return t_a
         return t_b
@@ -103,7 +109,7 @@ def test_stale_capture_cannot_roll_back_completed_swap(monkeypatch):
 
     thread = threading.Thread(target=call_a)
     thread.start()
-    time.sleep(0.3)
+    assert in_factory.wait(timeout=5), "stale thread never reached the factory"
     state["mode"] = "B"
     assert chunking._embedding_token_counts(["hello"]) == [15]
     assert chunking._token_count_cache_tokenizer is t_b  # type: ignore[attr-defined]

@@ -17,13 +17,9 @@ import src.api.api_server as api
 
 from api import _deps as deps
 
-
-@pytest.fixture(autouse=True)
-def _reset_ownership_registry():
-    """모듈 레벨 소유권 레지스트리를 테스트 간 격리합니다."""
-    yield
-    api._session_owners.clear()
-    api._file_owners.clear()
+# Registry isolation is owned by tests/unit/conftest.py
+# (_clear_ownership_registries_per_test) so every test file — not just this
+# one — starts from empty registries. Do not re-add a local fixture.
 
 
 def test_stale_session_owner_swept():

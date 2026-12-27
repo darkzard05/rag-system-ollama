@@ -75,6 +75,33 @@ def _clear_prewarm_registries_per_test():
     _clear_prewarm_registries()
 
 
+def _clear_ownership_registries() -> None:
+    """Clear the API ownership registries between tests.
+
+    ``api._session_owners`` / ``api._file_owners`` are the same dict objects
+    as ``api._deps``' (imported by reference), so clearing via ``_deps``
+    covers both namespaces. Test files used to clear only some registries in
+    ad-hoc teardown fixtures; leftover bindings made unrelated auth tests
+    order-dependent (same class as the prewarm tombstone leak above).
+    """
+    try:
+        from api import _deps as _deps_mod
+    except Exception:  # pragma: no cover - import-light tests stay light
+        return
+    _deps_mod._session_owners.clear()
+    _deps_mod._file_owners.clear()
+    _deps_mod._pending_file_binds.clear()
+
+
+@pytest.fixture(autouse=True)
+def _clear_ownership_registries_per_test():
+    """격리: 테스트 간 API 소유권 레지스트리(_session_owners/_file_owners/
+    _pending_file_binds) 누수 차단."""
+    _clear_ownership_registries()
+    yield
+    _clear_ownership_registries()
+
+
 @pytest.fixture(autouse=True)
 def _clear_memo_instances_per_test():
     """격리: 테스트 간 메모이 래퍼(_memo_instances) 상태 누수 차단.
