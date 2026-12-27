@@ -66,13 +66,24 @@ def pdf_storage(tmp_path: Path) -> Path:
         yield tmp_path
 
 
-def _upload(session_id: str):
-    """무거운 리소스(RAGSystem, embedder)를 모킹하여 업로드를 수행합니다."""
+def _upload(session_id: str, pdf_bytes: bytes | None = None):
+    """무거운 리소스(RAGSystem, embedder)를 모킹하여 업로드를 수행합니다.
+
+    ``pdf_bytes`` 를 생략하면 새 최소 PDF를 생성한다. 공유 파일 시나리오에서는
+    반드시 동일 바이트를 사용해야 한다 — pymupdf PDF는 생성 타임스탬프를
+    embed하므로 호출마다 해시가 달라져 "동일 콘텐츠 공유" 전제가 깨진다.
+    """
     mock_rag_system = MagicMock()
     mock_rag_system.return_value.build_pipeline = AsyncMock(
         return_value=("인덱싱 완료", False)
     )
-    pdf = {"file": ("test.pdf", io.BytesIO(_minimal_pdf_bytes()), "application/pdf")}
+    pdf = {
+        "file": (
+            "test.pdf",
+            io.BytesIO(pdf_bytes or _minimal_pdf_bytes()),
+            "application/pdf",
+        )
+    }
     with (
         patch("src.api.api_server.RAGSystem", mock_rag_system),
         patch(
@@ -112,6 +123,68 @@ def test_uploaded_pdf_servable_after_upload(pdf_storage: Path):
     pdf_resp = client.get(f"/api/v1/pdf/{file_hash}")
     assert pdf_resp.status_code == 200
     assert pdf_resp.headers["content-type"].startswith("application/pdf")
+
+
+def test_rejected_upload_preserves_shared_library_file(pdf_storage: Path):
+    """빌드 실패 업로드가 보관 중인 라이브러리 파일을 삭제하면 안 된다.
+
+    f3275fc 계약: 업로드 신원(pdf_file_path + pdf_library_path)은 빌드 전에
+    게시된다. 빌드가 실패해도 신원이 게시되어 있으므로 세션 정리 시
+    pdf_library_path 마커가 살아남고 content-addressed 라이브러리 파일이
+    보존된다.
+
+    수정 전 결함 경로: 빌드 후 게시 → 빌드 실패 시 PipelineBuilder의
+    speculative commit이 남긴 pdf_file_path만 있고 pdf_library_path 없이
+    세션이 정리된다. 다른 세션의 live 참조 보호(_delete_session_locked의
+    remaining_paths 검사)는 이전 세션이 이미 TTL/삭제로 사라진 상태에서는
+    동작하지 않으므로, 30일 보관 중인 파일이 삭제된다. 이 테스트는 첫
+    세션을 먼저 정리해 그 상태를 재현한다.
+
+    실제 RAGSystem/PipelineBuilder를 통과시킨다: _build_impl만 실패로
+    교체해야 speculative commit(빌드 시작 전 file_hash/pdf_file_path 커밋)이
+    실제로 발생한다. RAGSystem 통째 모킹은 이 경로를 우회해 회귀를 놓친다.
+    또한 두 업로드는 반드시 동일 바이트를 써야 한다 — pymupdf PDF는 호출마다
+    해시가 달라져 공유 전제가 깨진다.
+    """
+    from common.exceptions import VectorStoreError
+    from core.pipeline_builder import PipelineBuilder
+
+    # 동일 바이트를 한 번만 생성해 두 업로드가 공유한다 (해시 동일성 전제).
+    shared_bytes = _minimal_pdf_bytes()
+
+    # 첫 업로드 성공: 공유 라이브러리 파일 생성 + 소유자 바인딩.
+    resp1 = _upload("lib-owner-sess", pdf_bytes=shared_bytes)
+    assert resp1.status_code == 200, resp1.text
+    file_hash = resp1.json()["file_hash"]
+    lib_file = pdf_storage / f"{file_hash}.pdf"
+    assert lib_file.exists()
+
+    # 첫 세션을 먼저 정리(TTL/만료 semantics): 라이브러리는 마커로 보존되지만
+    # live-session 참조 보호는 이 시점부터 사라진다.
+    assert SessionManager.delete_session("lib-owner-sess") is True
+    assert lib_file.exists()
+
+    # 동일 바이트 재업로드, 실제 빌드 경로에서 인덱싱 실패.
+    async def failing_impl(self, *args, **kwargs):
+        raise VectorStoreError("index failed")
+
+    pdf = {"file": ("test.pdf", io.BytesIO(shared_bytes), "application/pdf")}
+    with (
+        patch.object(PipelineBuilder, "_build_impl", failing_impl),
+        patch(
+            "src.core.resource_manager.ResourceManager.get_embedder_for_session",
+            new_callable=AsyncMock,
+        ),
+    ):
+        resp2 = client.post(
+            "/api/v1/upload",
+            files=pdf,
+            data={"session_id": "rejected-sess"},
+        )
+    assert resp2.status_code == 500, resp2.text
+
+    # 보관 중인 라이브러리 파일은 살아남아야 한다 (세션 정리가 삭제하지 않음).
+    assert lib_file.exists()
 
 
 def test_library_sweep_removes_expired_files(tmp_path: Path):
