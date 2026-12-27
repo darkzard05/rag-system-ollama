@@ -253,6 +253,35 @@ def _authorize_session(session_id: str, user_id: str) -> None:
         )
 
 
+def _authorize_read(session_id: str, user_id: str, srv: Any) -> None:
+    """Read-only session authorization preamble — the single supported path.
+
+    validate → reject-foreign-owner → 404-when-missing → authorize, in that
+    order, and never claims: a read does not reserve a session id. The
+    sequence used to be copy-pasted per read endpoint (``delete_session``
+    inline plus a ``routes_session._authorize_read`` copy whose docstring
+    said it followed delete_session), so every ordering fix — the
+    403-before-404 existence-oracle rule and the no-claim rule — had to land
+    twice and could drift (session-authorization class: ``e2ce863``,
+    ``b538621``, ``3bbe9f0``/``4d10aa2``, ``012f644``).
+
+    ``srv`` is the caller's ``_app_server_module()`` result so each route
+    module keeps patching the server namespace in its own tests.
+    """
+    _validate_session_id(session_id)
+    # Ownership is a boundary guard: reject a foreign binding before any
+    # existence lookup, otherwise 403 vs 404 reveals whether an id exists.
+    # This check does not claim the id, so a missing session stays unclaimed.
+    _reject_foreign_session_owner(session_id, user_id)
+    # Resolve the session before claiming it. A read of a missing id must
+    # return 404 without reserving that id for the caller.
+    if not srv.SessionManager.session_exists(session_id):
+        raise HTTPException(status_code=404, detail="세션을 찾을 수 없습니다.")
+    # Authorize without claiming; the session already exists, so an unbound
+    # live session stays denied and a missing id was rejected above.
+    _authorize_session(session_id, user_id)
+
+
 def _validate_session_id(session_id: str) -> None:
     """세션 ID 입력 경계 검증 (빈 값·과도한 길이 거부).
 

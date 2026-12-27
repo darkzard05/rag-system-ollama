@@ -8,8 +8,9 @@ even carried "same as query_rag" comments), so every ordering fix — the
 to land twice and could drift between the handlers.
 ``_prepare_query_session`` is now the only path for the query handlers;
 this gate fails any direct use of the sequence steps inside
-``query_rag``/``stream_query_rag`` (``delete_session`` runs a different
-read-only sequence and is intentionally out of scope).
+``query_rag``/``stream_query_rag``. (``delete_session`` authorizes through
+the shared read-only preamble owned by ``_deps._authorize_read`` — see
+``test_readonly_auth_owner_gate.py`` — and is out of scope here.)
 """
 
 from __future__ import annotations

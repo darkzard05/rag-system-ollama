@@ -7,7 +7,7 @@ Provides external access to RAG capabilities via a FastAPI server with REST endp
 - `api_server.py`: Main FastAPI application, REST endpoints, auth bootstrap, PDF library, ownership registry.
 - `schemas.py`: Pydantic models for request/response validation.
 - `streaming_handler.py`: SSE (Server-Sent Events) management for real-time streaming.
-- `routes_session.py`: Read-only session introspection (documents/messages/build-progress) + model catalog; follows the read-only authorization preamble (never claims ownership).
+- `routes_session.py`: Read-only session introspection (documents/messages/build-progress) + model catalog; authorizes through `_deps._authorize_read` (never claims ownership).
 
 ## ENDPOINTS
 | Method | Path | Auth | Description |
@@ -39,8 +39,10 @@ Provides external access to RAG capabilities via a FastAPI server with REST endp
 - Use Pydantic for all request/response validation.
 - Use `StreamingResponse` for long-running RAG queries.
 - All endpoints except `login`/`health` require authentication via `verify_token` (JWT or API key).
+- Read-only session endpoints authorize through `_deps._authorize_read(session_id, user_id, srv)` — the single owner of the validate → reject-foreign → 404-when-missing → authorize preamble (never claims). Pass the handler's `_app_server_module()` result as `srv` so per-module test patching survives. Gate: `tests/unit/test_readonly_auth_owner_gate.py`.
 
 ## ANTI-PATTERNS
 - Do not put business logic in `api_server.py`; delegate to `core/`.
 - Do not bypass `AuthenticationManager` for any endpoint.
+- Do not re-derive the read-only authorization preamble (or call `_reject_foreign_session_owner` directly) in a route module; every copy drifts from the 403-before-404 oracle rule and the no-claim rule.
 - Avoid long-running synchronous tasks in FastAPI endpoints; use `async` and `StreamingResponse`.
