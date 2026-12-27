@@ -86,10 +86,14 @@ def test_huggingface_loader_silences_before_transformers_import() -> None:
             silencer_idx = next(
                 (i for i, s in enumerate(stmts) if _is_silencer(s)), None
             )
-            assert silencer_idx is not None and silencer_idx < hf_idx, (
+            assert silencer_idx is not None, (
                 "silence_transformers_auto_docstring() must be a sequential "
                 "statement in the same block before the langchain_huggingface "
                 "import (not a dead branch earlier in the file)"
+            )
+            assert silencer_idx < hf_idx, (
+                "silence_transformers_auto_docstring() must run before the "
+                "langchain_huggingface import in the same block"
             )
     assert found, "langchain_huggingface import site not found in model_loader.py"
 

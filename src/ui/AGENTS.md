@@ -42,3 +42,4 @@ Streamlit-based frontend orchestration for the RAG system, managing the two-colu
 - **UI Logic in Core**: Keep all Streamlit-specific code within `src/ui/`.
 - **Nested fragments**: `@st.fragment` cannot contain another `@st.fragment` — inline helper functions.
 - **Bespoke HTML chrome**: Use native `st.status`, `st.expander`, `st.caption`, `st.popover` instead of custom HTML/CSS.
+- **Bypassing `_emit_done`**: every stream-runner exit path must funnel through the `_emit_done` owner (`_done_once`-guarded); a bare `q.put(("done", ...))` or a return outside the done-emitting finally is a silent-hang regression (the `05886c1` shape). `tests/unit/test_streaming_done_guarantee.py` AST-pins the structure and behavior-pins exactly-one done through the real queue path.

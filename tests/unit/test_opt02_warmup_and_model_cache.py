@@ -13,9 +13,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-import src.main as main_module
-
 import core._loaders as loaders
+import src.main as main_module
 
 
 def _reset_models_cache() -> None:
