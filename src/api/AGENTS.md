@@ -40,6 +40,7 @@ Provides external access to RAG capabilities via a FastAPI server with REST endp
 - Use `StreamingResponse` for long-running RAG queries.
 - All endpoints except `login`/`health` require authentication via `verify_token` (JWT or API key).
 - Read-only session endpoints authorize through `_deps._authorize_read(session_id, user_id, srv)` — the single owner of the validate → reject-foreign → 404-when-missing → authorize preamble (never claims). Pass the handler's `_app_server_module()` result as `srv` so per-module test patching survives. Gate: `tests/unit/test_readonly_auth_owner_gate.py`.
+- Route/schema changes regenerate `docs/api/openapi.json` with `python scripts/maintenance/export_openapi.py` in the same commit; `tests/unit/test_openapi_drift_gate.py` byte-compares the committed spec against the live app schema on every unit run.
 
 ## ANTI-PATTERNS
 - Do not put business logic in `api_server.py`; delegate to `core/`.

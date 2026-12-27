@@ -29,14 +29,24 @@ from api.api_server import app
 OUTPUT_PATH = ROOT_DIR / "docs" / "api" / "openapi.json"
 
 
+def render_openapi_text() -> str:
+    """앱 스키마 -> 커밋된 바이트와 동일한 결정론적 스펙 텍스트 (단일 생성자).
+
+    게이트(tests/unit/test_openapi_drift_gate.py)가 이 함수를 그대로 호출해
+    커밋된 docs/api/openapi.json과 비교하므로 직렬화 계약이 스크립트와
+    게이트 사이에서 갈라지지 않는다.
+    """
+    openapi_schema = app.openapi()
+    return json.dumps(openapi_schema, indent=2, ensure_ascii=False) + "\n"
+
+
 def export_openapi() -> None:
     """OpenAPI 스펙을 UTF-8 JSON(BOM 없음, LF)으로 OUTPUT_PATH에 직접 기록합니다.
 
     ``print`` 후 셸 리디렉션 대신 파일에 직접 써서 인코딩을 결정론적으로 만든다.
     """
-    openapi_schema = app.openapi()
-    text = json.dumps(openapi_schema, indent=2, ensure_ascii=False)
-    OUTPUT_PATH.write_bytes((text + "\n").encode("utf-8"))
+    text = render_openapi_text()
+    OUTPUT_PATH.write_bytes(text.encode("utf-8"))
     print(f"wrote {OUTPUT_PATH} ({len(text)} chars, UTF-8)")
 
 

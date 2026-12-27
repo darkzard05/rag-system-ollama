@@ -872,13 +872,15 @@
           },
           "ollama_reachable": {
             "type": "boolean",
-            "title": "Ollama Reachable",
-            "default": true
+            "title": "Ollama Reachable"
           }
         },
         "type": "object",
+        "required": [
+          "ollama_reachable"
+        ],
         "title": "ModelListResponse",
-        "description": "Ollama 모델 목록 응답."
+        "description": "Ollama 모델 목록 응답.\n\nollama_reachable은 기본값이 없다: verdict는 live probe에서 와야 하며,\n\"모르므로 up\"으로 직렬화되는 와이어 기본값은 금지된다\n(GATE: tests/unit/test_settings_reachability_gate.py)."
       },
       "QueryRequest": {
         "properties": {
