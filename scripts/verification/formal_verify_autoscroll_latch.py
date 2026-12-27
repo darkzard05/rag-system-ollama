@@ -53,7 +53,28 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 UI_PY = ROOT / "src" / "ui" / "ui.py"
 MAIN_CSS = ROOT / "src" / "ui" / "styles" / "main.css"
-SENTINEL_PY = ROOT / "src" / "ui" / "components" / "chat_autoscroll.py"
+SRC_UI_DIR = ROOT / "src" / "ui"
+
+# The one scroll writer: the smart-scroller JS embedded in ui.py's
+# inject_custom_css. A second writer races the latch and dies mid-stream
+# (AGENTS.md CHAT AUTO-SCROLL INVARIANTS). A future exception goes into
+# WRITER_EXCEPTIONS as {repo-relative path: reason + expiry}, never as a
+# silent skip.
+SCROLL_WRITER_OWNER = "src/ui/ui.py"
+WRITER_EXCEPTIONS: dict[str, str] = {}
+# `scrollTop =` assignments and programmatic scroll calls. `scrollTop ==`
+# comparisons do not match, and the `__lastScrollTop` dedupe baseline
+# (capital S) is not `scrollTop`.
+SCROLL_WRITE_RE = re.compile(
+    r"scrollTop\s*=(?!=)|\.scrollTo\(|\.scrollBy\(|\.scrollIntoView\("
+)
+# The base single-scroller rule's selector, matched exactly (the sticky-input
+# and iframe-collapse rules share the prefix but continue past the
+# stVerticalBlock, so fullmatch excludes them).
+_SCROLLER_SELECTOR_RE = re.compile(
+    r'\[data-testid="stMainBlockContainer"\]\s+'
+    r'\[data-testid="stColumn"\]:last-child\s*>\s*\[data-testid="stVerticalBlock"\]'
+)
 
 STICK = 8  # BOTTOM_STICK_PX, imported at src/ui/ui.py:120
 CLIENT_H = 400  # fixed viewport for the bounded model
@@ -140,12 +161,43 @@ def extract_js(source: str) -> str:
     return source[body_start:end]
 
 
+def _top_level_rules(css: str) -> list[tuple[str, str]]:
+    """Return ``(selector, body)`` for rules outside any ``@media`` block.
+
+    Comments are stripped first (they may contain braces). Rules nested in
+    ``@media`` are skipped: the base stylesheet rule is the one that must
+    carry the anchoring opt-out — the tablet ``@media`` rule repeats the
+    scroller selector without ``overflow-anchor`` because the base rule
+    applies at every width.
+    """
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    rules: list[tuple[str, str]] = []
+    i = 0
+    n = len(css)
+    while i < n:
+        brace = css.find("{", i)
+        if brace < 0:
+            break
+        selector = css[i:brace].strip()
+        depth = 1
+        j = brace + 1
+        while j < n and depth:
+            if css[j] == "{":
+                depth += 1
+            elif css[j] == "}":
+                depth -= 1
+            j += 1
+        if not selector.startswith("@"):
+            rules.append((selector, css[brace + 1 : j - 1]))
+        i = j
+    return rules
+
+
 def source_tether() -> list[str]:
     """Anchor every rule the model relies on to the real source text."""
     ui = UI_PY.read_text(encoding="utf-8")
     js = extract_js(ui)
     css = MAIN_CSS.read_text(encoding="utf-8")
-    sentinel = SENTINEL_PY.read_text(encoding="utf-8")
     failures: list[str] = []
 
     def require(name: str, pattern: str, text: str, count: int = 1) -> None:
@@ -253,16 +305,55 @@ def source_tether() -> list[str]:
         r"scrollToBottom\(false\);\s*\}\}",
         js,
     )
-    if not re.search(r"overflow-anchor:\s*none\s*;", css):
-        failures.append("css_anchor: `overflow-anchor: none` missing from main.css")
+    # Scope the anchoring opt-out to the base single-scroller rule: the old
+    # whole-file search stayed green when the desktop rule lost the
+    # declaration and only the mobile @media block kept it (Chromium
+    # anchoring then cancels the auto-follow yank on desktop, silently).
+    scroller_bodies = [
+        body
+        for selector, body in _top_level_rules(css)
+        if _SCROLLER_SELECTOR_RE.fullmatch(" ".join(selector.split()))
+    ]
+    if not scroller_bodies:
+        failures.append(
+            "css_anchor: base single-scroller rule (stMainBlockContainer "
+            "stColumn:last-child > stVerticalBlock) not found in main.css"
+        )
+    elif not any(
+        re.search(r"overflow-anchor:\s*none\s*;", body) for body in scroller_bodies
+    ):
+        failures.append(
+            "css_anchor: single-scroller rule missing `overflow-anchor: none`; "
+            "Chromium scroll anchoring adjusts scrollTop on its own during "
+            "streaming and cancels the auto-follow yank"
+        )
     if re.search(r"overflow-anchor:\s*none\s*!important", css):
         failures.append(
             "css_anchor: `!important` must not be added to `overflow-anchor: none`"
         )
-    if re.search(r"scrollTop\s*=", sentinel):
-        failures.append(
-            "observe_only_sentinel: chat_autoscroll.py must not write scrollTop"
-        )
+
+    # Single writer, scanned across the whole UI tree: the old check only
+    # looked at the probe file and only at `scrollTop =`, so a scrollTo()
+    # writer in any other component passed. A second writer races the latch
+    # and dies mid-stream (AGENTS.md CHAT AUTO-SCROLL INVARIANTS). The owner
+    # file is exempt by identity; a future exception goes into
+    # WRITER_EXCEPTIONS with a reason, never as a silent skip.
+    for path in sorted(SRC_UI_DIR.rglob("*.py")):
+        if path == UI_PY:
+            continue
+        try:
+            rel = path.relative_to(ROOT).as_posix()
+        except ValueError:
+            rel = path.as_posix()
+        if rel == SCROLL_WRITER_OWNER or rel in WRITER_EXCEPTIONS:
+            continue
+        text = path.read_text(encoding="utf-8")
+        for match in SCROLL_WRITE_RE.finditer(text):
+            failures.append(
+                f"single_writer_scan: {rel} writes a scroll position "
+                f"({match.group(0).strip()!r}); the only writer is the "
+                f"{SCROLL_WRITER_OWNER} smart scroller"
+            )
     return failures
 
 

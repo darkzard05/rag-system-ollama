@@ -94,9 +94,15 @@ rag-system-ollama/
   `stVerticalBlock`. With a PDF loaded the main block holds 5 `stColumn` nodes,
   so `:last-child` lands on a gutter sliver whose `scrollHeight === clientHeight`
   and every scroll is a no-op.
-- **Testing**: assert scroll behavior only after forcing real overflow
-  (`scrollHeight > clientHeight`). If the column does not scroll, wheel events
-  are no-ops and the assertions pass vacuously.
+- **Testing**: `tests/unit/test_autoscroll_tether_gate.py` runs the formal
+  verifier's layers (source tether, bounded interleaving model, fault
+  injection) against the live `ui.py` / `main.css` / `chat_autoscroll.py` on
+  every unit run, so a scroll-write outside the owner, a dropped
+  `overflow-anchor: none` on the single-scroller rule, or a stale dedupe
+  baseline fails CI — not just a manual verifier run. Assert browser scroll
+  behavior only after forcing real overflow (`scrollHeight > clientHeight`).
+  If the column does not scroll, wheel events are no-ops and the assertions
+  pass vacuously.
 
 ## UNIQUE STYLES
 - **Reference-based Metadata Offloading**: Coordinates are stored in a separate cache to keep FAISS indices lean.
@@ -224,4 +230,5 @@ done
 | Generation-turn flag writes and turn refcounts are owned only by SessionManager | Stale workers cleared `is_generating_answer` for newer generations and concurrent turns shared one flag without refcounting; acquire/release/clear sequences were copied at each call site | `SessionManager.begin_generation_turn` / `finish_generation_turn` / `clear_generation_flags` own all flag transitions and `_active_turn_counts`; `tests/unit/test_generation_turn_ownership_gate.py` rejects direct `SessionManager.set` writes for generation flags and raw turn-counter methods/attrs outside `core/session/manager.py`, pins concurrent and reset behavior, and fails on real pre-fix revisions | Repeated fixes: `bf4e5c1`, `6bcce03`, `fd18fa1` (adjacent stale-generation guards: `276d446`, `bf9b923`); single-sourced in `befd529`. |
 | Abandoned speculative generation never writes the query cache | Speculative generate ran the full node including its tail cache write; when grade routed to transform, the discarded answer (generated from docs marked irrelevant) was persisted and replayed on the next identical query without retrieval, grade, or verification | The speculative task stashes cache-write kwargs on the task object and only the adopting generate node schedules the write once the answer is served; `tests/unit/test_speculative_cache_write_gate.py` proves abandoned tasks schedule no write and adopted tasks write the served answer once | Fixed in `085ee6b`; behavior gate added with the fix. |
 | App entry points set the KMP duplicate OpenMP guard before heavy imports | `faiss-cpu` and `torch` ship conflicting OpenMP runtimes; launching Streamlit/FastAPI without `KMP_DUPLICATE_LIB_OK=TRUE` set before heavy imports aborted the process with `OMP Error #15` on the first faiss search after torch init | `src/main.py` and `src/api/api_server.py` call `os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")` before importing streamlit/fastapi/torch/faiss or project packages; `tests/unit/test_omp_guard_gate.py` AST-checks both entry points and rejects the no-guard and guard-too-late pre-fix shapes | Fixed in `8b13c4e`; gate added with the fix. |
+| Chat autoscroll invariants are anchored to the live source and enforced on every unit run | The invariants live in JS embedded in `ui.py`, a CSS rule, and the observe-only probe; the formal verifier ran only via the manual skill, so a latch-breaking edit passed pytest + pre-push + CI. The class recurred five times (`f46662c` single-writer design, `c001def`/`58cd801` scroller cache + retry, `4c91f12` marker placement, `cf9a61f` yank baseline, `7553ec0` wheel baseline); each fix added its own tether rule after the bug shipped | `scripts/verification/formal_verify_autoscroll_latch.py` `source_tether()` is the single owner of the source contract (single scroll writer across `src/ui`, rule-scoped `overflow-anchor: none` on the single-scroller rule, dedupe-baseline freshness after yank/wheel-resume); `tests/unit/test_autoscroll_tether_gate.py` runs its layers A/B/C inside `pytest tests/unit` on every pre-push and in CI, and a second-writer exception goes in the verifier's `WRITER_EXCEPTIONS` with a reason | Proof: the gate rejects the real pre-fix sources — `cf9a61f^` (yank without baseline sync), `7553ec0^` (wheel-resume without baseline refresh), `f46662c^` (single-scroller rule without `overflow-anchor: none`) — and a reconstructed second scroll writer in the probe; the vacuous presence-only G3 check in `test_deepwork_p4_streaming_tail.py` was removed. |
 
