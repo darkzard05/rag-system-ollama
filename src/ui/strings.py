@@ -258,6 +258,14 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "build_cancelled_doc": "Document analysis cancelled.",
         "build_cancelled_async": "The background task was cancelled.",
         "build_error_generic": "An error occurred while analyzing the document. Check the file status and upload again.",
+        "build_started_fmt": "Analysis started for '{file_name}'",
+        "build_preparing_status": "Preparing analysis...",
+        "build_error_doc_analysis": "Error during document analysis",
+        "model_swap_switching": "Switching inference model...",
+        "model_swap_switched": "Inference model switched",
+        "model_swap_error": (
+            "An error occurred while changing the answer generation model."
+        ),
         "viewer_no_pdf": "No PDF to preview. Please upload a file from the sidebar.",
         # In-document navigation (components/viewer.py — TOC + search)
         "viewer_nav_label": "Browse",
@@ -488,6 +496,12 @@ UI_STRINGS: dict[str, dict[str, str]] = {
         "build_cancelled_doc": "문서 분석이 취소되었습니다.",
         "build_cancelled_async": "백그라운드 작업이 취소되었습니다.",
         "build_error_generic": "문서 분석 중 오류가 발생했습니다. 파일 상태를 확인하신 후 다시 업로드해 주세요.",
+        "build_started_fmt": "'{file_name}' 문서 분석을 시작했습니다.",
+        "build_preparing_status": "분석 준비 중...",
+        "build_error_doc_analysis": "문서 분석 중 오류가 발생했습니다.",
+        "model_swap_switching": "추론 모델을 전환하는 중...",
+        "model_swap_switched": "추론 모델이 전환되었습니다.",
+        "model_swap_error": "답변 생성 모델을 변경하는 중 오류가 발생했습니다.",
         "viewer_no_pdf": "미리볼 PDF가 없습니다. 사이드바에서 파일을 업로드해 주세요.",
         # 문서 내 내비게이션 (components/viewer.py — 목차 + 검색)
         "viewer_nav_label": "탐색",

@@ -393,11 +393,10 @@ class TestMainBackgroundTasks(unittest.TestCase):
         # 3. 검증
         messages = SessionManager.get_messages(session_id="test_session")
         # 어시스턴트 역할로 에러 메시지가 추가되어야 함 (현재 구현 기준)
-        # 새 스펙: 원시 예외 대신 정제된 사용자 안내 메시지가 기록된다.
-        assert any(
-            "답변 생성 모델을 변경하는 중 오류가 발생했습니다." in m["content"]
-            for m in messages
-        )
+        # 새 스펙: 원시 예외 대신 현재 로케일의 사용자 안내 메시지가 기록된다.
+        from ui.strings import t
+
+        assert any(t("model_swap_error") in m["content"] for m in messages)
 
     def test_bg_task_drains_remaining_on_cancelled_error(self):
         """CancelledError mid-iteration: _remaining flushed chunks land in queue before 'done'."""

@@ -1783,11 +1783,11 @@ async def _bg_rebuild_task(
         SessionManager.set("build_msg_id", build_msg_id, session_id=session_id)
         SessionManager.add_message(
             "system",
-            f"Analysis started for '{file_name}'",
+            t("build_started_fmt").format(file_name=file_name),
             msg_type="build_progress",
             msg_id=build_msg_id,
             progress=0,
-            status="Preparing analysis...",
+            status=t("build_preparing_status"),
             cancelable=True,
             logs=[],
             session_id=session_id,
@@ -1968,7 +1968,7 @@ async def _bg_rebuild_task(
         SessionManager.set("pdf_processed", False, session_id=session_id)
         SessionManager.add_message(
             "system",
-            "Error during document analysis",
+            t("build_error_doc_analysis"),
             msg_type="build_error",
             msg_id=build_msg_id,
             error=error_msg,
@@ -2029,7 +2029,7 @@ async def _bg_update_qa_chain(
         )
         try:
             SessionManager.add_status_log(
-                "Switching inference model...", session_id=session_id
+                t("model_swap_switching"), session_id=session_id
             )
             model_name = str(selected_model or DEFAULT_OLLAMA_MODEL)
             llm = load_llm(model_name)
@@ -2038,10 +2038,10 @@ async def _bg_update_qa_chain(
             SessionManager.set("llm", llm, session_id=session_id)
             SessionManager.set("llm_model_name", model_name, session_id=session_id)
             SessionManager.add_status_log(
-                "Inference model switched", session_id=session_id
+                t("model_swap_switched"), session_id=session_id
             )
         except Exception as e:
-            error_msg = "답변 생성 모델을 변경하는 중 오류가 발생했습니다."
+            error_msg = t("model_swap_error")
             logger.error(f"QA 업데이트 실패: {e}", exc_info=True)
             if _is_current_generation():
                 SessionManager.add_status_log(error_msg, session_id=session_id)
