@@ -8,9 +8,18 @@ dict — instance fields are not merged — so a hand-rolled dict that forgets
 runner, and pays a multi-second model reload on the next grade/generate call.
 
 All options dicts now come from ``core._loaders.generation_options`` through
-``core._loaders.bind_inference``. This gate fails any ``.bind(options=...)``
-call, any ``options={...}`` literal, any ``["options"] = {...}`` store, or any
-dict literal keyed ``num_ctx``/``num_predict`` in ``src/`` outside that owner.
+``core._loaders.bind_inference``. This gate fails any ``options=`` keyword
+argument on any call, any ``dict(num_ctx=...)``/``dict(options=...)``
+constructor, any ``["options"] = <value>`` store (any right-hand side), or any
+dict literal keyed ``num_ctx``/``num_predict``/``options`` in ``src/`` outside
+that owner.
+
+The scan was widened from the four originally shipped shapes after an audit
+found the bypasses an agent could take around a Dict-only check: the
+``dict(...)`` constructor form, an ``["options"] =`` store with a computed
+right-hand side, an ``options=`` keyword carrying a pre-built variable, and
+``bind(**{"options": ...})`` unpacking. None of these existed in ``src/`` at
+widening time — the widened scan still finds zero violations.
 """
 
 from __future__ import annotations
@@ -27,6 +36,9 @@ from core._loaders import bind_inference, generation_options
 _SRC_ROOT = pathlib.Path(__file__).resolve().parents[2] / "src"
 _OWNER = pathlib.Path("core") / "_loaders.py"
 _OPTIONS_KEYS = frozenset({"num_ctx", "num_predict"})
+# Dict-literal keys and dict()-constructor keywords that mean a hand-rolled
+# options payload: the two tuning keys plus the "options" bind field itself.
+_FORBIDDEN_KEYS = _OPTIONS_KEYS | {"options"}
 _USE_OWNER = "use core._loaders.bind_inference (options assembly is owned there)"
 
 
@@ -36,22 +48,27 @@ def _options_violations(source: str) -> list[str]:
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Call):
             func = node.func
-            attr = func.attr if isinstance(func, ast.Attribute) else None
+            # (1) Any options= keyword on any call — bind or not, literal or
+            # variable: the only supported path is bind_inference.
             for kw in node.keywords:
-                if kw.arg != "options":
-                    continue
-                if attr == "bind":
+                if kw.arg == "options":
                     problems.append(
-                        f"line {node.lineno}: .bind(options=...) — {_USE_OWNER}"
+                        f"line {node.lineno}: options= keyword argument — {_USE_OWNER}"
                     )
-                elif isinstance(kw.value, ast.Dict):
-                    problems.append(
-                        f"line {node.lineno}: options={{...}} argument — {_USE_OWNER}"
-                    )
+            # (2) dict(num_ctx=...) / dict(options=...) constructor form —
+            # the same payload as a dict literal, written to dodge it.
+            if isinstance(func, ast.Name) and func.id == "dict":
+                for kw in node.keywords:
+                    if kw.arg in _FORBIDDEN_KEYS:
+                        problems.append(
+                            f"line {node.lineno}: dict({kw.arg}=...) constructor — "
+                            f"{_USE_OWNER}"
+                        )
         elif isinstance(node, (ast.Assign, ast.AnnAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            if not isinstance(node.value, ast.Dict):
+            if getattr(node, "value", None) is None:
                 continue
+            # (3) Any ["options"] store, whatever the right-hand side.
             for target in targets:
                 if (
                     isinstance(target, ast.Subscript)
@@ -62,8 +79,10 @@ def _options_violations(source: str) -> list[str]:
                         f'line {node.lineno}: ["options"] dict store — {_USE_OWNER}'
                     )
         elif isinstance(node, ast.Dict):
+            # (4) Dict literals keyed num_ctx/num_predict/options — including
+            # the bind(**{"options": ...}) unpack shape.
             for key in node.keys:
-                if isinstance(key, ast.Constant) and key.value in _OPTIONS_KEYS:
+                if isinstance(key, ast.Constant) and key.value in _FORBIDDEN_KEYS:
                     problems.append(
                         f"line {node.lineno}: options dict keyed {key.value!r} — "
                         "use core._loaders.generation_options"
@@ -203,4 +222,22 @@ def test_gate_rejects_the_pre_fix_implementations() -> None:
         """
     )
     for source in (warmup, grade, condense, generate_subscript):
+        assert _options_violations(source), source
+
+
+def test_gate_rejects_the_widened_bypass_shapes() -> None:
+    """Every bypass around the original Dict-only check must fail."""
+    # dict() constructor form (no ast.Dict literal anywhere).
+    dict_ctor = "opts = dict(num_predict=256)\njson_llm = llm.bind(**opts)"
+    # ["options"] store with a computed right-hand side (not a Dict literal).
+    computed_store = textwrap.dedent("""
+        bind_kwargs: dict[str, Any] = {"response_format": {"type": "json_object"}}
+        bind_kwargs["options"] = build_preset(num_predict=256)
+        json_llm = llm.bind(**bind_kwargs)
+    """)
+    # options= keyword carrying a pre-built variable (not a Dict literal).
+    options_var = "json_llm = ChatOllama(model=m, options=preset_opts)"
+    # bind(**{"options": ...}) unpacking of a forbidden-keyed literal.
+    unpack_literal = 'json_llm = llm.bind(**{"options": {"num_predict": 1}})'
+    for source in (dict_ctor, computed_store, options_var, unpack_literal):
         assert _options_violations(source), source

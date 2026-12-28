@@ -16,8 +16,13 @@ and the UI status line dropped string scores while rendering ``nan``.
 
 1. ``float(...)`` over a score-key ``.get`` — directly or through a local
    name assigned from one (``raw = meta.get("score")`` + ``float(raw)``),
-2. a raw score-key ``.get`` stored under a ``"score"``/``"confidence"``
-   dict key without passing through ``safe_score``,
+2. a raw score-key ``.get`` stored under ANY score key (``score``,
+   ``rerank_score``, ``confidence``, ``aggregated_score``) without passing
+   through ``safe_score`` — the store-key list was widened from
+   ``score``/``confidence`` to every score key the gate knows: the same
+   raw-store mistake hides under the adjacent key names (a ``"rerank_score"``
+   or ``"aggregated_score"`` store is the same missing coercion), and the
+   widened scan finds zero current violations,
 3. a second ``safe_score``/``_safe_score`` definition outside the owner.
 
 Producers that convert their own freshly computed values
@@ -48,7 +53,9 @@ _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _OWNER = pathlib.Path("common/ranking.py")
 _OWNER_NAME = "safe_score"
 _SCORE_KEYS = frozenset({"score", "rerank_score", "confidence", "aggregated_score"})
-_STORE_KEYS = frozenset({"score", "confidence"})
+# Every score key is also a store key: a raw score lookup stored under any of
+# them without the owner is the same missing coercion, whatever it is named.
+_STORE_KEYS = _SCORE_KEYS
 
 
 def _is_score_get(node: ast.AST) -> bool:
@@ -437,3 +444,14 @@ def test_gate_rejects_the_surviving_hand_rolled_shapes() -> None:
 
     old_cache_store = '_cache_kwargs = {"confidence": result.get("confidence", 0.0)}'
     assert _score_violations(old_cache_store)
+
+
+def test_widened_store_keys_reject_adjacent_key_shapes() -> None:
+    """The raw-store class also hides under rerank_score/aggregated_score keys."""
+    old_rerank_store = 'item = {"rerank_score": meta.get("rerank_score", 0.0)}'
+    assert _score_violations(old_rerank_store), old_rerank_store
+    old_agg_store = 'out = {"aggregated_score": result.get("aggregated_score")}'
+    assert _score_violations(old_agg_store), old_agg_store
+    # Control: the same values stored under a non-score key are not stores of
+    # record-score payloads and stay unflagged (no over-broad taint).
+    assert _score_violations('note = {"label": meta.get("rerank_score", 0.0)}') == []
