@@ -22,7 +22,9 @@ GATE_REPORT = REPORTS_DIR / ("tail_gate_" + GATE_TIMESTAMP + ".md")
 
 def run_cmd(cmd):
     """Run command and return CompletedProcess."""
-    return subprocess.run(cmd, capture_output=True, text=True, cwd=REPO_ROOT)
+    return subprocess.run(
+        cmd, capture_output=True, text=True, encoding="utf-8", cwd=REPO_ROOT
+    )
 
 
 def _make_check(pass_val, check_name, detail):

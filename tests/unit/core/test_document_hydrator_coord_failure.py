@@ -67,8 +67,8 @@ def test_t3_failed_file_marked_and_other_files_processed(
     bad_path = str(tmp_path / "bad.pdf")
 
     # Create 2 files so ``os.path.exists`` checks in the hydrator pass.
-    open(good_path, "w").close()
-    open(bad_path, "w").close()
+    open(good_path, "w", encoding="utf-8").close()
+    open(bad_path, "w", encoding="utf-8").close()
 
     fake = _FakeCoordCache(fail_hash="bad_hash")
     monkeypatch.setattr(

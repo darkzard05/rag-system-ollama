@@ -67,6 +67,7 @@ def test_loaders_import_does_not_pull_langchain_ollama() -> None:
         cwd=repo_root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=120,
         check=False,
     )

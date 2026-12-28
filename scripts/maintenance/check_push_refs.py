@@ -20,6 +20,7 @@ def _rev_parse(spec: str) -> str | None:
             ["git", "rev-parse", "--verify", spec],
             capture_output=True,
             text=True,
+            encoding="utf-8",
             timeout=30,
             check=False,
         )

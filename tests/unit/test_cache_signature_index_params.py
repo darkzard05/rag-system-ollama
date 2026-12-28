@@ -257,10 +257,10 @@ def test_load_rejects_older_schema_version(tmp_path):
     # 저장된 VERSION.json의 schema_version을 구버전으로 다운그레이드하고,
     # 무결성 검증을 우회하기 위해 faiss_index 내 .meta를 제거한다 (스키마 검증만 격리).
     version_path = os.path.join(cache.faiss_index_path, "VERSION.json")
-    with open(version_path) as f:
+    with open(version_path, encoding="utf-8") as f:
         manifest = json.load(f)
     manifest["schema_version"] = 2
-    with open(version_path, "w") as f:
+    with open(version_path, "w", encoding="utf-8") as f:
         json.dump(manifest, f)
     for artifact in os.listdir(cache.faiss_index_path):
         meta_path = os.path.join(cache.faiss_index_path, artifact) + ".meta"

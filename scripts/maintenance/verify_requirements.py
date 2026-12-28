@@ -66,7 +66,13 @@ def _pip_dry_run(files, label, cross_windows=False):
         argv += ["-r", str(req_file)]
     try:
         result = subprocess.run(
-            argv, capture_output=True, text=True, timeout=240, check=False
+            argv,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=240,
+            check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         return [f"[Resolve] dry-run for {label} could not run: {exc}"]

@@ -78,7 +78,11 @@ def test_faiss_reconstruction_without_pickle(temp_cache_dir):
 
     from cache.vector_cache import CACHE_SCHEMA_VERSION
 
-    with open(os.path.join(cache.faiss_index_path, "VERSION.json"), "w") as _vf:
+    with open(
+        os.path.join(cache.faiss_index_path, "VERSION.json"),
+        "w",
+        encoding="utf-8",
+    ) as _vf:
         _json.dump(
             {
                 "faiss_version": faiss.__version__,

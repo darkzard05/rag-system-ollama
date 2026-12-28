@@ -137,7 +137,10 @@ def test_build_flashranker_download_extracts_zip_and_removes_archive(
 
     rm_module._build_flashranker("test-model")
 
-    assert (tmp_path / "test-model" / "inside.txt").read_text() == "hello"
+    assert (
+        (tmp_path / "test-model" / "inside.txt").read_text(encoding="utf-8")
+        == "hello"
+    )
     assert not (tmp_path / "test-model.zip").exists()
 
 

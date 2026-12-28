@@ -215,6 +215,7 @@ def test_pre_push_blocks_dirty_gate_files(tmp_path: Path) -> None:
         cwd=repo,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=False,
     )
     output = result.stdout + result.stderr
@@ -384,7 +385,12 @@ def test_pre_push_aborts_when_push_target_is_not_head(tmp_path: Path) -> None:
 
     def git(*args: str) -> str:
         result = subprocess.run(
-            ["git", *args], cwd=repo, check=True, capture_output=True, text=True
+            ["git", *args],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
         )
         return result.stdout.strip()
 
@@ -445,7 +451,12 @@ def test_pre_push_never_skips_gates_on_docs_only_range(tmp_path: Path) -> None:
 
     def git(*args: str) -> str:
         result = subprocess.run(
-            ["git", *args], cwd=repo, check=True, capture_output=True, text=True
+            ["git", *args],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
         )
         return result.stdout.strip()
 

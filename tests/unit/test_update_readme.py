@@ -119,6 +119,7 @@ def _run(root: Path, mode: str) -> subprocess.CompletedProcess[str]:
         [sys.executable, str(SCRIPT), mode, "--root", str(root)],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=False,
     )
 
@@ -206,7 +207,12 @@ def test_verdict_is_checkout_shape_independent(repo: Path, tmp_path: Path) -> No
 
     def git(root: Path, *args: str) -> None:
         subprocess.run(
-            ["git", *args], cwd=root, check=True, capture_output=True, text=True
+            ["git", *args],
+            cwd=root,
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
         )
 
     # git does not track empty dirs; src/ui must carry a file into clones.
@@ -223,6 +229,7 @@ def test_verdict_is_checkout_shape_independent(repo: Path, tmp_path: Path) -> No
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
     # Graft HEAD onto nothing: history-rewriting local state must not matter.
     head = subprocess.run(
@@ -231,6 +238,7 @@ def test_verdict_is_checkout_shape_independent(repo: Path, tmp_path: Path) -> No
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     ).stdout.strip()
     (shallow / ".git" / "info" / "grafts").write_text(head + "\n", encoding="utf-8")
 

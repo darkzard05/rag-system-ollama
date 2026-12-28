@@ -282,7 +282,7 @@ class TestMetadataIO:
         security_manager.save_cache_metadata(metadata_path, metadata)
 
         # JSON으로 직접 읽기
-        with open(metadata_path) as f:
+        with open(metadata_path, encoding="utf-8") as f:
             data = json.load(f)
 
         assert isinstance(data, dict)

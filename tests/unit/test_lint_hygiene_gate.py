@@ -67,6 +67,7 @@ def _run_ruff_on(
         [*_ruff(), "check", str(sample), "--isolated", "--select", select],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=False,
     )
 
@@ -99,6 +100,7 @@ def test_ruff_rejects_typed_except_pass_and_continue(tmp_path: Path) -> None:
             [*_ruff(), "check", str(sample), *base, "--select", "S110,S112"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
             check=False,
         )
         assert proc.returncode != 0 and code in (proc.stdout + proc.stderr)

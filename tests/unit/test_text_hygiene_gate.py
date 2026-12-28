@@ -360,6 +360,66 @@ def _open_calls_missing_encoding(source: str) -> list[int]:
     return missing
 
 
+_SUBPROCESS_TEXT_FUNCS = frozenset(
+    {"run", "check_output", "check_call", "call", "Popen"}
+)
+
+
+def _implicit_encoding_calls(source: str) -> list[tuple[int, str]]:
+    """Text I/O calls that inherit the platform-default encoding.
+
+    The same Windows locale-encoding bug class recurred three times for bare
+    ``open()`` (UTF-16 ``openapi.json`` in ``54a0ac0``, script write in
+    ``620040b``, ``vector_cache`` reads in ``753d4f0``), and the same implicit
+    default applies to ``Path.read_text``/``write_text`` and
+    ``subprocess(..., text=True)``. Returns ``(line, kind)`` pairs.
+    """
+    tree = ast.parse(source)
+    missing: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        has_encoding = any(kw.arg == "encoding" for kw in node.keywords)
+        if isinstance(func, ast.Name) and func.id == "open":
+            mode_arg: ast.expr | None = node.args[1] if len(node.args) >= 2 else None
+            for kw in node.keywords:
+                if kw.arg == "mode":
+                    mode_arg = kw.value
+            if (
+                isinstance(mode_arg, ast.Constant)
+                and isinstance(mode_arg.value, str)
+                and "b" in mode_arg.value
+            ):
+                continue
+            if not has_encoding and len(node.args) < 4:
+                missing.append((node.lineno, "open()"))
+            continue
+        if not isinstance(func, ast.Attribute):
+            continue
+        attr = func.attr
+        if attr == "read_text":
+            if not has_encoding and len(node.args) < 1:
+                missing.append((node.lineno, "read_text()"))
+            continue
+        if attr == "write_text":
+            if not has_encoding and len(node.args) < 2:
+                missing.append((node.lineno, "write_text()"))
+            continue
+        if attr in _SUBPROCESS_TEXT_FUNCS and isinstance(func.value, ast.Name):
+            if func.value.id != "subprocess":
+                continue
+            requests_text = any(
+                kw.arg in {"text", "universal_newlines"}
+                and isinstance(kw.value, ast.Constant)
+                and kw.value.value is True
+                for kw in node.keywords
+            )
+            if requests_text and not has_encoding:
+                missing.append((node.lineno, f"subprocess.{attr}(text=True)"))
+    return missing
+
+
 def test_tracked_text_files_are_utf8_without_bom() -> None:
     """Tracked source/docs/config files must be UTF-8 without BOM (54a0ac0)."""
     violations: list[str] = []
@@ -392,17 +452,23 @@ def test_utf8_gate_catches_pre_fix_utf16_openapi() -> None:
     assert _encoding_violation(raw) is not None
 
 
-def test_open_calls_specify_explicit_encoding() -> None:
-    """Text-mode ``open()`` calls in src/ and scripts/ must pass ``encoding=``."""
+def test_text_io_calls_specify_explicit_encoding() -> None:
+    """Text-mode file and subprocess I/O in src/, scripts/ and tests/ sets encoding=.
+
+    Covers bare ``open()``, ``Path.read_text``/``write_text`` and
+    ``subprocess(..., text=True)``; platform-default decoding/encoding
+    (cp949/cp1252/UTF-16) silently corrupts docs and fixture reads/writes.
+    """
     violations: list[str] = []
-    for root in (ROOT / "src", ROOT / "scripts"):
+    for root in (ROOT / "src", ROOT / "scripts", ROOT / "tests"):
         for path in sorted(root.rglob("*.py")):
-            lines = _open_calls_missing_encoding(path.read_text(encoding="utf-8"))
+            lines = _implicit_encoding_calls(path.read_text(encoding="utf-8"))
             if lines:
                 rel = path.relative_to(ROOT).as_posix()
-                violations.append(f"{rel}: lines {lines}")
+                detail = ", ".join(f"line {n}: {kind}" for n, kind in lines)
+                violations.append(f"{rel}: {detail}")
     assert not violations, (
-        "Text-mode open() without explicit encoding= found:\n"
+        "Text I/O without explicit encoding= found:\n"
         + "\n".join(f"  - {v}" for v in violations)
         + '\nFix: pass encoding="utf-8".'
     )
@@ -418,3 +484,42 @@ def test_open_encoding_gate_catches_pre_fix_vector_cache() -> None:
     ).stdout.decode("utf-8")
     lines = _open_calls_missing_encoding(old_src)
     assert len(lines) >= 2, f"expected >=2 unencoded open() calls, got {lines}"
+
+
+@pytest.mark.parametrize(
+    ("revision", "path", "expected_kind"),
+    [
+        # read_text() without encoding in a test added at 6fad32e.
+        (
+            "6fad32e",
+            "tests/unit/test_flashrank_download_timeout.py",
+            "read_text()",
+        ),
+        # subprocess.run(..., text=True) without encoding in ci_parity preflight.
+        (
+            "0dc967e^",
+            "scripts/maintenance/ci_parity.py",
+            "subprocess.run(text=True)",
+        ),
+        # test-tree open("w")/open() without encoding in the real tracked test.
+        (
+            "38cae9f",
+            "tests/unit/test_cache_signature_index_params.py",
+            "open()",
+        ),
+    ],
+)
+def test_text_io_encoding_gate_catches_real_pre_fix_sources(
+    revision: str, path: str, expected_kind: str
+) -> None:
+    """The expanded gate flags real historical unencoded I/O sites."""
+    source = subprocess.run(
+        ["git", "show", f"{revision}:{path}"],
+        cwd=str(ROOT),
+        capture_output=True,
+        check=True,
+    ).stdout.decode("utf-8")
+    kinds = [kind for _line, kind in _implicit_encoding_calls(source)]
+    assert expected_kind in kinds, (
+        f"expected {expected_kind!r} in {revision}:{path}, got {kinds}"
+    )

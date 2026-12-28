@@ -30,7 +30,12 @@ PROBE_CONFIG = """repos:
 
 def _git(root: Path, *args: str) -> str:
     result = subprocess.run(
-        ["git", *args], cwd=root, check=True, capture_output=True, text=True
+        ["git", *args],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
     )
     return result.stdout.strip()
 
@@ -69,6 +74,7 @@ def _check_refs(root: Path, stdin_text: str) -> subprocess.CompletedProcess[str]
         input=stdin_text,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=False,
     )
 
@@ -137,6 +143,7 @@ def test_tracked_pre_commit_shim_delegates_to_framework(tmp_path: Path) -> None:
         cwd=root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=False,
         timeout=120,
     )
@@ -173,6 +180,7 @@ def test_tracked_hook_blocks_wrong_ref_push_allows_head_push(tmp_path: Path) -> 
         cwd=root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=False,
         timeout=120,
     )
@@ -182,6 +190,7 @@ def test_tracked_hook_blocks_wrong_ref_push_allows_head_push(tmp_path: Path) -> 
         ["git", "--git-dir", str(bare), "rev-parse", "refs/heads/other"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=False,
     )
     assert bare_other.stdout.strip() != other2_tip
@@ -191,6 +200,7 @@ def test_tracked_hook_blocks_wrong_ref_push_allows_head_push(tmp_path: Path) -> 
         cwd=root,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=False,
         timeout=120,
     )
@@ -199,6 +209,7 @@ def test_tracked_hook_blocks_wrong_ref_push_allows_head_push(tmp_path: Path) -> 
         ["git", "--git-dir", str(bare), "rev-parse", "refs/heads/main"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=False,
     )
     assert bare_main.stdout.strip() == main2_tip

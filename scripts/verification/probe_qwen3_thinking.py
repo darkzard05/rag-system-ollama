@@ -207,7 +207,12 @@ def modelfile_excerpt() -> dict:
     cmd = ["ollama", "show", MODEL, "--modelfile"]
     try:
         proc = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=MODELFILE_TIMEOUT_S
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=MODELFILE_TIMEOUT_S,
         )
     except (subprocess.TimeoutExpired, OSError) as exc:
         return {"command": cmd, "ok": False, "error": f"{type(exc).__name__}: {exc}"}

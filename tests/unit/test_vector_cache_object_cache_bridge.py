@@ -137,7 +137,7 @@ def test_legacy_dir_fallback_migrated_on_load(tmp_path):
     legacy_dir = os.path.join(str(tmp_path), f"fakehash_{'test-embedding-model'[:10]}")
     os.makedirs(legacy_dir, exist_ok=True)
     for name in ("doc_splits.json", "bm25_docs.json"):
-        with open(os.path.join(legacy_dir, name), "w") as f:
+        with open(os.path.join(legacy_dir, name), "w", encoding="utf-8") as f:
             f.write("{}")
     os.makedirs(os.path.join(legacy_dir, "faiss_index"), exist_ok=True)
 

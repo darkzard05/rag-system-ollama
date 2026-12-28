@@ -298,6 +298,7 @@ def _installed_tool_version(argv: list[str]) -> str:
             cwd=str(ROOT_DIR),
             capture_output=True,
             text=True,
+            encoding="utf-8",
             check=False,
             timeout=15,
         )
