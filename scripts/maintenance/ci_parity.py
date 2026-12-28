@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import contextlib
 import os
 import re
 import shutil
@@ -659,10 +660,9 @@ def _run_step(step: Step, deadline: float | None = None) -> StepResult:
         except subprocess.TimeoutExpired:
             timed_out = True
             _kill_tree(proc)
-            try:
+            # Defensive: process may already be gone after _kill_tree.
+            with contextlib.suppress(subprocess.TimeoutExpired):
                 proc.wait(timeout=30)
-            except subprocess.TimeoutExpired:  # pragma: no cover - defensive
-                pass
         duration = time.perf_counter() - started
         return StepResult(
             step,

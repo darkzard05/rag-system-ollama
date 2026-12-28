@@ -1,8 +1,10 @@
 import asyncio
+import contextlib
 import subprocess
 import time
 import shutil
 from pathlib import Path
+from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import async_playwright
 
 # Configuration
@@ -24,15 +26,14 @@ async def run_qa():
     max_retries = 20
     ready = False
     for i in range(max_retries):
-        try:
+        with contextlib.suppress(OSError):
             # Try to connect to the URL
             import urllib.request
+
             with urllib.request.urlopen(BASE_URL, timeout=1) as response:
                 if response.getcode() == 200:
                     ready = True
                     break
-        except Exception:
-            pass
         print(f"  Waiting for Streamlit... ({i+1}/{max_retries})")
         await asyncio.sleep(2)
     
@@ -59,7 +60,7 @@ async def run_qa():
                 chat_input = page.get_by_placeholder("추가 질문을 입력하세요...")
                 if await chat_input.count() == 0:
                     chat_input = page.get_by_placeholder("...")
-            except:
+            except PlaywrightError:
                 chat_input = page.locator("[data-testid='stChatInput']")
 
             await chat_input.fill("Hello, tell me about yourself.")

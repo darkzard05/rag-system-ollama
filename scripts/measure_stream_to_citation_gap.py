@@ -67,9 +67,11 @@ def parse_log_file(path: Path) -> dict[str, Any]:
         if m:
             name = m.group(1).strip()
             try:
-                spans.setdefault(name, []).append(float(m.group(2)))
+                elapsed = float(m.group(2))
             except ValueError:
-                continue
+                elapsed = None
+            if elapsed is not None:
+                spans.setdefault(name, []).append(elapsed)
             pm = PDF_META_RE.search(line)
             if pm:
                 pdf_flags.append({"cache_hit": pm.group(1), "prewarmed": pm.group(2)})

@@ -46,7 +46,7 @@ def _collect_direct_keys() -> set[str]:
         try:
             text: str = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
-            continue
+            text = ""
         found.update(_DIRECT_CALL_RE.findall(text))
     return found
 

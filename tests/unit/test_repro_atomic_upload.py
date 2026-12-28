@@ -30,8 +30,8 @@ def test_atomic_persist_reader_only_sees_complete_versions(tmp_path) -> None:
             try:
                 data = target.read_bytes()
             except OSError:
-                continue
-            if data not in (payload_a, payload_b):
+                data = None
+            if data is not None and data not in (payload_a, payload_b):
                 torn.append(data[:20])
                 return
 

@@ -2,6 +2,7 @@
 Shared pytest fixtures for RAG System tests.
 """
 
+import contextlib
 import os
 import sys
 import tempfile
@@ -34,12 +35,10 @@ os.environ["ANONYMIZED_TELEMETRY"] = "False"
 os.environ["POSTHOG_DISABLED"] = "1"
 os.environ["CHROMA_TELEMETRY"] = "False"
 
-try:
+with contextlib.suppress(ImportError):
     import posthog
 
     posthog.disabled = True
-except ImportError:
-    pass
 
 # Add src to sys.path
 BASE_DIR = Path(__file__).parent.parent.absolute()

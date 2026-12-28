@@ -1,3 +1,4 @@
+import contextlib
 import inspect
 import logging
 from unittest.mock import patch
@@ -38,11 +39,9 @@ def test_atexit_registers_coord_cache_close() -> None:
         src.main._register_cleanup_handlers()
     found = False
     for func in captured:
-        try:
+        with contextlib.suppress(OSError, TypeError):
             source = inspect.getsource(func)
             if "coord_cache" in source or "close" in source:
                 found = True
                 break
-        except (OSError, TypeError):
-            pass
     assert found, "atexit에 coord_cache 정리 함수가 등록되지 않음"

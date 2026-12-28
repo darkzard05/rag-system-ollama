@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import json
 import logging
 import math
@@ -172,12 +173,10 @@ def _install_llm_counter(llm: object | None) -> _LLMCallCounter:
     # (1) Patch the concrete LLM class directly (the type generate always uses).
     if llm is not None:
         _patch_llm_class(type(llm), counter)
-    try:
+    with contextlib.suppress(ImportError, AttributeError):
         from src.core.custom_ollama import DeepThinkingChatOllama
 
         _patch_llm_class(DeepThinkingChatOllama, counter)
-    except Exception:
-        pass
     # (2) Safety net: patch get_llm so any future fetch is also wrapped.
     get_llm_orig = ModelManager.get_llm  # bound classmethod
 

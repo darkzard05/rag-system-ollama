@@ -1,7 +1,8 @@
+import asyncio
+import contextlib
 import os
 import sys
 import time
-import asyncio
 import torch
 import psutil
 import numpy as np
@@ -45,10 +46,8 @@ def get_memory_info():
     ram = process.memory_info().rss / (1024 * 1024)
     vram = 0
     if torch.cuda.is_available():
-        try:
+        with contextlib.suppress(RuntimeError):
             vram = torch.cuda.memory_allocated(0) / (1024 * 1024)
-        except:
-            pass
     return ram, vram
 
 
@@ -107,10 +106,8 @@ async def run_benchmark():
             continue
 
         # 웜업
-        try:
+        with contextlib.suppress(Exception):
             embedder.embed_query("warmup")
-        except:
-            pass
 
         ram_start, vram_start = get_memory_info()
 

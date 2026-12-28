@@ -2,6 +2,7 @@
 
 import tempfile
 
+import pytest
 from langchain_core.documents import Document
 
 from core.graph._generate import _docs_fingerprint, resolve_cached_context
@@ -39,11 +40,8 @@ def test_file_hash_traversal_rejected() -> None:
 
     with tempfile.TemporaryDirectory() as tmp:
         for evil in ("../../evil", "/abs/path", "a/b", "..", "x.y"):
-            try:
+            with pytest.raises(ValueError):
                 VectorStoreCache("dummy.pdf", "model-x", cache_dir=tmp, file_hash=evil)
-            except ValueError:
-                continue
-            raise AssertionError(f"traversal accepted: {evil!r}")
         cache = VectorStoreCache(
             "dummy.pdf",
             "model-x",

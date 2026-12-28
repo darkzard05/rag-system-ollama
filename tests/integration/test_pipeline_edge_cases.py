@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import os
 import tempfile
 from typing import Any
@@ -85,18 +86,11 @@ class TestPipelineEdgeCases:
             tmp_path = tmp.name
 
         try:
-            await rag_system.build_pipeline(tmp_path, "empty.pdf", mock_embedder)
-            pytest.fail("Should have raised EmptyPDFError or PDFProcessingError")
-        except (EmptyPDFError, PDFProcessingError):
-            pass
-        except Exception as e:
-            pytest.fail(f"Unexpected exception type: {type(e).__name__} - {e}")
+            with pytest.raises((EmptyPDFError, PDFProcessingError)):
+                await rag_system.build_pipeline(tmp_path, "empty.pdf", mock_embedder)
         finally:
-            try:
-                if os.path.exists(tmp_path):
-                    os.remove(tmp_path)
-            except Exception:
-                pass
+            with contextlib.suppress(OSError):
+                os.remove(tmp_path)
 
     @pytest.mark.asyncio
     async def test_corrupted_pdf(self, rag_system: RAGSystem, mock_embedder: Any):
@@ -109,18 +103,11 @@ class TestPipelineEdgeCases:
             tmp_path = tmp.name
 
         try:
-            await rag_system.build_pipeline(tmp_path, "corrupted.pdf", mock_embedder)
-            pytest.fail("Should have raised EmptyPDFError or PDFProcessingError")
-        except (EmptyPDFError, PDFProcessingError):
-            pass
-        except Exception as e:
-            pytest.fail(f"Unexpected exception type: {type(e).__name__} - {e}")
+            with pytest.raises((EmptyPDFError, PDFProcessingError)):
+                await rag_system.build_pipeline(tmp_path, "corrupted.pdf", mock_embedder)
         finally:
-            try:
-                if os.path.exists(tmp_path):
-                    os.remove(tmp_path)
-            except Exception:
-                pass
+            with contextlib.suppress(OSError):
+                os.remove(tmp_path)
 
     @pytest.mark.asyncio
     async def test_image_only_pdf(self, rag_system: RAGSystem, mock_embedder: Any):
@@ -147,11 +134,8 @@ class TestPipelineEdgeCases:
             with pytest.raises(EmptyPDFError):
                 await rag_system.build_pipeline(tmp_path, "scanned.pdf", mock_embedder)
         finally:
-            try:
-                if os.path.exists(tmp_path):
-                    os.remove(tmp_path)
-            except Exception:
-                pass
+            with contextlib.suppress(OSError):
+                os.remove(tmp_path)
 
     @pytest.mark.asyncio
     async def test_non_existent_file(self, rag_system: RAGSystem, mock_embedder: Any):
@@ -161,13 +145,8 @@ class TestPipelineEdgeCases:
         """
         fake_path = "non_existent_file_12345.pdf"
 
-        try:
+        with pytest.raises((FileNotFoundError, PDFProcessingError)):
             await rag_system.build_pipeline(fake_path, "fake.pdf", mock_embedder)
-            pytest.fail("Should have raised FileNotFoundError or PDFProcessingError")
-        except (FileNotFoundError, PDFProcessingError):
-            pass
-        except Exception as e:
-            pytest.fail(f"Unexpected exception type: {type(e).__name__} - {e}")
 
     @pytest.mark.asyncio
     async def test_empty_query(self, rag_system: RAGSystem):

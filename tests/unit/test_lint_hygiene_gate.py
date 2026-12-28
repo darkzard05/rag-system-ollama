@@ -21,9 +21,12 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 PYPROJECT = ROOT / "pyproject.toml"
 # pyproject excludes tests/ and scripts/ from `ruff check .`; scan them
-# explicitly for dead imports/bindings and dead noqa directives.
+# explicitly for dead code, dead noqa directives, and silent exception
+# swallowing (E722/S110/S112).
 # scripts/archive/ is an intentional historical archive with known F401/F841.
 DEAD_CODE_RULES = frozenset({"F401", "F841", "RUF100"})
+SILENT_SWALLOW_RULES = frozenset({"E722", "S110", "S112"})
+EXPLICIT_LINT_RULES = DEAD_CODE_RULES | SILENT_SWALLOW_RULES
 EXPLICIT_LINT_PATHS = ("tests", "scripts")
 EXPLICIT_LINT_ARCHIVE = "scripts/archive"
 
@@ -112,10 +115,10 @@ def test_ruff_rejects_dead_noqa_past_mistake(tmp_path: Path) -> None:
     assert proc.returncode != 0 and "RUF100" in (proc.stdout + proc.stderr)
 
 
-def _dead_code_findings(
+def _explicit_lint_findings(
     paths: list[str], *, extend_exclude: str | None = None
 ) -> list[tuple[str, int, str, str]]:
-    """Run ruff with the project rule selection and keep dead-code diagnostics.
+    """Run ruff with the project rule selection and keep explicit-lint diagnostics.
 
     RUF100 must be evaluated against the full configured selection (a narrow
     ``--select`` would misreport real suppressions for other rules as dead).
@@ -143,7 +146,7 @@ def _dead_code_findings(
     findings: list[tuple[str, int, str, str]] = []
     for diag in json.loads(proc.stdout):
         code = diag.get("code")
-        if code not in DEAD_CODE_RULES:
+        if code not in EXPLICIT_LINT_RULES:
             continue
         filename = Path(diag["filename"])
         try:
@@ -161,18 +164,19 @@ def _dead_code_findings(
     return findings
 
 
-def test_excluded_paths_have_no_dead_code_lint_findings() -> None:
-    """tests/ and non-archive scripts/ must pass dead-code lint explicitly.
+def test_excluded_paths_have_no_explicit_lint_findings() -> None:
+    """tests/ and non-archive scripts/ must pass explicit lint checks.
 
     pyproject excludes both trees from ``ruff check .``, so dead imports,
     unused patch bindings and stale ``# noqa`` directives accumulated there
-    repeatedly (2831b6c, e86190d). The proof cases below cover the real
-    pre-fix files; scripts/archive/ is the intentional historical archive.
+    repeatedly (2831b6c, e86190d), and silent exception swallowing persisted
+    in tests/scripts. The proof cases below cover the real pre-fix files;
+    scripts/archive/ is the intentional historical archive.
     """
-    findings = _dead_code_findings(
+    findings = _explicit_lint_findings(
         list(EXPLICIT_LINT_PATHS), extend_exclude=EXPLICIT_LINT_ARCHIVE
     )
-    assert not findings, "dead-code lint findings outside src/:\n" + "\n".join(
+    assert not findings, "explicit lint findings outside src/:\n" + "\n".join(
         f"{path}:{row}: {code} {message}" for path, row, code, message in findings
     )
 
@@ -184,12 +188,18 @@ def test_excluded_paths_have_no_dead_code_lint_findings() -> None:
         ("e86190d^", "tests/unit/test_hydrator_page_failure_isolation.py", "F401"),
         ("e86190d^", "tests/unit/test_ingestion_latency_optimization.py", "F841"),
         ("e86190d^", "tests/unit/test_rag_pipeline.py", "F841"),
+        # Silent exception swallowing outside src/ (pre-fix 741e294).
+        ("741e294", "scripts/benchmarks/embedding_perf.py", "E722"),
+        ("741e294", "scripts/visual_qa_automation.py", "S110"),
+        ("741e294", "scripts/maintenance/ci_parity.py", "S110"),
+        ("741e294", "tests/integration/test_pipeline_edge_cases.py", "S110"),
+        ("741e294", "tests/unit/test_i18n_ssot.py", "S112"),
     ],
 )
-def test_dead_code_lint_rejects_real_past_mistakes(
+def test_explicit_lint_rejects_real_past_mistakes(
     tmp_path: Path, revision: str, path: str, expected_code: str
 ) -> None:
-    """The explicit-path dead-code check fails on real pre-fix revisions."""
+    """The explicit-path lint check fails on real pre-fix revisions."""
     source = subprocess.check_output(
         ["git", "show", f"{revision}:{path}"],
         cwd=ROOT,
@@ -198,7 +208,7 @@ def test_dead_code_lint_rejects_real_past_mistakes(
     )
     sample = tmp_path / Path(path).name
     sample.write_text(source, encoding="utf-8")
-    findings = _dead_code_findings([str(sample)])
+    findings = _explicit_lint_findings([str(sample)])
     codes = {code for _, _, code, _ in findings}
     assert expected_code in codes, (
         f"expected {expected_code} on {revision}:{path}, got {findings}"

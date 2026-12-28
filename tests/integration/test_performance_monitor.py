@@ -255,11 +255,9 @@ class TestPerformanceMonitor(unittest.TestCase):
 
     def test_error_tracking(self):
         """Test error tracking in operations."""
-        try:
+        with self.assertRaises(ValueError):
             with self.monitor.track_operation(OperationType.QUERY_PROCESSING):
                 raise ValueError("Test error")
-        except ValueError:
-            pass
 
         stats = self.monitor.get_operation_stats(OperationType.QUERY_PROCESSING)
 

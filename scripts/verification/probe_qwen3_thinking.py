@@ -33,6 +33,7 @@ hard runtime failure occurs.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.metadata
 import json
 import socket
@@ -377,11 +378,9 @@ def main() -> int:
         return 0
     except Exception as exc:  # pragma: no cover - defensive top-level guard
         emit(f"FATAL unexpected error: {type(exc).__name__}: {exc}")
-        try:
+        with contextlib.suppress(OSError):
             EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
             TXT_PATH.write_text("\n".join(_log) + "\n", encoding="utf-8")
-        except OSError:
-            pass
         return 1
 
 

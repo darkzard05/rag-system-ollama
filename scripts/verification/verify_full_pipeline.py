@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import json
 import os
 import shutil
@@ -576,10 +577,8 @@ async def run(args: argparse.Namespace) -> int:
             rag.clear_session()
         finally:
             SessionManager.delete_session(session_id)
-            try:
+            with contextlib.suppress(OSError):
                 os.unlink(temp_pdf_path)
-            except OSError:
-                pass
 
     report.print_all()
     if args.json:

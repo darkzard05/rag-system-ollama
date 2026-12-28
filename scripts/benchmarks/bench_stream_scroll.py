@@ -10,6 +10,7 @@ Usage:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import statistics
@@ -87,12 +88,10 @@ def _wait_health() -> bool:
 
 
 def _start_harness() -> subprocess.Popen[bytes] | None:
-    try:
+    with contextlib.suppress(OSError):
         with urllib.request.urlopen(f"{BASE_URL}/_stcore/health", timeout=2) as r:
             if r.read().strip() == b"ok":
                 return None
-    except OSError:
-        pass
     flags = 0
     if os.name == "nt":
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)

@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import threading
 import pytest
 from common.exceptions import LLMInferenceError
@@ -44,10 +45,8 @@ def test_cross_loop_inference_lock_no_future_error():
     finally:
         release_event.set()
         if fut_a is not None:
-            try:
+            with contextlib.suppress(Exception):
                 fut_a.result(timeout=2.0)
-            except Exception:
-                pass
         loop_a.call_soon_threadsafe(loop_a.stop)
         loop_b.call_soon_threadsafe(loop_b.stop)
         t_a.join(timeout=2.0)

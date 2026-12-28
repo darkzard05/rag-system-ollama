@@ -420,12 +420,11 @@ class TestMainBackgroundTasks(unittest.TestCase):
                 _remaining=remaining,
             )
             try:
-                async for chunk in event_stream:
-                    q.put(("chunk", chunk))
-                    if q.qsize() >= 2:
-                        raise asyncio.CancelledError()
-            except asyncio.CancelledError:
-                pass
+                with _ctx.suppress(asyncio.CancelledError):
+                    async for chunk in event_stream:
+                        q.put(("chunk", chunk))
+                        if q.qsize() >= 2:
+                            raise asyncio.CancelledError()
             finally:
                 with _ctx.suppress(Exception):
                     await event_stream.aclose()

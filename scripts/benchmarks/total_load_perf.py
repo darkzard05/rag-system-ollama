@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import os
 import sys
 import time
@@ -28,11 +29,9 @@ async def measure_load_time():
     # 만약 청크 개수를 알 수 있다면 출력
     if hasattr(rag, "vector_store") and rag.vector_store:
         # FAISS index size
-        try:
+        with contextlib.suppress(AttributeError):
             count = rag.vector_store.index.ntotal
             print(f"[*] Total chunks indexed: {count}")
-        except:
-            pass
 
 
 if __name__ == "__main__":
