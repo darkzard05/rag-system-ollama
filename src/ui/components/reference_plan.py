@@ -404,10 +404,10 @@ def note_stream_references(
     # 해시가 다르면 애초에 재사용하지 않고 새로 제출한다.
     effective_generation = turn_generation
     if effective_generation is None:
-        try:
-            effective_generation = SessionManager.get_session_generation(sid)
-        except (AttributeError, TypeError, ValueError):
-            effective_generation = None
+        # Direct call — an AttributeError fallback would be a capability
+        # probe tolerating incomplete SessionManager doubles (gated by
+        # tests/unit/test_session_manager_surface_gate.py).
+        effective_generation = SessionManager.get_session_generation(sid)
     with _registry_lock:
         # Session-reset seal (round-14 pin): a note that must recapture its
         # generation (turn_generation=None — the finalize re-note whose
@@ -416,15 +416,13 @@ def note_stream_references(
         # unless an explicit post-reset note already stamped this turn.
         if (
             turn_generation is None
-            and effective_generation is not None
             and _PREWARM_SESSION_RESET_GEN.get(sid) == effective_generation
             and (sid, msg_id) not in _PREWARM_TURN_GEN
         ):
             return None
         _ACTIVE_PLANS[(sid, msg_id)] = plan
         _PREWARM_TURN_HASH[(sid, msg_id)] = own_file_hash
-        if effective_generation is not None:
-            _PREWARM_TURN_GEN[(sid, msg_id)] = effective_generation
+        _PREWARM_TURN_GEN[(sid, msg_id)] = effective_generation
         _PREWARM_TURN_PDF_PATH[(sid, msg_id)] = own_pdf_path
         future = _PREWARM_FUTURES.get(plan.docs_signature)
         if (
@@ -506,18 +504,17 @@ def _attach_prewarm_done_callback(
 
     from core.session import SessionManager
 
-    try:
-        pre_persistence = not (SessionManager.get("messages", [], sid) or [])
-        if turn_generation is None:
-            # Stream-start generation supplied by the streaming consumer
-            # binds the turn to its own lifecycle segment: a late event
-            # from a pre-reset worker re-noting after the reset must not
-            # re-capture the post-reset generation and hydrate stale
-            # coordinates (round-2 interrogate pin, corrected layer).
-            turn_generation = SessionManager.get_session_generation(sid)
-    except (AttributeError, TypeError, ValueError):
-        pre_persistence = False
-        turn_generation = None
+    # Direct SessionManager calls — no AttributeError fallback: a probe
+    # here would silently skip the persistence/generation guards against
+    # incomplete doubles (gate: test_session_manager_surface_gate.py).
+    pre_persistence = not (SessionManager.get("messages", [], sid) or [])
+    if turn_generation is None:
+        # Stream-start generation supplied by the streaming consumer
+        # binds the turn to its own lifecycle segment: a late event
+        # from a pre-reset worker re-noting after the reset must not
+        # re-capture the post-reset generation and hydrate stale
+        # coordinates (round-2 interrogate pin, corrected layer).
+        turn_generation = SessionManager.get_session_generation(sid)
     with _registry_lock:
         turn_seq = _PREWARM_TURN_SEQ.get((sid, msg_id))
 
@@ -871,13 +868,12 @@ def adopt_prewarmed_annotations(
         logger.info("[PREFETCH] prewarm 해시 불일치로 채택 생략 msg_id=%s", msg_id)
         return None
     if turn_generation is not None:
-        try:
-            from core.session import SessionManager as _SM
+        # Direct call — an AttributeError fallback would be a capability
+        # probe tolerating incomplete doubles (surface gate).
+        from core.session import SessionManager as _SM
 
-            _current_generation = _SM.get_session_generation(sid)
-        except (AttributeError, TypeError, ValueError):
-            _current_generation = None
-        if _current_generation is not None and _current_generation != turn_generation:
+        _current_generation = _SM.get_session_generation(sid)
+        if _current_generation != turn_generation:
             logger.info("[PREFETCH] prewarm 세대 불일치로 채택 생략 msg_id=%s", msg_id)
             return None
     from core.session import SessionManager
@@ -956,13 +952,11 @@ def discard_prewarm_session(sid: str) -> None:
     """
     global _PREWARM_SUBMIT_SEQ
     # Read the post-reset generation BEFORE the registry lock (lock order:
-    # session -> registry, as in the hydration callback).
-    try:
-        from core.session import SessionManager
+    # session -> registry, as in the hydration callback). Direct call — an
+    # AttributeError fallback would be a capability probe (surface gate).
+    from core.session import SessionManager
 
-        reset_generation = SessionManager.get_session_generation(sid)
-    except (AttributeError, TypeError, ValueError):
-        reset_generation = None
+    reset_generation = SessionManager.get_session_generation(sid)
     with _registry_lock:
         # Collect from EVERY per-turn registry (round-14 pin): independent
         # FIFO eviction can leave a turn visible only in TURN_GEN / SEQ /
@@ -991,5 +985,4 @@ def discard_prewarm_session(sid: str) -> None:
             _PREWARM_TURN_FUTURE[(sid, msg_id)] = -2
         _PREWARM_SUBMIT_SEQ += 1
         _PREWARM_SESSION_SEQ[sid] = _PREWARM_SUBMIT_SEQ
-        if reset_generation is not None:
-            _PREWARM_SESSION_RESET_GEN[sid] = reset_generation
+        _PREWARM_SESSION_RESET_GEN[sid] = reset_generation

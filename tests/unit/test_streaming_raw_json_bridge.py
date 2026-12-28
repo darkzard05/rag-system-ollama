@@ -122,6 +122,13 @@ class _FakeSessionManager:
         return list(_FAKE_MESSAGES)
 
     @classmethod
+    def get_session_generation(cls, session_id: str | None = None) -> int:
+        # Real-surface method: streaming_core captures this at stream start
+        # (no probe tolerates its absence). Constant 0 = generation never
+        # moved on for these tests.
+        return 0
+
+    @classmethod
     def begin_generation_turn(cls, sid: str, *, clear_cancel: bool = False) -> None:
         cls.set("is_generating_answer", True, sid)
         if clear_cancel:

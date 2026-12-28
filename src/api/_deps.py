@@ -127,13 +127,15 @@ async def get_session_context(x_session_id: str | None = Header(None)) -> str:
 
 
 def _current_session_generation(session_id: str) -> int:
-    """Session lifecycle generation now (0 when the session never existed)."""
-    try:
-        from core.session import SessionManager
+    """Session lifecycle generation now (0 when the session never existed).
 
-        return int(SessionManager.get_session_generation(session_id))
-    except (AttributeError, TypeError, ValueError):
-        return 0
+    Direct call on the real surface: an AttributeError fallback here would
+    be a capability probe (tests must complete their SessionManager doubles;
+    gate: tests/unit/test_session_manager_surface_gate.py).
+    """
+    from core.session import SessionManager
+
+    return SessionManager.get_session_generation(session_id)
 
 
 def _owner_entry_is_stale(session_id: str, entry: tuple[Any, ...]) -> bool:
@@ -153,12 +155,9 @@ def _owner_entry_is_stale(session_id: str, entry: tuple[Any, ...]) -> bool:
         return False
     if stored_generation == _current_session_generation(session_id):
         return False
-    try:
-        from core.session import SessionManager
+    from core.session import SessionManager
 
-        return not SessionManager.session_exists(session_id)
-    except (AttributeError, TypeError, ValueError):
-        return False
+    return not SessionManager.session_exists(session_id)
 
 
 def _bind_session_owner(session_id: str, user_id: str) -> tuple[str, float, int]:

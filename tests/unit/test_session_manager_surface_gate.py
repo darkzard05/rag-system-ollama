@@ -12,6 +12,19 @@ doubles subclassed ``MagicMock`` so any missing call returned a mock instead of
 failing. This gate fails dynamic attribute probing of ``SessionManager`` in
 ``src/`` and ``MagicMock``/``Mock``-based ``SessionManager`` doubles in
 ``tests/``.
+
+The class then recurred in a second shape the getattr detector could not see:
+``try: SessionManager.<method>(...) except AttributeError: <fallback>`` —
+``276d446`` (streaming_core generation capture), ``3d07d88`` (api _deps
+generation/existence reads), ``4b58112`` (chat query lookup) and the
+reference_plan prewarm guards all shipped an exception-form capability probe,
+each silently skipping its guard against doubles missing
+``get_session_generation``/``get_messages``/``session_exists``. The real
+SessionManager never raises AttributeError from these classmethods, so the
+handler exists only to tolerate incomplete test doubles. The detector below
+fails that thin-probe shape in ``src/``; broad best-effort blocks (loops,
+non-SessionManager calls in the body, re-raising handlers) are not probes and
+stay allowed.
 """
 
 from __future__ import annotations
@@ -82,6 +95,125 @@ def _git_show(spec: str) -> str:
     )
 
 
+# --- exception-form capability probes (try/except AttributeError) -----------
+#
+# The getattr detector above cannot see ``try: SessionManager.<method>(...)
+# except AttributeError: <fallback>`` — the shape 276d446/3d07d88/4b58112 and
+# the reference_plan prewarm guards shipped to tolerate doubles missing
+# ``get_session_generation``/``get_messages``/``session_exists``. The real
+# SessionManager never raises AttributeError from these classmethods, so a
+# handler catching AttributeError around them exists only to hide a missing
+# double method. A thin probe body (imports/assignments/returns/if, only
+# SessionManager calls and safe builtins) is the fingerprint; broad
+# best-effort blocks (loops, non-SessionManager calls, re-raising handlers)
+# are not probes and stay allowed.
+
+_SM_MODULE = "core.session"
+_PROBE_SAFE_BUILTINS = {"int", "str", "float", "bool", "len", "min", "max", "abs"}
+_THIN_PROBE_STMTS = (
+    ast.Expr,
+    ast.Assign,
+    ast.AnnAssign,
+    ast.Return,
+    ast.Import,
+    ast.ImportFrom,
+    ast.If,
+    ast.Pass,
+)
+
+
+def _sm_aliases(tree: ast.AST) -> set[str]:
+    """Names bound to SessionManager by a ``core.session`` import in this file."""
+    aliases = {"SessionManager"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == _SM_MODULE:
+            for alias in node.names:
+                if alias.name == "SessionManager":
+                    aliases.add(alias.asname or alias.name)
+    return aliases
+
+
+def _is_sm_ref(node: ast.AST, aliases: set[str]) -> bool:
+    if isinstance(node, ast.Name):
+        return node.id in aliases
+    if isinstance(node, ast.Attribute):
+        return node.attr == "SessionManager" or _is_sm_ref(node.value, aliases)
+    return False
+
+
+def _is_sm_call(node: ast.AST, aliases: set[str]) -> bool:
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and _is_sm_ref(node.func.value, aliases)
+    )
+
+
+def _catches_attribute_error(handler: ast.ExceptHandler) -> bool:
+    if handler.type is None:
+        return False
+    candidates = (
+        handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
+    )
+    return any(
+        (isinstance(candidate, ast.Name) and candidate.id == "AttributeError")
+        or (isinstance(candidate, ast.Attribute) and candidate.attr == "AttributeError")
+        for candidate in candidates
+    )
+
+
+def _handler_reraises(handler: ast.ExceptHandler) -> bool:
+    return any(isinstance(node, ast.Raise) for node in ast.walk(handler))
+
+
+def _thin_probe_sm_names(body: list[ast.stmt], aliases: set[str]) -> list[str] | None:
+    """SessionManager method names when ``body`` is a dedicated probe body.
+
+    Returns ``None`` when the body does real work (any other statement kind,
+    any non-SessionManager/non-builtin call), i.e. it is a best-effort block
+    rather than a capability probe, or when it holds no SessionManager call.
+    """
+    sm_names: list[str] = []
+    for stmt in body:
+        if not isinstance(stmt, _THIN_PROBE_STMTS):
+            return None
+        for node in ast.walk(stmt):
+            if not isinstance(node, ast.Call):
+                continue
+            if _is_sm_call(node, aliases):
+                func = node.func
+                sm_names.append(
+                    func.attr if isinstance(func, ast.Attribute) else "<call>"
+                )
+            elif isinstance(node.func, ast.Name):
+                if node.func.id not in _PROBE_SAFE_BUILTINS:
+                    return None
+            else:
+                return None
+    return sm_names or None
+
+
+def _exception_form_probes(source: str) -> list[str]:
+    problems: list[str] = []
+    tree = ast.parse(source)
+    aliases = _sm_aliases(tree)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Try):
+            continue
+        for handler in node.handlers:
+            if not _catches_attribute_error(handler) or _handler_reraises(handler):
+                continue
+            sm_names = _thin_probe_sm_names(node.body, aliases)
+            if not sm_names:
+                continue
+            problems.append(
+                f"line {node.lineno}: try/except AttributeError fallback around "
+                f"SessionManager call(s) {sm_names} — call the real surface "
+                f"directly and complete the test doubles instead"
+            )
+    return problems
+
+
 def test_src_never_probes_session_manager_surface() -> None:
     violations: list[str] = []
     for path in sorted(_SRC_ROOT.rglob("*.py")):
@@ -128,3 +260,41 @@ def test_gate_rejects_real_pre_fix_mock_session_manager_double() -> None:
         _git_show("977538b:tests/unit/test_streaming_contract.py")
     )
     assert any("MagicMock" in problem for problem in old_tests), old_tests
+
+
+def test_src_never_wraps_session_manager_calls_in_attribute_error_fallbacks() -> None:
+    violations: list[str] = []
+    for path in sorted(_SRC_ROOT.rglob("*.py")):
+        rel = path.relative_to(_ROOT).as_posix()
+        for problem in _exception_form_probes(path.read_text(encoding="utf-8")):
+            violations.append(f"{rel}:{problem}")
+    assert not violations, (
+        "Exception-form SessionManager capability probes in src/ (the "
+        "getattr-probe class in a second shape — call the real surface "
+        "directly and complete the doubles):\n" + "\n".join(violations)
+    )
+
+
+def test_gate_rejects_real_pre_fix_exception_form_probes() -> None:
+    """Proof: the detector fails on the real revisions that shipped the shape."""
+    streaming = _exception_form_probes(
+        _git_show("276d446:src/ui/components/streaming_core.py")
+    )
+    assert any("get_session_generation" in problem for problem in streaming), streaming
+
+    deps = _exception_form_probes(_git_show("3d07d88:src/api/_deps.py"))
+    assert any("get_session_generation" in problem for problem in deps), deps
+    assert any("session_exists" in problem for problem in deps), deps
+
+    chat = _exception_form_probes(_git_show("4b58112:src/ui/components/chat.py"))
+    assert any("get_messages" in problem for problem in chat), chat
+
+    refs = _exception_form_probes(
+        _git_show("2877862:src/ui/components/reference_plan.py")
+    )
+    assert any("get_session_generation" in problem for problem in refs), refs
+
+    # Non-vacuity control: the broad best-effort block in the same pre-fix
+    # reference_plan (loop + non-SessionManager calls in the body) must NOT be
+    # flagged — only dedicated thin probes are.
+    assert len(refs) == 1, refs

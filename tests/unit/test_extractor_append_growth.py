@@ -92,6 +92,13 @@ class _FakeSessionManager:
     def get_messages(cls, session_id: str | None = None) -> list[dict[str, Any]]:
         return []
 
+    @classmethod
+    def get_session_generation(cls, session_id: str | None = None) -> int:
+        # Real-surface method: streaming_core captures this at stream start
+        # (no probe tolerates its absence). Constant 0 = generation never
+        # moved on for these tests.
+        return 0
+
 
 def test_content_generator_long_plain_run_matches_join() -> None:
     """T4: 1500 plain chunks yield the exact join (accumulated refactor guard)."""

@@ -136,6 +136,13 @@ def _make_test_session_manager(
             return [dict(m) for m in messages]
 
         @staticmethod
+        def get_session_generation(session_id: Any = None) -> int:
+            # Real-surface method: streaming_core captures this at stream
+            # start (no probe tolerates its absence). Constant 0 = the
+            # generation never moved on for these tests.
+            return 0
+
+        @staticmethod
         def _acquire_lock(sid: str) -> Any:
             from contextlib import nullcontext
 

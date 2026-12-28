@@ -85,6 +85,13 @@ class _FakeSessionManager:
         return list(cls._messages)
 
     @classmethod
+    def get_session_generation(cls, session_id: str | None = None) -> int:
+        # Real-surface method: streaming_core captures this at stream start
+        # (no probe tolerates its absence). Constant 0 = generation never
+        # moved on for these tests.
+        return 0
+
+    @classmethod
     def _acquire_generation_turn(cls, sid: str) -> None:
         cls._active_turns[sid] = cls._active_turns.get(sid, 0) + 1
 

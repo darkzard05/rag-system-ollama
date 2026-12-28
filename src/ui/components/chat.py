@@ -508,11 +508,14 @@ def get_stopped_answer_actions() -> dict[str, Any]:
 
 
 def _last_user_query(session_id: str | None = None) -> str:
-    """타임라인에서 가장 최근 사용자 질문을 반환한다 (없으면 "")."""
-    try:
-        messages = SessionManager.get_messages(session_id=session_id) or []
-    except (AttributeError, RuntimeError, KeyError):
-        return ""
+    """타임라인에서 가장 최근 사용자 질문을 반환한다 (없으면 "").
+
+    Direct SessionManager call — no AttributeError fallback: the real
+    surface always has ``get_messages`` and a try/except probe here would
+    silently tolerate incomplete test doubles (capability-probe class;
+    gate: tests/unit/test_session_manager_surface_gate.py).
+    """
+    messages = SessionManager.get_messages(session_id=session_id) or []
     for msg in reversed(messages):
         if not isinstance(msg, dict):
             continue
@@ -523,10 +526,7 @@ def _last_user_query(session_id: str | None = None) -> str:
 
 def _query_for_error_turn(msg_id: str, session_id: str | None = None) -> str:
     """Return the question stored on the error turn itself, if any."""
-    try:
-        messages = SessionManager.get_messages(session_id=session_id) or []
-    except (AttributeError, RuntimeError, KeyError):
-        return ""
+    messages = SessionManager.get_messages(session_id=session_id) or []
     for msg in reversed(messages):
         if not isinstance(msg, dict):
             continue

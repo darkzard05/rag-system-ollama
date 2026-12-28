@@ -643,20 +643,22 @@ def _dict_citation_items(value: Any) -> list[dict[str, Any]]:
     return [item for item in value if isinstance(item, dict)]
 
 
-def _safe_session_generation(sid: str) -> int | None:
-    """세대 캡처 (세대 API가 없는 테스트 페이크에서는 None → 검사 생략)."""
-    try:
-        return SessionManager.get_session_generation(sid)
-    except (AttributeError, TypeError, ValueError):
-        return None
+def _safe_session_generation(sid: str) -> int:
+    """스트림 시작 시점의 세션 세대 캡처.
+
+    실제 SessionManager 서피스를 직접 호출한다: try/except AttributeError
+    폴백은 capability probe일 뿐이며 (실제 클래스 메서드는 AttributeError를
+    던지지 않는다), 테스트 더블이 메서드를 빠뜨리면 세대 검사가 조용히
+    skip되어 stale-turn 가드가 테스트에서 동작하지 않게 된다. 더블은 실제
+    서피스를 구현해야 하며, 빠지면 이 호출이 크게 실패한다.
+    게이트: tests/unit/test_session_manager_surface_gate.py
+    """
+    return SessionManager.get_session_generation(sid)
 
 
-def _generation_unchanged(sid: str, captured: int | None) -> bool:
-    """캡처 세대와 현재 세대가 같은지 (캡처 불가 시 True = 기존 동작 유지)."""
-    if captured is None:
-        return True
-    current = _safe_session_generation(sid)
-    return current is None or current == captured
+def _generation_unchanged(sid: str, captured: int) -> bool:
+    """캡처 세대와 현재 세대가 같은지."""
+    return _safe_session_generation(sid) == captured
 
 
 def _note_reference_prewarm(
