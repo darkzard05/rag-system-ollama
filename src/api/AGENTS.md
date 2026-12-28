@@ -47,4 +47,5 @@ Provides external access to RAG capabilities via a FastAPI server with REST endp
 - Do not put business logic in `api_server.py`; delegate to `core/`.
 - Do not bypass `AuthenticationManager` for any endpoint.
 - Do not re-derive the read-only authorization preamble (or call `_reject_foreign_session_owner` directly) in a route module; every copy drifts from the 403-before-404 oracle rule and the no-claim rule.
+- Do not hand-roll document field extraction (`_doc_to_source` delegates to `common.doc_fields.doc_page_text`/`get_doc_metadata`); a second copy of the `.get`/`getattr` dual-format dance drifts from the owner — `tests/unit/test_doc_field_extraction_gate.py` rejects it repo-wide.
 - Avoid long-running synchronous tasks in FastAPI endpoints; use `async` and `StreamingResponse`.

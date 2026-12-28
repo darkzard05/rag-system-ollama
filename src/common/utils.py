@@ -24,6 +24,7 @@ from typing import Any
 import streamlit as st
 
 from common.async_worker import run_in_background_worker
+from common.doc_fields import doc_page_text, get_doc_metadata
 from common.pdf_utils import open_pdf_document
 from common.text_utils import (
     count_tokens_rough,
@@ -53,25 +54,16 @@ def fast_hash(text: str, length: int = 16) -> str:
     ]
 
 
-def doc_stable_id(
-    doc: Any,
-    *,
-    page_content_key: str = "page_content",
-) -> str:
+def doc_stable_id(doc: Any) -> str:
     """문서의 안정 식별자(doc_id 메타 우선, 없으면 page_content 해시)를 반환합니다.
 
-    ``Document`` 객체와 ``dict``(``{page_content, metadata}``) 를 모두 지원합니다.
+    ``Document`` 객체와 ``dict``(``{page_content, metadata}``) 를 모두 지원하며,
+    필드 추출은 공통 오너(``common.doc_fields``)에 위임한다.
     안정 키는 ``metadata.get("doc_id")`` 를 우선 사용하고, 없으면
     ``fast_hash(page_content)`` 로 계산합니다. 반환값은 항상 ``str`` 입니다.
     """
-    if isinstance(doc, dict):
-        meta = doc.get("metadata", {}) or {}
-        content = doc.get(page_content_key, "") or ""
-    else:
-        meta = getattr(doc, "metadata", None) or {}
-        content = getattr(doc, page_content_key, "") or ""
-    if not isinstance(meta, dict):
-        meta = {}
+    meta = get_doc_metadata(doc)
+    content = doc_page_text(doc)
     doc_id = meta.get("doc_id")
     if doc_id is not None:
         return str(doc_id)
@@ -816,10 +808,7 @@ def _ranked_doc_indices(
             stable_id = doc_stable_id(doc)
         except (TypeError, ValueError, AttributeError):
             stable_id = ""
-        if isinstance(doc, dict):
-            meta = doc.get("metadata", {}) or {}
-        else:
-            meta = getattr(doc, "metadata", None) or {}
+        meta = get_doc_metadata(doc)
         parsed_page = strict_page_int(meta.get("page", 1))
         doc_page = parsed_page if parsed_page is not None else 1
         # Page rank is only a fallback for citations that carry no doc_id
@@ -915,28 +904,13 @@ def extract_annotations_from_docs(
 
     for _i in ranked_indices:
         doc = documents[_i]
-        if (
-            not isinstance(doc, dict)
-            and not hasattr(doc, "metadata")
-            and not hasattr(doc, "page_content")
-        ):
-            # None/scalar documents degrade to no-highlight for that entry
-            # instead of crashing the whole extraction.
-            continue
-        raw_meta = (
-            getattr(doc, "metadata", {})
-            if hasattr(doc, "metadata")
-            else doc.get("metadata", {})
-        )
-        meta = raw_meta if isinstance(raw_meta, dict) else {}
-        raw_content = (
-            getattr(doc, "page_content", "")
-            if hasattr(doc, "page_content")
-            else doc.get("page_content", "")
-        )
+        # Scalar/None/corrupt payloads degrade to {} / "" at the owner
+        # boundary (common.doc_fields), so they produce no highlight for
+        # that entry instead of crashing the whole extraction.
+        meta = get_doc_metadata(doc)
         # Malformed document text (None/int from a corrupt cache row) must
         # degrade to no-highlight, never crash the whole extraction.
-        content = raw_content.lower() if isinstance(raw_content, str) else ""
+        content = doc_page_text(doc).lower()
         # The reference row shows citation.text_span as its excerpt. Highlight
         # that same span when the prewarm snapshot carries it; falling back to
         # the whole chunk paints unrelated leading sentences.

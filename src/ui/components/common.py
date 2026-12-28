@@ -5,7 +5,8 @@ Centralizes cross-component UI idioms that were previously re-implemented
 drifting apart. Covers:
 
 - ``AVATARS`` / ``role_avatar`` — canonical chat-message avatars (D3)
-- ``get_doc_metadata`` — document metadata extraction (D2, 3x dup)
+- ``get_doc_metadata`` / ``doc_page_text`` — re-exported from
+  ``common.doc_fields`` (the repo-wide single owner; D2, 3x dup)
 - ``status_line`` — middot-joined status fragments (D6/D7/C3)
 - ``ui_error`` / ``show_pdf_error`` — unified, friendly-only error exposure (C1/D1)
 - ``navigate_to_page`` — single page-jump helper (D4, manager-only)
@@ -22,6 +23,10 @@ from typing import Any
 import streamlit as st
 from streamlit.errors import StreamlitAPIException
 
+from common.doc_fields import (  # noqa: F401  (re-export for UI callers)
+    doc_page_text,
+    get_doc_metadata,
+)
 from common.utils import (
     normalize_latex_delimiters,
     strict_page_int,
@@ -71,36 +76,8 @@ def resolve_pdf_annotations(sid: str, file_hash: str | None) -> list[dict[str, A
 
 
 # ---------------------------------------------------------------------------
-# Document metadata extraction (D2): was duplicated 3x in chat/streaming
-# ---------------------------------------------------------------------------
-
-
-def get_doc_metadata(doc: object) -> dict:
-    """Extract the ``metadata`` mapping from a document-like object.
-
-    Handles both attribute-style (LangChain ``Document``) and
-    mapping-style payloads. Returns ``{}`` when nothing usable is found.
-    """
-    if hasattr(doc, "metadata"):
-        meta = doc.metadata
-        return meta if isinstance(meta, dict) else {}
-    if isinstance(doc, dict):
-        meta = doc.get("metadata")
-        return meta if isinstance(meta, dict) else {}
-    return {}
-
-
-# ---------------------------------------------------------------------------
 # Status fragment joiner (D6/D7/C3)
 # ---------------------------------------------------------------------------
-
-
-def doc_page_text(doc: object) -> str:
-    """Document 객체/dict 양식을 모두 지원하는 본문 추출."""
-    content = getattr(doc, "page_content", None)
-    if content is None and isinstance(doc, dict):
-        content = doc.get("page_content")
-    return content if isinstance(content, str) else ""
 
 
 def status_line(*parts: str) -> str:

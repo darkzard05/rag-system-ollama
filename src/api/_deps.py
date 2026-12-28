@@ -19,6 +19,7 @@ from fastapi import Depends, Header, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from api.sse_helpers import json_safe_value
+from common.doc_fields import doc_page_text, get_doc_metadata
 from common.utils import doc_stable_id, strict_page_int
 from core.document_processor import compute_file_hash
 from security.auth_system import AuthenticationManager
@@ -527,18 +528,10 @@ def _doc_to_source(doc: Any, max_chars: int = 200, suffix: str = "") -> dict[str
 
     기존 page/content 필드를 유지하면서 좌표 및 해시 메타데이터를
     존재할 때만 Optional로 노출합니다 (구버전 클라이언트 호환).
+    문서-또는-dict 필드 추출은 공통 오너(common.doc_fields)에 위임한다.
     """
-    if isinstance(doc, dict):
-        raw_meta = doc.get("metadata")
-    else:
-        raw_meta = getattr(doc, "metadata", None)
-    metadata = raw_meta if isinstance(raw_meta, dict) else {}
-    raw_content = (
-        doc.get("page_content")
-        if isinstance(doc, dict)
-        else getattr(doc, "page_content", "")
-    )
-    text = raw_content if isinstance(raw_content, str) else ""
+    metadata = get_doc_metadata(doc)
+    text = doc_page_text(doc)
     truncated = len(text) > max_chars
     # Page goes through the shared strict parser (round-12 pin): bools,
     # garbage strings, negatives and huge ints become None; "2"/2.0 -> 2.

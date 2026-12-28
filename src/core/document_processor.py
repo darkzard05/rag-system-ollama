@@ -15,6 +15,7 @@ from typing import Any
 
 from langchain_core.documents import Document
 
+from common.doc_fields import get_doc_metadata
 from common.exceptions import (
     PDFProcessingError,
 )
@@ -834,7 +835,7 @@ async def load_pdf_docs(
                 for i, chunk in enumerate(page_chunks or []):
                     if isinstance(chunk, dict):
                         text = chunk.get("text", "")
-                        metadata = chunk.get("metadata", {})
+                        metadata = get_doc_metadata(chunk)
                         page_num = metadata.get("page", i + 1)
                         toc_items = chunk.get("toc_items", [])
                     else:

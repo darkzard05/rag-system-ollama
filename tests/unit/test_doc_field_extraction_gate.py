@@ -1,8 +1,9 @@
-"""Document-or-dict field extraction in src/ui has one owner.
+"""Document-or-dict field extraction has one owner, repo-wide.
 
-``ui.components.common.doc_page_text`` / ``get_doc_metadata`` are the only
+``common.doc_fields.doc_page_text`` / ``get_doc_metadata`` are the only
 extractors for the dual-format document payload (LangChain ``Document``
-attribute style OR persisted dict style). The shape was hand-copied at least
+attribute style OR persisted dict style); ``ui.components.common``
+re-exports them for existing UI callers. The shape was hand-copied at least
 six times before the owners existed — three byte-identical ``page_content``
 copies consolidated in ``1b4bfdb`` (two in chat_references.py, one as
 ``_doc_content`` in reference_plan.py), the ``get_doc_metadata`` copies
@@ -11,16 +12,30 @@ the inline ``doc.get("metadata")/getattr(doc, "metadata", None)`` pair in
 reference_plan.py's submission-hash scan (``0c04eb0`` lineage) and the
 ``getattr(d, "metadata", {})`` pair in ``streaming._docs_have_coords`` —
 the latter silently read ``{}`` for dict-format payloads, so a persisted
-dict document with coordinates never counted as a cache hit.
+dict document with coordinates never counted as a cache hit (``4b47174``).
 
-This gate rejects any dual-format extraction shape (``.get("page_content")``
+The owners then lived in ``src/ui/components/common.py`` and the gate only
+scanned ``src/ui`` — so more copies survived outside the UI (api/
+_deps._doc_to_source, core/graph/_grade_verify memo key + rerank engine +
+safe score, core/graph/_speculative_gen fingerprint, common/utils
+doc_stable_id + highlight paths, core/document_processor loader chunks):
+core/api cannot import from ``ui/``, so those copies could never delegate
+and kept drifting independently (the getattr-only ``_speculative_gen``
+copy hashed the dict repr for dict payloads). The owner moved to
+``src/common/doc_fields.py`` and this gate now scans ALL of ``src/``.
+
+The gate rejects any dual-format extraction shape (``.get("page_content")``
 / ``.get("metadata")`` with a constant key, ``getattr(X, "page_content"...)``
 / ``getattr(X, "metadata"...)``, ``hasattr(X, "metadata")``, and
-``X["page_content"]``/``X["metadata"]`` subscript reads) anywhere in ``src/ui``
-outside the owner module, rejects a second definition of either owner in
-``src/``, and pins the owners' behavior across both formats and corrupt
-payloads. Dict *construction* with those literal keys (snapshot payloads) is
-not an extraction and stays allowed.
+``X["page_content"]``/``X["metadata"]`` subscript reads) anywhere in
+``src/`` outside the owner module, except for the pinned allowlist below —
+every entry is a payload that is NOT a document-or-dict (stream events,
+cache records, internal chunker structures) or a different contract that
+must not be forced through the owner. Entries are rot-checked: an entry
+whose function no longer contains the shape fails the gate, so the
+allowlist shrinks as copies are removed and never accretes. Dict
+*construction* with those literal keys (snapshot payloads) is not an
+extraction and stays allowed.
 """
 
 from __future__ import annotations
@@ -33,81 +48,162 @@ import pytest
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SRC_ROOT = _ROOT / "src"
-_UI_ROOT = _SRC_ROOT / "ui"
-_OWNER_REL = "src/ui/components/common.py"
+_OWNER_REL = "src/common/doc_fields.py"
 _OWNER_FUNCS = {"doc_page_text", "get_doc_metadata"}
 _DUAL_FORMAT_FIELDS = {"page_content", "metadata"}
 
+# (rel_path, enclosing_function) -> reason. Each entry must name a non-
+# document payload or a distinct contract; the rot check below fails when
+# an entry stops matching a real shape in its file.
+_ALLOWED_NON_DOCUMENT_READS: dict[tuple[str, str], str] = {
+    (
+        "src/api/_deps.py",
+        "_is_source_document",
+    ): "sources-list existence criterion owner (pinned by test_api_doc_to_source_contract); probes shape, reads no field values",
+    (
+        "src/api/stream_pipeline.py",
+        "chunk_to_stream_events",
+    ): "duck-typed stream-chunk event fields (documented defensive getattr for SimpleNamespace-style doubles); not a document payload",
+    (
+        "src/cache/vector_cache.py",
+        "_deserialize_docs",
+    ): "strict-shape cache-row deserialization: corrupt rows must fail loudly (KeyError) into a cache miss; the owner's silent degradation would construct empty Documents and poison retrieval",
+    (
+        "src/common/qa_trace.py",
+        "_doc_id",
+    ): "trace id fallback chain over document-or-chunk payloads (meta=doc fallback for chunk dicts, Mapping support); a different contract from the document field owner",
+    (
+        "src/core/rag_core.py",
+        "_consumer",
+    ): "LangGraph astream_events envelope metadata (langgraph_node); not a document payload",
+    (
+        "src/core/retriever_factory.py",
+        "to_lean_documents",
+    ): "format-preserving lean reconstruction: rebuilds Document/dict in the original format and passes other payloads through unchanged; the owner intentionally hides the format",
+    (
+        "src/core/semantic_chunker.py",
+        "_extract_metadata_for_chunk",
+    ): "internal chunker doc_range structure (start/end/metadata built by the chunker itself); not a dual-format document payload",
+    (
+        "src/services/optimization/backends.py",
+        "from_json_dict",
+    ): "disk-cache CacheEntry record payload; not a document payload",
+}
 
-def _dual_format_extractions(source: str) -> list[str]:
-    """Return one problem string per dual-format extraction shape found."""
-    problems: list[str] = []
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Call):
-            func = node.func
-            if isinstance(func, ast.Attribute) and func.attr == "get":
-                if (
-                    node.args
-                    and isinstance(node.args[0], ast.Constant)
-                    and node.args[0].value in _DUAL_FORMAT_FIELDS
+
+def _dual_format_extractions(source: str) -> list[tuple[str, str]]:
+    """Return one (function, problem) pair per dual-format extraction shape.
+
+    ``function`` is the nearest enclosing function name (``<module>`` for
+    top-level code), which keys the allowlist.
+    """
+    problems: list[tuple[str, str]] = []
+
+    def walk(node: ast.AST, func: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
+                walk(child, child.name)
+                continue
+            if isinstance(child, ast.Call):
+                callee = child.func
+                if isinstance(callee, ast.Attribute) and callee.attr == "get":
+                    if (
+                        child.args
+                        and isinstance(child.args[0], ast.Constant)
+                        and child.args[0].value in _DUAL_FORMAT_FIELDS
+                    ):
+                        problems.append(
+                            (
+                                func,
+                                f"line {child.lineno}: .get({child.args[0].value!r}) — "
+                                "use common.doc_fields.doc_page_text/get_doc_metadata",
+                            )
+                        )
+                elif (
+                    isinstance(callee, ast.Name)
+                    and callee.id in {"getattr", "hasattr"}
+                    and len(child.args) >= 2
+                    and isinstance(child.args[1], ast.Constant)
+                    and child.args[1].value in _DUAL_FORMAT_FIELDS
                 ):
                     problems.append(
-                        f"line {node.lineno}: .get({node.args[0].value!r}) — "
-                        "use ui.components.common.doc_page_text/get_doc_metadata"
+                        (
+                            func,
+                            f"line {child.lineno}: {callee.id}(..., "
+                            f"{child.args[1].value!r}, ...) — use "
+                            "common.doc_fields.doc_page_text/get_doc_metadata",
+                        )
                     )
-            elif isinstance(func, ast.Name) and func.id in {"getattr", "hasattr"}:
+            elif isinstance(child, ast.Subscript):
                 if (
-                    len(node.args) >= 2
-                    and isinstance(node.args[1], ast.Constant)
-                    and node.args[1].value in _DUAL_FORMAT_FIELDS
+                    isinstance(child.slice, ast.Constant)
+                    and child.slice.value in _DUAL_FORMAT_FIELDS
                 ):
                     problems.append(
-                        f"line {node.lineno}: {func.id}(..., "
-                        f"{node.args[1].value!r}, ...) — use "
-                        "ui.components.common.doc_page_text/get_doc_metadata"
+                        (
+                            func,
+                            f"line {child.lineno}: [ {child.slice.value!r} ] read — "
+                            "use common.doc_fields.doc_page_text/get_doc_metadata",
+                        )
                     )
-        elif isinstance(node, ast.Subscript):
-            if (
-                isinstance(node.slice, ast.Constant)
-                and node.slice.value in _DUAL_FORMAT_FIELDS
-            ):
-                problems.append(
-                    f"line {node.lineno}: [ {node.slice.value!r} ] read — use "
-                    "ui.components.common.doc_page_text/get_doc_metadata"
-                )
+            walk(child, func)
+
+    walk(ast.parse(source), "<module>")
     return problems
 
 
 def _second_owner_definitions(source: str) -> list[str]:
     problems: list[str] = []
     for node in ast.walk(ast.parse(source)):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            if node.name in _OWNER_FUNCS:
-                problems.append(
-                    f"line {node.lineno}: second definition of {node.name}() — "
-                    f"{_OWNER_REL} is the only owner"
-                )
+        if (
+            isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+            and node.name in _OWNER_FUNCS
+        ):
+            problems.append(
+                f"line {node.lineno}: second definition of {node.name}() — "
+                f"{_OWNER_REL} is the only owner"
+            )
     return problems
 
 
-def _ui_sources():
-    for path in sorted(_UI_ROOT.rglob("*.py")):
+def _src_sources():
+    for path in sorted(_SRC_ROOT.rglob("*.py")):
         rel = path.relative_to(_ROOT).as_posix()
         if rel == _OWNER_REL:
             continue
         yield rel, path.read_text(encoding="utf-8")
 
 
-def test_src_ui_never_extracts_doc_fields_outside_the_owner() -> None:
+def test_src_never_extracts_doc_fields_outside_the_owner() -> None:
     violations: list[str] = []
-    for rel, source in _ui_sources():
-        for problem in _dual_format_extractions(source):
-            violations.append(f"{rel}:{problem}")
+    for rel, source in _src_sources():
+        for func, problem in _dual_format_extractions(source):
+            if (rel, func) in _ALLOWED_NON_DOCUMENT_READS:
+                continue
+            violations.append(f"{rel}::{func} {problem}")
     assert not violations, (
-        "Document-or-dict field extraction outside ui.components.common "
-        "(copies drift: the getattr-only copy in _docs_have_coords silently "
-        "missed dict payloads):\n" + "\n".join(violations)
+        "Document-or-dict field extraction outside common.doc_fields "
+        "(copies drift: the getattr-only _docs_have_coords copy silently "
+        "missed dict payloads, the _speculative_gen copy hashed dict "
+        "reprs):\n" + "\n".join(violations)
     )
+
+
+def test_allowlist_entries_are_not_stale() -> None:
+    """An allowlisted function must still contain the pinned shape; when a
+    copy is removed (or renamed), delete its entry instead of carrying it."""
+    stale: list[str] = []
+    for rel, func in _ALLOWED_NON_DOCUMENT_READS:
+        path = _ROOT / rel
+        if not path.is_file():
+            stale.append(f"{rel}::{func} (file missing)")
+            continue
+        funcs = {
+            f for f, _ in _dual_format_extractions(path.read_text(encoding="utf-8"))
+        }
+        if func not in funcs:
+            stale.append(f"{rel}::{func} (no matching shape anymore)")
+    assert not stale, "stale allowlist entries — remove them:\n" + "\n".join(stale)
 
 
 def test_owners_have_no_second_definition_in_src() -> None:
@@ -121,46 +217,57 @@ def test_owners_have_no_second_definition_in_src() -> None:
     assert not violations, "\n".join(violations)
 
 
-def test_gate_rejects_real_pre_fix_extraction_copies() -> None:
-    """Proof: the detector fails on the real revisions that shipped copies."""
-    old_refs = subprocess.check_output(
-        ["git", "show", "1b4bfdb^:src/ui/components/chat_references.py"],
-        cwd=_ROOT,
-        text=True,
-        encoding="utf-8",
-    )
-    problems = _dual_format_extractions(old_refs)
-    assert any("page_content" in problem for problem in problems), problems
+def test_ui_common_reexports_the_owner_not_a_copy() -> None:
+    """ui.components.common must re-export the owner itself, so the UI path
+    cannot drift from the repo-wide owner again."""
+    from common import doc_fields
+    from ui.components import common as ui_common
 
-    old_plan = subprocess.check_output(
-        ["git", "show", "1b4bfdb^:src/ui/components/reference_plan.py"],
-        cwd=_ROOT,
-        text=True,
-        encoding="utf-8",
-    )
-    problems = _dual_format_extractions(old_plan)
-    assert any("page_content" in problem for problem in problems), problems
+    assert ui_common.doc_page_text is doc_fields.doc_page_text
+    assert ui_common.get_doc_metadata is doc_fields.get_doc_metadata
+
+
+def test_gate_rejects_real_pre_fix_extraction_copies() -> None:
+    """Proof: the detector fails on the real revisions that shipped copies —
+    the pre-consolidation UI copies and the post-consolidation survivors
+    outside src/ui that the old ui-only gate could not see."""
+
+    def _problems(ref: str, path: str) -> list[tuple[str, str]]:
+        source = subprocess.check_output(
+            ["git", "show", f"{ref}:{path}"],
+            cwd=_ROOT,
+            text=True,
+            encoding="utf-8",
+        )
+        return _dual_format_extractions(source)
+
+    # Pre-consolidation UI copies (1b4bfdb lineage).
+    problems = _problems("1b4bfdb^", "src/ui/components/chat_references.py")
+    assert any("page_content" in problem for _, problem in problems), problems
+    problems = _problems("1b4bfdb^", "src/ui/components/reference_plan.py")
+    assert any("page_content" in problem for _, problem in problems), problems
 
     # The surviving metadata copy lineage (reference_plan submission scan).
-    metadata_copy = subprocess.check_output(
-        ["git", "show", "0c04eb0:src/ui/components/reference_plan.py"],
-        cwd=_ROOT,
-        text=True,
-        encoding="utf-8",
-    )
-    problems = _dual_format_extractions(metadata_copy)
-    assert any("metadata" in problem for problem in problems), problems
+    problems = _problems("0c04eb0", "src/ui/components/reference_plan.py")
+    assert any("metadata" in problem for _, problem in problems), problems
 
     # The surviving getattr-only copy in _docs_have_coords (drifted dict
     # payloads to False; removed by the owner delegation).
-    coords_copy = subprocess.check_output(
-        ["git", "show", "4b47174:src/ui/components/streaming.py"],
-        cwd=_ROOT,
-        text=True,
-        encoding="utf-8",
-    )
-    problems = _dual_format_extractions(coords_copy)
-    assert any("metadata" in problem for problem in problems), problems
+    problems = _problems("4b47174", "src/ui/components/streaming.py")
+    assert any("metadata" in problem for _, problem in problems), problems
+
+    # The survivors outside src/ui present at 2f2cc0d (pre-owner-move HEAD):
+    # each copy is now delegated to common.doc_fields.
+    for rel, field in (
+        ("src/api/_deps.py", "page_content"),
+        ("src/core/graph/_grade_verify.py", "page_content"),
+        ("src/core/graph/_speculative_gen.py", "page_content"),
+        ("src/common/utils.py", "metadata"),
+        ("src/core/document_processor.py", "metadata"),
+        ("src/core/retriever_factory.py", "metadata"),
+    ):
+        problems = _problems("2f2cc0d", rel)
+        assert any(field in problem for _, problem in problems), (rel, problems)
 
 
 def test_detector_spares_construction_and_unrelated_reads() -> None:
@@ -220,3 +327,31 @@ def test_submission_hash_scan_accepts_both_formats(payload: object) -> None:
     from ui.components.common import get_doc_metadata
 
     assert get_doc_metadata(payload).get("file_hash") == "h"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"page_content": "x", "metadata": {"doc_id": "d1", "page": 2}},
+        _AttrDoc("x", {"doc_id": "d1", "page": 2}),
+    ],
+)
+def test_doc_stable_id_agrees_across_formats(payload: object) -> None:
+    """doc_stable_id는 dict/attribute 양식에서 동일한 안정 식별자를 낸다
+    (필드 추출 오너 위임 후 포맷 패리티 고정)."""
+    from common.utils import doc_stable_id
+
+    assert doc_stable_id(payload) == doc_stable_id(
+        {"page_content": "x", "metadata": {"doc_id": "d1", "page": 2}}
+    )
+    # Corrupt content degrades through the owner instead of crashing.
+    assert isinstance(doc_stable_id({"page_content": 5, "metadata": {}}), str)
+
+
+def test_extract_annotations_degrades_scalar_documents() -> None:
+    """The shape probe was removed: scalars/None documents degrade to no
+    highlight at the owner boundary instead of crashing the extraction
+    (pinned after the probe removal in extract_annotations_from_docs)."""
+    from common.utils import extract_annotations_from_docs
+
+    assert extract_annotations_from_docs([None, 5, object(), "text"]) == []

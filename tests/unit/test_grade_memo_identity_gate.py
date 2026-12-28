@@ -108,9 +108,17 @@ def _grade_memo_key_problems(source: str) -> list[str]:
         ):
             problems.append(f"_grade_memo_key orders/merges docs via {node.func.id}()")
 
+    # Content inclusion counts via the raw read shapes OR delegation to the
+    # single extraction owner (common.doc_fields.doc_page_text); the observable
+    # contract is pinned behaviorally by the changed-content test below.
     has_content = any(
         (isinstance(node, ast.Constant) and node.value == "page_content")
         or (isinstance(node, ast.Attribute) and node.attr == "page_content")
+        or (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "doc_page_text"
+        )
         for node in ast.walk(fn)
     )
     if not has_content:

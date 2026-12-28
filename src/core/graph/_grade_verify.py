@@ -34,6 +34,7 @@ from common.config import (
     VERIFY_PROMPT_CONFIG,
 )
 from common.constants import GRADE_MEMO_KEY
+from common.doc_fields import doc_page_text, get_doc_metadata
 from common.ranking import safe_score
 from common.utils import fast_hash
 from core.graph._generate import format_context, resolve_cached_context
@@ -97,12 +98,8 @@ def _grade_memo_key(state: Any, docs: list, model: str = "") -> str:
     query = get_state_attr(state, "input") or ""
     doc_parts = []
     for d in docs:
-        content = (
-            d.get("page_content")
-            if isinstance(d, dict)
-            else getattr(d, "page_content", "")
-        )
-        doc_parts.append(f"{_doc_stable_id(d)}:{fast_hash(content or '')}")
+        content = doc_page_text(d)
+        doc_parts.append(f"{_doc_stable_id(d)}:{fast_hash(content)}")
     return fast_hash(f"GRADE|{model}|{query}|" + "|".join(doc_parts))
 
 
@@ -197,12 +194,10 @@ def _parse_grade_response(content: Any) -> dict[str, Any]:
 
 
 def _safe_rerank_score(doc: Document) -> float:
-    raw = (
-        doc.metadata.get("rerank_score")
-        if hasattr(doc, "metadata") and doc.metadata
-        else None
-    )
-    return safe_score(raw)
+    # dict-form documents carry the same metadata as Document objects; the
+    # owner reads both formats (the old hasattr guard silently scored dict
+    # documents 0.0).
+    return safe_score(get_doc_metadata(doc).get("rerank_score"))
 
 
 async def grade_documents(
@@ -348,9 +343,9 @@ async def grade_documents(
     # 리랭커"를 읽으면 다른 세션의 리랭커가 이 턴의 임계값을 바꿀 수 있다.
     # 엔진을 기록하지 않는 호출자에만 전역 값을 폴백으로 둔다.
     engines = {
-        str(doc.metadata.get("rerank_engine"))
-        for doc in docs
-        if getattr(doc, "metadata", None) and doc.metadata.get("rerank_engine")
+        str(engine)
+        for engine in (get_doc_metadata(doc).get("rerank_engine") for doc in docs)
+        if engine
     }
     active_engine = engines.pop() if len(engines) == 1 else get_active_rerank_engine()
     if active_engine == "semantic":

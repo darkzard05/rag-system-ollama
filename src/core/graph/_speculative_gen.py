@@ -18,6 +18,7 @@ from typing import Any
 from langchain_core.runnables import RunnableConfig
 
 from common.config import MAX_CONCURRENT_INFERENCE
+from common.doc_fields import doc_page_text
 
 logger = logging.getLogger(__name__)
 
@@ -90,9 +91,11 @@ def _spec_fingerprint(state: Any) -> str:
             try:
                 parts.append(doc_stable_id(doc))
             except Exception:
+                # Owner-extracted content for both formats; the getattr-only
+                # copy hashed the dict repr for dict payloads (drift shape).
                 parts.append(
                     hashlib.md5(
-                        str(getattr(doc, "page_content", doc)).encode("utf-8"),
+                        (doc_page_text(doc) or repr(doc)).encode("utf-8"),
                         usedforsecurity=False,
                     ).hexdigest()
                 )
@@ -100,7 +103,7 @@ def _spec_fingerprint(state: Any) -> str:
         for doc in docs:
             parts.append(
                 hashlib.md5(
-                    str(getattr(doc, "page_content", doc)).encode("utf-8"),
+                    (doc_page_text(doc) or repr(doc)).encode("utf-8"),
                     usedforsecurity=False,
                 ).hexdigest()
             )
