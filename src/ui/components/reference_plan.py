@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from common.utils import doc_stable_id, fast_hash
-from ui.components.chat_references import ordered_reference_view
+from ui.components.chat_references import is_referenceable, ordered_reference_view
 from ui.components.common import (
     coerce_page,
     doc_page_text,
@@ -184,7 +184,9 @@ def _citations_signature(citations: list[dict[str, Any]]) -> str:
     """인용 집합 서명: doc_id + page + section + span 해시 (순서 무관)."""
     parts: list[str] = []
     for cit in citations or []:
-        if not isinstance(cit, dict) or cit.get("doc_id") is None:
+        # Single-owner criterion (chat_references.is_referenceable): hole
+        # slots and non-referenceable entries never enter the signature.
+        if not is_referenceable(cit):
             continue
         parts.append(
             "|".join(

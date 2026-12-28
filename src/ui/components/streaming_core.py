@@ -54,7 +54,7 @@ from common.stream_worker import (
 )
 from common.utils import doc_stable_id, fast_hash
 from core.session import SessionManager
-from ui.components.chat_references import is_ghost_state
+from ui.components.chat_references import is_ghost_state, is_referenceable
 from ui.components.common import coerce_page, get_doc_metadata
 from ui.components.reference_plan import note_stream_references
 from ui.strings import t
@@ -754,7 +754,10 @@ def merge_citations_add(
     for cit in merged:
         # Placeholder slots ({} from skipped items) are never deduped
         # (round-13 pin): collapsing them renumbers later citations.
-        if not isinstance(cit, dict) or cit.get("doc_id") is None:
+        # The criterion itself is the single owner is_referenceable
+        # (chat_references) — inline copies are rejected by
+        # tests/unit/test_referenceable_criterion_gate.py.
+        if not is_referenceable(cit):
             deduped.append(cit)
             continue
         key = _citation_dedupe_key(cit)
