@@ -24,7 +24,7 @@ from common.utils import (
 )
 from core.session import SessionManager
 from ui.components.chat_references import is_ghost_state
-from ui.components.common import format_chat_display_text
+from ui.components.common import format_chat_display_text, get_doc_metadata
 from ui.components.reference_plan import (
     adopt_prewarmed_annotations,
     captured_prewarm_file_hash,
@@ -189,12 +189,13 @@ def _docs_have_coords(documents: list[Any]) -> bool:
 
     single owner: PERF 로그와 테스트는 이 함수를 호출하며 메타데이터 식을
     손으로 복제하지 않는다 (복제본은 프로덕션과 조용히 드리프트한다).
+    Document-or-dict 메타데이터 추출도 오너 ``get_doc_metadata``에 위임한다
+    (inline 사본 금지 — tests/unit/test_doc_field_extraction_gate.py).
     """
     return bool(
         documents
         and all(
-            ((getattr(d, "metadata", {}) or {}).get("page_coords"))
-            or ((getattr(d, "metadata", {}) or {}).get("word_coords"))
+            (meta := get_doc_metadata(d)).get("page_coords") or meta.get("word_coords")
             for d in documents
         )
     )

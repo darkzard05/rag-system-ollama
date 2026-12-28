@@ -91,6 +91,11 @@ def test_cache_hit_predicate_is_single_owned_and_called() -> None:
     assert _docs_have_coords([_Doc({"word_coords": [[1, 2]]})]) is True
     assert _docs_have_coords([_Doc({})]) is False
     assert _docs_have_coords([]) is False
+    # dict 양식 payload도 오너 get_doc_metadata로 인식된다 — 예전의
+    # getattr-only inline 사본은 dict 문서를 조용히 좌표 없음(False)으로
+    # 드리프트시켰다 (test_doc_field_extraction_gate.py 가 사본 형태를 거부).
+    assert _docs_have_coords([{"metadata": {"page_coords": [{"page": 1}]}}]) is True
+    assert _docs_have_coords([{"metadata": {}}]) is False
 
     src = _src("src/ui/components/streaming.py")
     assert "_cache_hit = _docs_have_coords(documents)" in src

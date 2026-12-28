@@ -356,12 +356,10 @@ def note_stream_references(
         own_pdf_path = SessionManager.get("pdf_file_path", None, sid)
         if not own_file_hash:
             for doc in documents:
-                meta = (
-                    doc.get("metadata")
-                    if isinstance(doc, dict)
-                    else getattr(doc, "metadata", None)
-                )
-                doc_hash = meta.get("file_hash") if isinstance(meta, dict) else None
+                # Document-or-dict 메타데이터 추출은 오너 get_doc_metadata에
+                # 위임한다 (inline 사본 금지 —
+                # tests/unit/test_doc_field_extraction_gate.py).
+                doc_hash = get_doc_metadata(doc).get("file_hash")
                 if doc_hash:
                     own_file_hash = doc_hash
                     break
