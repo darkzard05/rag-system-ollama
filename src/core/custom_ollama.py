@@ -20,7 +20,8 @@ class DeepThinkingChatOllama(ChatOllama):
 
     def __init__(self, **kwargs: Any):
         # [F2b] reasoning은 kwargs에서 분리해 처리한다. langchain-ollama 0.3.10에서
-        # reasoning은 Ollama 요청의 'think' 파라미터로 매핑된다 (chat_models.py:680).
+        # reasoning은 Ollama 요청의 'think' 파라미터로 매핑된다 (langchain-ollama
+        # chat_models.py의 chat 파라미터 매핑부).
         # 기본값은 True이되 allowlist 외 모델에는 전달하지 않아 think 미지원 모델을 보호한다.
         reasoning = kwargs.pop("reasoning", None)
         if reasoning is None:

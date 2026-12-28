@@ -2,31 +2,23 @@
 
 6-site fix (all ``SessionManager.set(..., current_sid=...)`` renamed to
 ``session_id=...`` — keyword form; positional ``session_id`` uses elsewhere
-were already correct):
-
-- ``src/ui/components/streaming.py:234`` — ``set("is_generating_answer",
-  False, session_id=sid)`` (except path)
-- ``src/ui/components/streaming.py:252`` — ``set("is_generating_answer",
-  False, session_id=sid)`` (cancel/normal path)
-- ``src/ui/components/streaming.py:268`` — ``set("generation_cancel",
-  False, session_id=sid)``
-- ``src/ui/components/chat.py:280`` — ``set("is_generating_answer", False,
-  session_id=current_sid)`` (timeline finally-guard)
-- ``src/ui/components/chat.py:674`` — ``set("is_generating_answer", False,
-  session_id=current_sid)`` (stream teardown)
-- ``src/ui/components/chat.py:675`` — ``set("generation_cancel", False,
-  session_id=current_sid)`` (stream teardown)
+were already correct): the ``is_generating_answer``/``generation_cancel``
+clears in ``ui/components/streaming.py`` (except / cancel-normal paths) and
+``ui/components/chat.py`` (timeline finally-guard, stream teardown).
 
 Root cause (fixed at call sites): ``SessionManager.set`` signature is
-``set(key, value, session_id=None, **kwargs)`` (manager.py:387-393) and
-resolves ``sid = session_id or cls.get_session_id()`` (manager.py:395).
-The old ``current_sid=`` kwarg fell into ``**kwargs`` (manager.py:397) and
-was stored as a *data key* in the *active* session. ``get``/``delete`` use
-``session_id`` correctly (manager.py:331-344, 411-419); ``rag_core.py``
-294-300 uses ``session_id=self.session_id``. Single-session manual runs
-masked this via the ContextVar fallback (``get_session_id``).
+``set(key, value, session_id=None, **kwargs)`` and resolves
+``sid = session_id or cls.get_session_id()``. The old ``current_sid=`` kwarg
+fell into ``**kwargs`` and was stored as a *data key* in the *active*
+session. ``get``/``delete`` use ``session_id`` correctly; ``rag_core.py``
+uses ``session_id=self.session_id``. Single-session manual runs masked this
+via the ContextVar fallback (``get_session_id``).
 
 These tests assert the FIXED routing via ``session_id=`` and are GREEN.
+The generation-flag clears listed above were later single-sourced into
+``SessionManager.begin_generation_turn``/``finish_generation_turn``
+(``test_generation_turn_ownership_gate.py``); the direct ``set`` writes they
+describe no longer exist in ``src/ui``.
 """
 
 from __future__ import annotations
@@ -73,7 +65,7 @@ def test_flag_reset_with_session_id_kwarg_hits_intended_session() -> None:
     _activate("session-B")
     SessionManager.set("is_generating_answer", True, session_id="session-B")
 
-    # Fixed pattern (mirrors streaming.py:252 / chat.py:674 teardown).
+    # Fixed pattern (mirrors the streaming/chat teardown clears).
     SessionManager.set("is_generating_answer", False, session_id="session-A")
 
     flag_a = SessionManager.get(

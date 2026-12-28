@@ -8,13 +8,14 @@ occur.
 
 Environment notes / documented adaptations (streamlit 1.54.0, AppTest):
 - `IS_CI_TEST=true` activates the project's headless stubs
-  (model_loader.py:340-344 FakeEmbeddings, :442-456 GenericFakeChatModel).
+  (the FakeEmbeddings stub in model_loader.py, the GenericFakeChatModel
+  stub in core/_loaders.py).
 - AppTest 1.54 has NO `st.file_uploader` element class, so the upload widget
   cannot be driven with `.upload()`. The upload is therefore simulated through
-  the exact state `on_file_upload()` (main.py:271-328) writes: the PDF is
+  the exact state main.py's `on_file_upload()` writes: the PDF is
   copied to `data/temp` and SessionManager keys (`pdf_file_path`,
   `last_uploaded_file_name`, `file_hash`, `new_file_uploaded`) are set, then a
-  normal `at.run()` lets main.py's `_handle_pending_tasks()` (main.py:378-458)
+  normal `at.run()` lets main.py's `_handle_pending_tasks()`
   launch the real `_bg_rebuild_task` pipeline.
 - SessionManager is a process-global store shared with the AppTest script
   thread (sid "test session id"), so build state is polled from
@@ -23,17 +24,17 @@ Environment notes / documented adaptations (streamlit 1.54.0, AppTest):
   (`at.chat_input[i].disabled`), placeholder via `.placeholder`.
 
 Known pipeline defects surfaced by this full-flow run (both now FIXED):
-- BUG 1 (production-relevant): graph_builder.py:537 `"relevant_docs_count":
+- BUG 1 (production-relevant): the graph generate node's `"relevant_docs_count":
   len(docs)` raised `TypeError: object of type 'NoneType' has no len()` on the
   general-intent path (preprocess -> generate skips retrieve, so
-  `relevant_docs` was never set). chat.py:606's except tuple only caught
+  `relevant_docs` was never set). chat.py's except tuple only caught
   RuntimeError/ConnectionError/CancelledError, so the TypeError escaped and
   the turn ended with NO assistant message (silent failure for casual/greeting
-  messages). FIXED via graph_builder.py `relevant_docs or []`; the
+  messages). FIXED via `relevant_docs or []` in the generate node; the
   `c1_general_assistant_message_rendered` regression assertion below guards
   this fix.
-- BUG 2 (stub-specific): the headless GenericFakeChatModel
-  (model_loader.py:447-456) exposed a 2-item iterator shared by the grade and
+- BUG 2 (stub-specific): the headless GenericFakeChatModel stub
+  (core/_loaders.py) exposed a 2-item iterator shared by the grade and
   generate nodes; grade retries exhausted it and generate then died with
   `StopIteration` -> the semantic RAG question rendered the app's formatted
   error message (this cannot happen with a real Ollama model). FIXED in the
@@ -43,9 +44,9 @@ Known pipeline defects surfaced by this full-flow run (both now FIXED):
   exceptions in the background generation thread are therefore observed
   indirectly via session state (assistant message presence and the
   `is_generating_answer` flag).
-  - The stub LLM never emits a "thought" (graph_builder.py:510-515 fallback), so
+  - The stub LLM never emits a "thought" (the fallback path applies), so
   the real-pipeline answer cannot carry a non-empty thought. The native
-  reasoning expander ("Detailed thinking", chat.py:312, guarded by a
+  reasoning expander ("Detailed thinking" in chat.py, guarded by a
   content-based gate) is therefore exercised with a message-store injection
   carrying a thought as the closest observable equivalent.
 """
@@ -223,9 +224,10 @@ def test_chat_expander_and_interactive_chat_render() -> None:
 
     # ------------------------------------------------------------------
     # (3a) General-intent message (fresh stub LLM): regression guard for
-    #      BUG 1 -- graph_builder.py:537 raised TypeError on the
-    #      general-intent path (len(docs) on None) and, because chat.py:606
-    #      didn't catch TypeError, the turn ended with NO assistant message.
+    #      BUG 1 -- the generate node's relevant_docs_count raised TypeError
+    #      on the general-intent path (len(docs) on None) and, because
+    #      chat.py didn't catch TypeError, the turn ended with NO assistant
+    #      message.
     #      FIXED via `relevant_docs or []`; assert the assistant message now
     #      renders. UI must stay alive.
     # ------------------------------------------------------------------

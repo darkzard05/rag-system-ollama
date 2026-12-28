@@ -19,9 +19,10 @@ GraphRAG-Ollama 시스템의 답변 품질 측정 스크립트. baseline(Wave 0)
   ttft_display=첫 final_answer 표시 delta 도착, t_end=마지막 content 청크.
   answer/answer_chars/judge는 UI와 동일한 final_answer 표시 텍스트를 사용하고,
   raw_answer는 structured JSON 원문을 별도 보존한다. TPS=eval_count/(t_end-t_first).
-  StreamingMetrics.first_token_latency는 messages 분기 전용이고(streaming_handler.py:247-249)
-  답변은 custom response_chunk로 흐르며 rag_core.py:181-182가 generate의
-  on_chat_model_stream을 스킵하므로 사용 금지. eval_count 누락 시 TPS만 N/A.
+  StreamingMetrics.first_token_latency는 stream_pipeline.py의 messages 이벤트
+  분기에서 수집되고, 답변은 custom response_chunk로 흐르며 RAGSystem.astream이
+  generate 노드의 on_chat_model_stream을 스킵하므로 사용 금지.
+  eval_count 누락 시 TPS만 N/A.
   주의: thinking 토큰 선행 출력 모델로 교체 시 eval_count가 thinking 포함 가능
   (현재 qwen3:4b-instruct-2507은 non-thinking).
 
@@ -86,7 +87,7 @@ GOLDEN_SET_PATH = ROOT_DIR / "tests" / "data" / "golden_set.json"
 TESTSET_PATH = ROOT_DIR / "tests" / "data" / "testset_2201.csv"
 DEFAULT_PDF = "tests/data/2201.07520v1.pdf"
 
-# quick_eval.py:20-33의 SCORE_PROMPT 패턴 + [Context] 근거성(faithfulness) 판정 (R4-06)
+# quick_eval.py의 SCORE_PROMPT 패턴 + [Context] 근거성(faithfulness) 판정 (R4-06)
 SCORE_PROMPT = """
 당신은 RAG 시스템 평가 전문가입니다. 아래 [질문], [정답], [모델 답변], [Context]를 비교하여 답변의 품질과 근거성을 1점에서 5점 사이로 평가하세요.
 
@@ -299,7 +300,7 @@ def _chunk_recalled(docs: list[Any], phrase: str) -> bool:
 def _estimate_prompt_tokens(query: str, docs: list[Any]) -> int:
     """generate 프롬프트(protocol+context+질문, chat_history 제외) 토큰 추정.
 
-    human_msg 구성과 동일 (graph_builder.py:499-501).
+    _generate.py generate 노드의 human_msg 구성과 동일 (chat_history 제외).
     """
     context = format_context(docs) if docs else "일상적인 대화입니다."
     prompt = f"{TOKEN_ESTIMATION_PROXY}\n\n[Context]\n{context}\n\n[Question]\n{query}"

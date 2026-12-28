@@ -20,11 +20,11 @@ AppTest idioms that work (streamlit 1.54.0):
 - `AppTest.from_file(_APP_MAIN).run(timeout=N)` boots the full app.
 - The app's script thread resolves its session via `get_script_run_ctx()`, and
   `streamlit.testing.v1.LocalScriptRunner` hardcodes `session_id="test session
-  id"` (local_script_runner.py:61). The matching SessionManager store is
+  id"`. The matching SessionManager store is
   created during the first boot, so drive state with
   `SessionManager.set(key, value, session_id=_app_session_id())` between
   `.run()` calls — the UI reads everything through `SessionManager.get()`.
-- `UIBridge.sync_session()` (src/ui/bridge.py:54) actually runs under AppTest —
+- `UIBridge.sync_session()` (src/ui/bridge.py) actually runs under AppTest —
   `SessionManager.get_session_id()` resolves the real "test session id" from the
   script-run context (LocalScriptRunner), so it is not a no-op. It is safe
   because it only mirrors store keys and never writes widget keys. The old code
@@ -71,7 +71,7 @@ def _app_session_id() -> str:
 
 
 def _set_ready_state(sid: str) -> None:
-    """Satisfy SessionManager.is_ready_for_chat (manager.py:350-357).
+    """Satisfy SessionManager.is_ready_for_chat.
 
     현행 6-상태 입력 게이팅(chat.py:_resolve_chat_input_state)은 파일 업로드
     전에는 입력을 DISABLED로 둔다. enabled 입력을 얻으려면 파일명 + readiness를
@@ -136,7 +136,7 @@ def test_build_status_banner_lifecycle():
 
     assert at.status, f"no st.status rendered: {at.status}"
     # NOTE: `with st.status(...)` auto-updates a "running" status to "complete"
-    # at context-manager exit (streamlit mutable_status_container.py:174-193),
+    # at context-manager exit (streamlit's mutable_status_container module),
     # so AppTest always observes the terminal state here. The running branch is
     # proven by the phase label (EXTRACTING detail, only in the running branch)
     # and by the "분석 취소" button (rendered only when state == running).
@@ -237,7 +237,7 @@ def test_streamed_answer_renders_thought_expander_and_reenables_input(
     SessionManager.reset()
 
     async def _mock_stream():
-        # stream_graph_events consumes ("custom", dict) events (streaming_handler.py:137).
+        # stream_graph_events consumes ("custom", dict) events (stream_pipeline.py).
         yield ("custom", {"status": "관련 문서 검색 중..."})
         await asyncio.sleep(0.05)
         yield ("custom", {"thought": "독립 검증용 추론 과정입니다."})
@@ -247,8 +247,8 @@ def test_streamed_answer_renders_thought_expander_and_reenables_input(
         yield ("custom", {"content": "상세한 설명이 이어집니다."})
 
     async def _fake_astream(self, query, model_name=None):
-        # Mirrors RAGSystem.astream (rag_core.py:138): async fn returning an
-        # async generator — _sync_stream_generator awaits it (chat.py:78).
+        # Mirrors RAGSystem.astream (rag_core.py): async fn returning an
+        # async generator — _sync_stream_generator awaits it (chat.py).
         return _mock_stream()
 
     monkeypatch.setattr(RAGSystem, "astream", _fake_astream)

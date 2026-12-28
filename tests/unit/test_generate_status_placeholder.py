@@ -10,9 +10,9 @@ Covers (read-only, no src/ edits):
 - manager 486-500: ``add_status_log(..., add_to_chat=False)`` default.
 
 Grep (2026-09-19): ``status_logs`` consumers = ``main.py``
-(progress read), ``manager.py`` (store), ``rag_core.py:280`` (getter);
-``_on_status`` def/use = ``chat.py:551/605`` only; ``_report_status`` =
-``streaming_state.py:136/163/168`` only. Zero UI-timeline consumers —
+(progress read), ``manager.py`` (store), ``rag_core.py`` (getter);
+``_on_status`` def/use = ``chat.py`` only; ``_report_status`` =
+``streaming_state.py`` only. Zero UI-timeline consumers —
 pre-final window is silent (SS).
 
 Contract (post-consolidation): pre-final "" yields the src placeholder

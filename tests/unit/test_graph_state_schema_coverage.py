@@ -23,7 +23,7 @@ for p in [str(BASE_DIR), str(SRC_DIR)]:
 import pytest  # noqa: E402
 
 # build_graph() 에 등록된 노드 함수명
-# (graph_builder.py:1681-1685 add_node 첫 인자와 일치해야 함)
+# (graph_builder.py의 add_node 첫 인자와 일치해야 함)
 GRAPH_NODE_FUNCS = {
     "preprocess",
     "retrieve_and_rerank",

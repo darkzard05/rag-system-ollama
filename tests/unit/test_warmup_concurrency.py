@@ -12,8 +12,8 @@ T14 검증: warmup + concurrency 보장.
       추론 세마포어를 반드시 해제(release)한다.
 
 주의: effective bound 는 별도 헬퍼가 아니라 ResourceCoordinator.acquire_inference_lock
-(str208 resource_manager.py:407) 및 ModelManager._get_semaphore(model_loader.py:144)
-내부에 인라인으로 계산된다. 여기서는 실제 구현 경로를 통해 관측한다.
+(resource_manager.py) 내부에 인라인으로 계산된다. ModelManager의 동등 메서드는
+ResourceCoordinator로 위임한다. 여기서는 실제 구현 경로를 통해 관측한다.
 """
 
 from __future__ import annotations

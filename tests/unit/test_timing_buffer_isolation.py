@@ -154,7 +154,7 @@ def test_query_timing_format_preserved():
     ):
         assert f"{key}=" in line, f"포맷에 {key}= 키가 없음: {line}"
 
-    # bench_query_latency.py:79 정규식이 additive 키가 추가돼도 ttft_ms를 추출해야 한다.
+    # bench_query_latency.py의 정규식이 additive 키가 추가돼도 ttft_ms를 추출해야 한다.
     match = re.search(r"ttft_ms=(?P<ttft_ms>[\d.]+)", line)
     assert match is not None, line
     assert float(match.group("ttft_ms")) == 0.9, line

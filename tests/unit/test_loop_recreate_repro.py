@@ -1,8 +1,8 @@
 """GATE-1a loop-swap repro: asyncio loop-bound global locks fork on recreate.
 
 Red-phase (TDD) harness for hyperplan T1. Proves with evidence whether the
-partial guards at ``src/core/resource_manager.py:458-463``
-(``_get_build_lock``) and ``src/core/graph/_graph_core.py:146-153``
+partial guards at ``src/core/resource_manager.py``
+(``_get_build_lock``) and ``src/core/graph/_graph_core.py``
 (``_GraphCache.get_lock``) are sufficient across event-loop recreation.
 
 Loop-swap shape (matches pytest-asyncio ``mode=auto`` per-test loop swap):
@@ -92,7 +92,7 @@ def test_build_lock_forks_mutual_exclusion_across_loop_recreate() -> None:
 
     Expected (fixed): ``_get_build_lock`` on loop B returns the SAME lock
     object (or one that still reports locked) while loop A's holder is
-    in-flight. Actual (current code): the guard at resource_manager.py:458-463
+    in-flight. Actual (current code): the ``_get_build_lock`` guard
     recreates a fresh unlocked lock because ``_loop`` differs, so ``locked()``
     is False on loop B while loop A still holds the critical section.
     """
@@ -126,7 +126,7 @@ def test_graph_cache_lock_forks_while_held_across_loop_recreate() -> None:
     """GATE-1a: graph build lock held on loop A must stay exclusive on B.
 
     Same fork as above through ``_GraphCache.get_lock``
-    (_graph_core.py:146-153): a compile in-flight on loop A is invisible to
+    (_graph_core.py): a compile in-flight on loop A is invisible to
     loop B, which gets a fresh unlocked lock and can double-compile.
     """
     loop_a, previous = _swap_to_fresh_loop_pair()
@@ -196,7 +196,7 @@ def test_inference_semaphore_drops_held_permit_on_loop_swap() -> None:
     ``config.yml`` sets ``max_concurrent_inference: 1``. Holding the single
     permit on loop A must make a loop B acquire time out
     (``LLMInferenceError``). Actual: ``acquire_inference_lock``
-    (resource_manager.py:556-560) recreates the semaphore on loop change,
+    (resource_manager.py) recreates the semaphore on loop change,
     discarding the held-permit accounting, so loop B acquires immediately
     (over-admission: 2 concurrent inferences against a bound of 1).
     """

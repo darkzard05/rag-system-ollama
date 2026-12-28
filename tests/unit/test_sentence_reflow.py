@@ -1,6 +1,6 @@
 """PDF 래핑 라인 리플로우 + 축약어 예외 처리 테스트 (R2-03).
 
-결함: ``_split_sentences``(semantic_chunker.py:104-144)가 라인 단위로 문장을
+결함: ``_split_sentences``(semantic_chunker.py)가 라인 단위로 문장을
 분할해 PDF 마크다운의 시각적 줄바꿈(래핑) 파편이 독립 "문장"으로 남았다
 (실측: 44줄 중 26줄 = 59% 래핑 파편).
 
@@ -10,7 +10,6 @@
 또한 축약어(et al., e.g., i.e., Dr., Mr., vs.) 뒤 마침표는 가짜 문장 경계로
 취급하지 않아야 한다.
 """
-
 
 from core.semantic_chunker import EmbeddingBasedSemanticChunker
 

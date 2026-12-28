@@ -143,7 +143,7 @@ def test_disabled_branch_decision() -> None:
 
     ``get_build_error_actions`` delegates to ``common.retry_actions``, which
     hardcodes ``retryable=True``, so any ``disabled=not actions["retryable"]``
-    wiring resolves to an always-enabled button. The chat_build.py:148 button
+    wiring resolves to an always-enabled button. The chat_build.py button
     this test originally justified was removed in 47a8800; the live pin is the
     retryable value itself.
     """

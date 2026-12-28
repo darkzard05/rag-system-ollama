@@ -1,6 +1,6 @@
 """Avatar SSoT guard: role->avatar mapping lives only in ``role_avatar``.
 
-Covers the chat.py:79 ternary removal (AVATARS inline branch -> role_avatar
+Covers the chat.py ternary removal (AVATARS inline branch -> role_avatar
 call) plus the common.py dead-key deletion (document/building).
 """
 

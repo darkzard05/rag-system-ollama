@@ -1,7 +1,7 @@
 """F2a extraction-key hardening tests for DeepThinkingChatOllama.
 
 Verifies the thought extractor reads ``additional_kwargs["reasoning_content"]``
-(the key langchain-ollama 0.3.10 writes, chat_models.py:971/1047) first, with
+(the key langchain-ollama 0.3.10 writes in chat_models.py) first, with
 ``reasoning``/``thinking``/``thought`` as legacy fallbacks.
 """
 
@@ -20,7 +20,7 @@ def test_reasoning_content_extracted_from_additional_kwargs():
 
 def test_reasoning_content_fallback_without_content_blocks():
     # langchain-core 1.4.9 injects reasoning_content into content_blocks
-    # (ai.py:295-302), so the v1 short-circuit keeps content_blocks empty
+    # (langchain-core's ai.py), so the v1 short-circuit keeps content_blocks empty
     # and forces the additional_kwargs fallback path under test.
     chunk = AIMessageChunk(
         content=[],

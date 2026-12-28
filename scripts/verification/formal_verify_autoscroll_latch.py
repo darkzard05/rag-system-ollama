@@ -76,7 +76,7 @@ _SCROLLER_SELECTOR_RE = re.compile(
     r'\[data-testid="stColumn"\]:last-child\s*>\s*\[data-testid="stVerticalBlock"\]'
 )
 
-STICK = 8  # BOTTOM_STICK_PX, imported at src/ui/ui.py:120
+STICK = 8  # BOTTOM_STICK_PX — chat_autoscroll.py owner constant, imported by ui.py
 CLIENT_H = 400  # fixed viewport for the bounded model
 START_H = 1000
 MAX_H = 1080

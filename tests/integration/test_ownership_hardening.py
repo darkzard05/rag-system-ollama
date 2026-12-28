@@ -117,7 +117,7 @@ async def test_concurrent_upload_second_rejected(client, pdf_override, auth_over
 
     # Patch on the defining class via the bare ``core`` module path:
     # ``get_embedder_for_session`` lives on ``ResourceCoordinator``
-    # (src/core/resource_manager.py:561) and the app imports ``core`` (not
+    # (src/core/resource_manager.py) and the app imports ``core`` (not
     # ``src.core``), so patching ``src.core.resource_manager.ResourceManager...``
     # is a no-op (separate module object) that lets a real Ollama embedder build
     # through. Patch on ``core.resource_manager.ResourceCoordinator`` to intercept.
