@@ -494,6 +494,7 @@ def _git(*args: str) -> str | None:
             cwd=str(ROOT_DIR),
             capture_output=True,
             check=True,
+            timeout=30,
         )
     except (OSError, subprocess.CalledProcessError):
         return None
@@ -618,6 +619,7 @@ def _kill_tree(proc: subprocess.Popen[bytes]) -> None:
             ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
             capture_output=True,
             check=False,
+            timeout=30,
         )
     else:  # pragma: no cover - POSIX fallback
         proc.kill()

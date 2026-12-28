@@ -142,7 +142,7 @@ async def run_qa():
     finally:
         print("🛑 Stopping Streamlit...")
         process.terminate()
-        process.wait()
+        process.wait(timeout=10)
         print("✅ Done.")
 
 if __name__ == "__main__":

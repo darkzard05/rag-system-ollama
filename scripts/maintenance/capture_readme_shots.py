@@ -190,6 +190,7 @@ def _terminate(proc: subprocess.Popen[bytes]) -> None:
             ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
             capture_output=True,
             check=False,
+            timeout=30,
         )
     elif proc.poll() is None:
         proc.terminate()
@@ -197,7 +198,7 @@ def _terminate(proc: subprocess.Popen[bytes]) -> None:
         proc.wait(timeout=10)
     except subprocess.TimeoutExpired:
         proc.kill()
-        proc.wait()
+        proc.wait(timeout=10)
 
 
 def _new_temp_path(directory: Path) -> Path:
@@ -216,6 +217,7 @@ def _git_sha() -> str:
             text=True,
             encoding="utf-8",
             check=False,
+            timeout=30,
         )
     except FileNotFoundError:
         return "unknown"
