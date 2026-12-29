@@ -8,20 +8,23 @@ explicit ``timeout=`` so a hung child or peer fails loudly instead of wedging
 the caller. Long-lived ``subprocess.Popen`` launches are intentionally exempt
 as long as their ``wait``/``communicate`` calls are bounded.
 
-The scan was widened after an audit found the shapes a name-literal-only
-check misses — none of them exist in ``src/``/``scripts/`` at widening time,
-so the widened scan still reports zero violations:
+The scan resolves import aliases, ``from X import name`` bare names,
+``getattr(...)`` references, local callable/session aliases, and session
+variables (including ``with ... as s``), so renamed or indirect calls cannot
+bypass the gate:
 
 - ``asyncio.to_thread(<blocking ref>, ...)`` / ``loop.run_in_executor(...,
   <blocking ref>, ...)`` — the timeout must ride on the hand-off call,
 - ``requests.Session()`` / ``httpx.Client()`` / ``httpx.AsyncClient()``
-  method chains (a session constructed with a real timeout stays exempt —
-  httpx applies client-level timeouts; requests sessions take none),
+  method chains and locally assigned session variables (a session constructed
+  with a real timeout stays exempt — httpx applies client-level timeouts;
+  requests sessions take none),
 - ``timeout=None`` / all-``None`` tuples — the keyword is present but means
   "no timeout", which is exactly the mistake the gate exists to prevent.
 
-Known limit: a session stashed in a variable (``s = requests.Session();
-s.get(...)``) is not tracked — the direct chain is the copyable shape.
+Remaining known limit: a session created and returned by another function is
+not tracked across function boundaries; only local constructors/aliases and
+``with`` targets are.
 """
 
 from __future__ import annotations
@@ -40,7 +43,78 @@ _HTTP_METHODS = frozenset(
 )
 _HTTP_ROOTS = frozenset({"requests", "httpx"})
 _WAIT_METHODS = frozenset({"wait", "communicate"})
-_SESSION_CONSTRUCTORS = frozenset({"Session", "Client", "AsyncClient"})
+_SESSION_CONSTRUCTORS = frozenset({"Session", "Client", "AsyncClient", "session"})
+
+
+class _Env:
+    """Alias environment for one scope: modules, callables, ctors, sessions."""
+
+    def __init__(
+        self,
+        modules: dict[str, str] | None = None,
+        callables: dict[str, tuple[str, str]] | None = None,
+        constructors: dict[str, tuple[str, str]] | None = None,
+        sessions: dict[str, tuple[str, str]] | None = None,
+    ) -> None:
+        self.modules = dict(modules or {})
+        self.callables = dict(callables or {})
+        self.constructors = dict(constructors or {})
+        self.sessions = dict(sessions or {})
+
+    def copy(self) -> _Env:
+        return _Env(self.modules, self.callables, self.constructors, self.sessions)
+
+
+def _default_env() -> _Env:
+    return _Env(
+        modules={
+            "requests": "requests",
+            "httpx": "httpx",
+            "subprocess": "subprocess",
+            "asyncio": "asyncio",
+        }
+    )
+
+
+def _canonical_module(name: str) -> str | None:
+    if name in {"requests", "httpx", "subprocess", "asyncio"}:
+        return name
+    if name == "urllib" or name.startswith("urllib."):
+        return "urllib"
+    return None
+
+
+def _is_dead_test(test: ast.expr) -> bool:
+    return isinstance(test, ast.Constant) and not test.value
+
+
+def _scope_parts(scope: ast.AST) -> tuple[list[ast.AST], list[ast.AST]]:
+    """Return own live nodes (nested scopes excluded) and child scopes."""
+    own: list[ast.AST] = []
+    children: list[ast.AST] = []
+
+    def visit(current: ast.AST) -> None:
+        if current is not scope and isinstance(
+            current, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+        ):
+            if not isinstance(current, ast.Lambda):
+                children.append(current)
+            return
+        if isinstance(current, ast.If) and _is_dead_test(current.test):
+            for child in current.orelse:
+                visit(child)
+            return
+        if isinstance(current, ast.While) and _is_dead_test(current.test):
+            for child in current.orelse:
+                visit(child)
+            return
+        if current is not scope:
+            own.append(current)
+        for child in ast.iter_child_nodes(current):
+            visit(child)
+
+    visit(scope)
+    return own, children
 
 
 def _is_none_timeout(value: ast.expr) -> bool:
@@ -60,87 +134,280 @@ def _has_real_timeout(node: ast.Call) -> bool:
     )
 
 
-def _is_blocking_ref(node: ast.AST) -> bool:
-    """True for a bare requests/httpx/subprocess/urlopen call reference."""
-    if isinstance(node, ast.Attribute):
-        if isinstance(node.value, ast.Name):
-            if node.value.id in _HTTP_ROOTS and node.attr in _HTTP_METHODS:
-                return True
-            if (
-                node.value.id == "subprocess"
-                and node.attr in _SUBPROCESS_BLOCKING_FUNCS
-            ):
-                return True
-        if node.attr == "urlopen":
+def _module_ref(expr: ast.AST, env: _Env) -> str | None:
+    if isinstance(expr, ast.Name):
+        return env.modules.get(expr.id)
+    if isinstance(expr, ast.Attribute) and expr.attr == "request":
+        return _module_ref(expr.value, env)
+    if (
+        isinstance(expr, ast.Call)
+        and isinstance(expr.func, ast.Name)
+        and expr.func.id == "__import__"
+        and expr.args
+        and isinstance(expr.args[0], ast.Constant)
+        and isinstance(expr.args[0].value, str)
+    ):
+        return _canonical_module(expr.args[0].value)
+    return None
+
+
+def _getattr_ref(base: ast.AST, member: str, env: _Env) -> tuple[str, ...] | None:
+    module = _module_ref(base, env)
+    if module is not None:
+        if module in _HTTP_ROOTS and member in _SESSION_CONSTRUCTORS:
+            return ("ctor", module, member)
+        return _member_from_module(module, member)
+    session = _session_of_expr(base, env)
+    if session is not None and member in _HTTP_METHODS:
+        root, ctor = session
+        return ("callable", f"session:{root}:{ctor}", member)
+    if member == "urlopen":
+        return ("callable", "urlopen", "")
+    return None
+
+
+def _member_from_module(module: str, member: str) -> tuple[str, ...] | None:
+    if module == "subprocess" and member in _SUBPROCESS_BLOCKING_FUNCS:
+        return ("callable", "subprocess", member)
+    if module in _HTTP_ROOTS and member in _HTTP_METHODS:
+        return ("callable", module, member)
+    if module in _HTTP_ROOTS and member in _SESSION_CONSTRUCTORS:
+        return ("ctor", module, member)
+    if module == "asyncio" and member == "to_thread":
+        return ("callable", "asyncio", "to_thread")
+    if member == "urlopen":
+        return ("callable", "urlopen", "")
+    return None
+
+
+def _member_ref(expr: ast.AST, env: _Env) -> tuple[str, ...] | None:
+    """Resolve ``expr`` to a callable/ctor descriptor under ``env``."""
+    if isinstance(expr, ast.Name):
+        if expr.id in env.callables:
+            root, member = env.callables[expr.id]
+            return ("callable", root, member)
+        if expr.id in env.constructors:
+            root, ctor = env.constructors[expr.id]
+            return ("ctor", root, ctor)
+        if expr.id == "urlopen":
+            return ("callable", "urlopen", "")
+        return None
+    if isinstance(expr, ast.Attribute):
+        module = _module_ref(expr.value, env)
+        if module is not None:
+            return _member_from_module(module, expr.attr)
+        session = _session_of_expr(expr.value, env)
+        if session is not None and expr.attr in _HTTP_METHODS:
+            root, ctor = session
+            return ("callable", f"session:{root}:{ctor}", expr.attr)
+        if expr.attr == "urlopen":
+            return ("callable", "urlopen", "")
+        return None
+    if (
+        isinstance(expr, ast.Call)
+        and isinstance(expr.func, ast.Name)
+        and expr.func.id == "getattr"
+        and len(expr.args) >= 2
+        and isinstance(expr.args[1], ast.Constant)
+        and isinstance(expr.args[1].value, str)
+    ):
+        return _getattr_ref(expr.args[0], expr.args[1].value, env)
+    return None
+
+
+def _is_session_ctor_call(expr: ast.AST, env: _Env) -> tuple[str, str] | None:
+    if not isinstance(expr, ast.Call):
+        return None
+    ref = _member_ref(expr.func, env)
+    if ref is not None and ref[0] == "ctor":
+        return ref[1], ref[2]
+    return None
+
+
+def _session_of_expr(expr: ast.AST, env: _Env) -> tuple[str, str] | None:
+    if isinstance(expr, ast.Name):
+        return env.sessions.get(expr.id)
+    ctor = _is_session_ctor_call(expr, env)
+    if ctor is not None and not _has_real_timeout(expr):
+        return ctor
+    return None
+
+
+def _apply_imports(nodes: list[ast.AST], env: _Env) -> None:
+    for node in nodes:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                canonical = _canonical_module(alias.name)
+                if canonical is None:
+                    continue
+                local = alias.asname or alias.name.split(".")[0]
+                env.modules[local] = canonical
+        elif isinstance(node, ast.ImportFrom):
+            canonical = _canonical_module(node.module or "")
+            if canonical is None:
+                continue
+            for alias in node.names:
+                if alias.name == "*":
+                    continue
+                local = alias.asname or alias.name
+                ref = _member_from_module(canonical, alias.name)
+                if ref is None:
+                    continue
+                if ref[0] == "ctor":
+                    env.constructors[local] = (ref[1], ref[2])
+                elif ref[0] == "callable":
+                    env.callables[local] = (ref[1], ref[2])
+
+
+def _iter_assignments(node: ast.AST):
+    if isinstance(node, ast.Assign):
+        yield node.targets, node.value
+    elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
+        yield [node.target], node.value
+
+
+def _with_session_targets(nodes: list[ast.AST], env: _Env) -> None:
+    for node in nodes:
+        if not isinstance(node, ast.With):
+            continue
+        for item in node.items:
+            if item.optional_vars is None:
+                continue
+            session = _session_of_expr(item.context_expr, env)
+            if session is None:
+                continue
+            target = item.optional_vars
+            if isinstance(target, ast.Name):
+                env.sessions[target.id] = session
+            elif isinstance(target, (ast.Tuple, ast.List)):
+                for elt in target.elts:
+                    if isinstance(elt, ast.Name):
+                        env.sessions[elt.id] = session
+
+
+def _apply_aliases(nodes: list[ast.AST], env: _Env) -> None:
+    for _ in range(8):
+        before = (
+            dict(env.modules),
+            dict(env.callables),
+            dict(env.constructors),
+            dict(env.sessions),
+        )
+        for node in nodes:
+            for targets, value in _iter_assignments(node):
+                names = [
+                    target.id for target in targets if isinstance(target, ast.Name)
+                ]
+                if not names:
+                    continue
+                module = _module_ref(value, env)
+                ref = _member_ref(value, env)
+                session = _session_of_expr(value, env)
+                for name in names:
+                    if module is not None:
+                        env.modules[name] = module
+                    if ref is not None:
+                        if ref[0] == "ctor":
+                            env.constructors[name] = (ref[1], ref[2])
+                        elif ref[0] == "callable":
+                            env.callables[name] = (ref[1], ref[2])
+                    if session is not None:
+                        env.sessions[name] = session
+        _with_session_targets(nodes, env)
+        after = (
+            env.modules,
+            env.callables,
+            env.constructors,
+            env.sessions,
+        )
+        if after == before:
+            break
+
+
+def _is_blocking_ref(node: ast.AST, env: _Env) -> bool:
+    """True for a requests/httpx/subprocess/urlopen/process-wait reference."""
+    ref = _member_ref(node, env)
+    if ref is not None and ref[0] == "callable":
+        root, member = ref[1], ref[2]
+        if root == "subprocess" and member in _SUBPROCESS_BLOCKING_FUNCS:
             return True
-    return isinstance(node, ast.Name) and node.id == "urlopen"
+        if root in _HTTP_ROOTS and member in _HTTP_METHODS:
+            return True
+        if root == "urlopen":
+            return True
+        if root.startswith("session:") and member in _HTTP_METHODS:
+            return True
+    return isinstance(node, ast.Attribute) and node.attr in _WAIT_METHODS
+
+
+def _call_kind(call: ast.Call, env: _Env) -> str | None:
+    func = call.func
+    if isinstance(func, ast.Attribute) and func.attr in _WAIT_METHODS:
+        return f".{func.attr}(...)"
+    ref = _member_ref(func, env)
+    if ref is None:
+        return None
+    if ref[0] == "callable":
+        root, member = ref[1], ref[2]
+        if root == "subprocess" and member in _SUBPROCESS_BLOCKING_FUNCS:
+            return f"subprocess.{member}(...)"
+        if root in _HTTP_ROOTS and member in _HTTP_METHODS:
+            return f"{root}.{member}(...)"
+        if root == "urlopen" and member == "":
+            return "urlopen(...)"
+        if root.startswith("session:") and member in _HTTP_METHODS:
+            _, session_root, ctor = root.split(":", 2)
+            return f"{session_root}.{ctor}().{member}(...)"
+    return None
+
+
+def _is_to_thread_ref(func: ast.AST, env: _Env) -> bool:
+    ref = _member_ref(func, env)
+    return ref is not None and ref[:3] == ("callable", "asyncio", "to_thread")
+
+
+def _check_call(node: ast.Call, env: _Env, missing: list[tuple[int, str]]) -> None:
+    if _has_real_timeout(node):
+        return
+    if (
+        _is_to_thread_ref(node.func, env)
+        and node.args
+        and _is_blocking_ref(node.args[0], env)
+    ):
+        missing.append((node.lineno, "asyncio.to_thread(<blocking call>)"))
+        return
+    if (
+        isinstance(node.func, ast.Attribute)
+        and node.func.attr == "run_in_executor"
+        and len(node.args) >= 2
+        and _is_blocking_ref(node.args[1], env)
+    ):
+        missing.append((node.lineno, "run_in_executor(<blocking call>)"))
+        return
+    kind = _call_kind(node, env)
+    if kind is not None:
+        missing.append((node.lineno, kind))
+
+
+def _analyze_scope(
+    scope: ast.AST, base_env: _Env, missing: list[tuple[int, str]]
+) -> None:
+    own, children = _scope_parts(scope)
+    env = base_env.copy()
+    _apply_imports(own, env)
+    _apply_aliases(own, env)
+    for node in own:
+        if isinstance(node, ast.Call):
+            _check_call(node, env, missing)
+    for child in children:
+        _analyze_scope(child, env, missing)
 
 
 def _wait_calls_missing_timeout(source: str) -> list[tuple[int, str]]:
     """Return ``(line, call)`` for blocking calls without a real ``timeout=``."""
     tree = ast.parse(source)
     missing: list[tuple[int, str]] = []
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        func = node.func
-        # Executor hand-offs: the timeout must ride on the hand-off call.
-        if (
-            isinstance(func, ast.Attribute)
-            and isinstance(func.value, ast.Name)
-            and func.value.id == "asyncio"
-            and func.attr == "to_thread"
-            and node.args
-            and _is_blocking_ref(node.args[0])
-            and not _has_real_timeout(node)
-        ):
-            missing.append((node.lineno, "asyncio.to_thread(<blocking call>)"))
-            continue
-        if (
-            isinstance(func, ast.Attribute)
-            and func.attr == "run_in_executor"
-            and len(node.args) >= 2
-            and _is_blocking_ref(node.args[1])
-            and not _has_real_timeout(node)
-        ):
-            missing.append((node.lineno, "run_in_executor(<blocking call>)"))
-            continue
-        if _has_real_timeout(node):
-            continue
-        kind: str | None = None
-        if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
-            if (
-                func.value.id == "subprocess"
-                and func.attr in _SUBPROCESS_BLOCKING_FUNCS
-            ):
-                kind = f"subprocess.{func.attr}(...)"
-            elif func.value.id in _HTTP_ROOTS and func.attr in _HTTP_METHODS:
-                kind = f"{func.value.id}.{func.attr}(...)"
-        if (isinstance(func, ast.Attribute) and func.attr == "urlopen") or (
-            isinstance(func, ast.Name) and func.id == "urlopen"
-        ):
-            kind = "urlopen(...)"
-        if isinstance(func, ast.Attribute) and func.attr in _WAIT_METHODS:
-            kind = f".{func.attr}(...)"
-        # Session/Client chains: requests.Session().get(...) and friends.
-        if (
-            kind is None
-            and isinstance(func, ast.Attribute)
-            and func.attr in _HTTP_METHODS
-        ):
-            ctor = func.value
-            if (
-                isinstance(ctor, ast.Call)
-                and isinstance(ctor.func, ast.Attribute)
-                and isinstance(ctor.func.value, ast.Name)
-                and ctor.func.value.id in _HTTP_ROOTS
-                and ctor.func.attr in _SESSION_CONSTRUCTORS
-                # httpx Client(timeout=...) bounds every request it makes.
-                and not _has_real_timeout(ctor)
-            ):
-                kind = f"{ctor.func.value.id}.{ctor.func.attr}().{func.attr}(...)"
-        if kind is not None:
-            missing.append((node.lineno, kind))
+    _analyze_scope(tree, _default_env(), missing)
     return missing
 
 
@@ -211,6 +478,7 @@ def test_timeout_gate_catches_real_pre_fix_sources(
         cwd=str(ROOT),
         capture_output=True,
         check=True,
+        timeout=30,
     ).stdout.decode("utf-8")
     kinds = [kind for _line, kind in _wait_calls_missing_timeout(source)]
     assert expected_kind in kinds, (
@@ -261,6 +529,118 @@ def test_widened_shapes_keep_bounded_calls_clean() -> None:
         # Non-blocking references are untouched.
         "asyncio.to_thread(ranker.rerank, request)\n",
         "asyncio.to_thread(embedder.embed_query, text)\n",
+    ]
+    for source in clean:
+        assert _wait_calls_missing_timeout(source) == [], source
+
+
+@pytest.mark.parametrize(
+    ("source", "expected_kind"),
+    [
+        # Module aliases and from-imports.
+        (
+            "import requests as rq\nrq.get(url)\n",
+            "requests.get(...)",
+        ),
+        (
+            "from requests import get as rget\nrget(url)\n",
+            "requests.get(...)",
+        ),
+        (
+            "import subprocess as sp\nsp.run(cmd)\n",
+            "subprocess.run(...)",
+        ),
+        (
+            "from subprocess import run as sprun\nsprun(cmd)\n",
+            "subprocess.run(...)",
+        ),
+        (
+            "from subprocess import check_output\ncheck_output(cmd)\n",
+            "subprocess.check_output(...)",
+        ),
+        (
+            "from urllib.request import urlopen as uo\nuo(url)\n",
+            "urlopen(...)",
+        ),
+        # getattr references.
+        (
+            'getattr(requests, "get")(url)\n',
+            "requests.get(...)",
+        ),
+        (
+            'getattr(subprocess, "run")(cmd)\n',
+            "subprocess.run(...)",
+        ),
+        (
+            'subprocess_get = getattr(requests, "post")\nsubprocess_get(url)\n',
+            "requests.post(...)",
+        ),
+        (
+            'import requests as rq\ngetattr(rq, "delete")(url)\n',
+            "requests.delete(...)",
+        ),
+        # Session variables and with-targets.
+        (
+            "s = requests.Session()\ns.get(url)\n",
+            "requests.Session().get(...)",
+        ),
+        (
+            "import requests as rq\ns = rq.Session()\ns.post(url)\n",
+            "requests.Session().post(...)",
+        ),
+        (
+            "with httpx.Client() as client:\n    client.get(url)\n",
+            "httpx.Client().get(...)",
+        ),
+        (
+            'session_get = getattr(requests.Session(), "get")\nsession_get(url)\n',
+            "requests.Session().get(...)",
+        ),
+        # Alias flows into hand-offs.
+        (
+            "import requests as rq\nasyncio.to_thread(rq.get, url)\n",
+            "asyncio.to_thread(<blocking call>)",
+        ),
+        (
+            "from subprocess import run as sprun\n"
+            "loop.run_in_executor(None, sprun, cmd)\n",
+            "run_in_executor(<blocking call>)",
+        ),
+        (
+            "from asyncio import to_thread as tt\nimport requests as rq\n"
+            "tt(rq.get, url)\n",
+            "asyncio.to_thread(<blocking call>)",
+        ),
+        (
+            "import requests as rq\ns = rq.Session()\nasyncio.to_thread(s.get, url)\n",
+            "asyncio.to_thread(<blocking call>)",
+        ),
+        # Aliased timeout=None still rejected.
+        (
+            "import requests as rq\nrq.get(url, timeout=None)\n",
+            "requests.get(...)",
+        ),
+    ],
+)
+def test_aliases_and_indirect_references_are_rejected(
+    source: str, expected_kind: str
+) -> None:
+    kinds = [kind for _line, kind in _wait_calls_missing_timeout(source)]
+    assert expected_kind in kinds, (source, kinds)
+
+
+def test_aliased_and_bounded_shapes_stay_clean() -> None:
+    clean = [
+        "import requests as rq\nrq.get(url, timeout=5)\n",
+        "from subprocess import run as sprun\nsprun(cmd, timeout=30)\n",
+        "import subprocess as sp\nsp.run(cmd, timeout=30)\n",
+        'getattr(requests, "get")(url, timeout=5)\n',
+        "s = requests.Session()\ns.get(url, timeout=5)\n",
+        "with requests.Session() as s:\n    s.get(url, timeout=5)\n",
+        "client = httpx.Client(timeout=5)\nclient.get(url)\n",
+        "import requests as rq\nasyncio.to_thread(rq.get, url, timeout=5)\n",
+        "s = requests.Session()\nvalue = s.get\n",
+        "def helper():\n    return urlopen\n",
     ]
     for source in clean:
         assert _wait_calls_missing_timeout(source) == [], source
