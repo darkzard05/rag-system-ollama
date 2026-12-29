@@ -3,7 +3,7 @@
 Validates a repro_h3_weights report file:
   1. Every emitted Weights [BM25,FAISS] cell is in the code-enumerated set
      {[0.8,0.2],[0.4,0.6],[0.2,0.8]} — any [0.6,0.4] blend (or IMPOSSIBLE
-     marker) fails, since src/core/graph/_retrieval.py lines 70-84 has no
+     marker) fails, since src/core/graph/_retrieval.py preprocess has no
      blend branch (ledger F1-9).
   2. The Misrouted denominator equals the data-row count (PARTIAL rows must
      be included, never excluded).

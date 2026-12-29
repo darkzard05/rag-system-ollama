@@ -2,14 +2,15 @@
 
 Ledger: reports/_plan_evidence_ledger.md section F2 (F2-1..F2-13).
 Stage-1 cap: _retrieval.py's keyword-search path reads
-RETRIEVER_CONFIG["search_kwargs"]["k"] (F2-1); config.yml:88 pins k=15
-(F2-10). Aggregation: _retrieval.py's aggregate_results with
-WEIGHTED_RRF and top_k=search_k (F2-2); dynamic_top_k :345-356 picks
-min/max 12/18 on the RRF-scale gap (F2-3..F2-7, F2-12) then slices
-aggregated[:dynamic_top_k] (:368). Guards :77/:81 (F2-8/F2-9) make the
-keyword/semantic branches mutually exclusive, so a dual-match query
-falls through to the static default [0.4, 0.6] (F2-11) with no log.
-Config values :94-103 (F2-12/F2-13). Task 4/5 blend-vs-3-way decision
+RETRIEVER_CONFIG["search_kwargs"]["k"] (F2-1); config.yml
+rag.retriever.search_kwargs.k pins the Stage-1 pool (F2-10).
+Aggregation: _retrieval.py's aggregate_results with WEIGHTED_RRF and
+top_k=search_k (F2-2); dynamic_top_k picks min/max 12/18 on the
+RRF-scale gap (F2-3..F2-7, F2-12) then slices
+aggregated[:dynamic_top_k]. The keyword/semantic guards (F2-8/F2-9) make
+the branches mutually exclusive, so a dual-match query falls through to
+the static default [0.4, 0.6] (F2-11) with no log. The dynamic_top_k
+config values (F2-12/F2-13). Task 4/5 blend-vs-3-way decision
 is PENDING — no blend branch is assumed here.
 
 Tests (a) and (b) FAIL on the current tree (RED); controls PASS.

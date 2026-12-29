@@ -350,7 +350,7 @@ async def test_speculative_cancelled_on_grade_llm_error_path():
 
 # ---------------------------------------------------------------------------
 # Step 1.5 Regression Tests (Issue 1 fix)
-# Plan: .omo/plans/top3-fixes.md lines 93-114
+# Plan: .omo/plans/top3-fixes.md Step 1.5 (Issue 1 fix)
 #   A) catch-all except → speculative cancel + _grade_op.__exit__ + re-raise
 #   B) registry hit → stale orphan cancelled, fresh task registered
 #   C) adopt skips a dead (cancelled) task

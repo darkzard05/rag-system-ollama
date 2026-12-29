@@ -1,13 +1,13 @@
 """SS silent-stream RED proof: pre-final "" yields no visible output.
 
 Covers (read-only, no src/ edits):
-- _generate.py 160-280/458-471: graph_status dispatch + response_chunk gating
+- _generate.py generate: graph_status dispatch + response_chunk gating
   (``if (content_chunk or thought_chunk)`` — empty pre-final emits nothing).
-- extractors 206-217: ``_FinalAnswerExtractor.feed`` returns "" pre-key;
+- extractors: ``_FinalAnswerExtractor.feed`` returns "" pre-key;
   caller must ``if delta:``-guard (write_stream filters empty).
-- state 169-176: ``_content_generator`` yields delta only ``if delta:``.
-- runtime 271-279: ``stream_content`` yields delta only ``if delta:``.
-- manager 486-500: ``add_status_log(..., add_to_chat=False)`` default.
+- state: ``_content_generator`` yields delta only ``if delta:``.
+- runtime: ``stream_content`` yields delta only ``if delta:``.
+- manager: ``add_status_log(..., add_to_chat=False)`` default.
 
 Grep (2026-09-19): ``status_logs`` consumers = ``main.py``
 (progress read), ``manager.py`` (store), ``rag_core.py`` (getter);

@@ -14,7 +14,7 @@ What it does:
   5. Prints a run report (stdout) and optionally writes reports/repro_h1_*.md.
 
 Reference (read-only, not imported):
-  - config.yml lines 263-333 (prompt_templates structured_output v2.0)
+  - config.yml rag.prompts.prompt_templates (structured_output v2.0)
   - src/core/graph/_generate.py format_context + json.loads section
   - src/core/graph/_graph_core.py _repair_json
   - scripts/evaluation/eval_quality.py SCORE_PROMPT usage

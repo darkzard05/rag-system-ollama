@@ -8,7 +8,7 @@ Classifies 12 sample questions (6 keyword-type, 6 semantic-type) with the real
 regex + keyword lists, shows per-question routing + simulated weight heatmap
 bins [0.2,0.8]/[0.4,0.6]/[0.8,0.2], and reports misroute rate.
 
-Routing rule (mirrors src/core/graph/_retrieval.py lines 70-84, strict 3-way):
+Routing rule (mirrors src/core/graph/_retrieval.py preprocess, strict 3-way):
   keyword-only  -> [0.8, 0.2] BM25-heavy
   semantic-only -> [0.2, 0.8] FAISS-heavy
   both/neither -> [0.4, 0.6] default ensemble_weights (dual-match fallthrough)
@@ -111,7 +111,7 @@ def classify(q: str) -> dict[str, object]:
         route = "semantic (FAISS-heavy)"
     else:
         # Strict 3-way (BLEND_DECISION): dual-match and neither both fall
-        # through to the static default — mirrors _retrieval.py 70-84 where
+        # through to the static default — mirrors _retrieval.py preprocess where
         # the guards are mutually exclusive and there is no blend branch.
         weights = list(DEFAULT_WEIGHTS)  # [0.4, 0.6]
         route = (

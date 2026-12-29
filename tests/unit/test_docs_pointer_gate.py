@@ -32,6 +32,15 @@ SYMBOL (``retriever_factory.create_vector_store``), never ``FILE.py:LINE``.
 Filename-only citations stay allowed — they name the owner, and the symbol
 names the location; a line number is a snapshot that guarantees drift.
 
+The detector matches every snapshot spelling, not only the colon form: the
+file may be any common code/config/doc suffix (``.py``, ``.md``, ``.yml``,
+``.json``, ...), and the line reference may be ``:123`` / ``: 123``,
+``#L123``, ``lines 123-130``, or a bare range ``123-130``. Live config and
+test-docstring pointers that had already drifted (the ``config.yml`` line cited
+for ``search_kwargs.k`` no longer matched the value, and ``_retrieval.py``
+range now pointed into ``_precompute_query_embedding``) were replaced with
+symbol/config-key citations in the same change.
+
 Scan scope
 ----------
 - ``src/``, non-archive ``scripts/``, ``tests/``: COMMENT tokens (tokenize)
@@ -64,8 +73,22 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# ``file.py:<digits>`` — the hand-synced line-number snapshot this gate bans.
-_POINTER_RE = re.compile(r"\.py:\d+")
+# Hand-synced line-number snapshots this gate bans, anchored to a file name:
+# the colon form (any common code/config/doc suffix, optional space after the
+# colon), GitHub ``#L`` anchors, ``line``/``lines`` wording, parenthesized
+# ``lines`` wording, and bare numeric range forms. A filename-only mention
+# and an arbitrary ``ratio:0.5`` stay clean.
+_POINTER_RE = re.compile(
+    r"(?P<file>[A-Za-z0-9_./-]+\.(?:py|ts|tsx|js|jsx|md|yml|yaml|json|css|html|sql|rst))"
+    r"(?:"
+    r"#L\d+(?:-L?\d+)?"
+    r"|[ \t]*:[ \t]*\d+(?:-\d+)?"
+    r"|[ \t]+lines?[ \t]+\d+(?:-\d+)?"
+    r"|[ \t]+\([ \t]*lines?[ \t]+\d+(?:-\d+)?[ \t]*\)"
+    r"|[ \t]+\d+(?:-\d+)+(?:/\d+(?:-\d+)+)*"
+    r")",
+    re.IGNORECASE,
+)
 
 # Dated historical artifacts / intentional archive: frozen snapshots of past
 # trees, excluded for the same reason reports/ is excluded from text hygiene.
@@ -210,3 +233,53 @@ def test_detector_catches_both_surface_kinds_and_stays_quiet_on_clean_text() -> 
     assert _pointer_hits_in_comments_and_docstrings(clean_src) == []
     # Markdown surface.
     assert _scan_source("docs/README.md", "see " + "main.py" + ":99\n")
+
+
+def test_detector_catches_github_space_range_and_non_python_pointer_shapes() -> None:
+    """Every snapshot spelling must fail, not only ``file.py:<digits>``."""
+    shapes = {
+        "github anchor": "main.py" + "#L120",
+        "colon with space": "ui.py" + ": 120",
+        "line word": "config.yml" + " line 88",
+        "lines range": "check.py" + " lines 70-84",
+        "parenthesized lines": "check.py" + " (lines 70-84)",
+        "bare range": "generate.py" + " 160-280/458-471",
+        "markdown pointer": "plan.md" + " lines 93-114",
+        "config pointer": "config.yml" + ":88",
+    }
+    for name, fragment in shapes.items():
+        comment_src = f"x = 1  # see {fragment} here\n"
+        assert _pointer_hits_in_comments_and_docstrings(comment_src), name
+        assert _scan_source("docs/README.md", f"see {fragment}\n"), name
+    # Non-vacuity controls: filename-only mentions, ordinary colon values
+    # (ratios/times), and unrelated dotted numbers stay clean.
+    clean = (
+        '"""see main.py and config.yml for details."""\n'
+        "VALUE = 1  # ratio:0.5, py311/3.11\n"
+        "x = 1  # run main.py then check result\n"
+    )
+    assert _pointer_hits_in_comments_and_docstrings(clean) == []
+    assert _scan_source("docs/README.md", "see main.py and config.yml only\n") == []
+
+
+def test_detector_flags_real_pre_fix_non_python_and_range_pointers() -> None:
+    """The widened shapes existed live at the parent of this gate change."""
+    for rev, rel, expected in (
+        (
+            "b18313d",
+            "scripts/evaluation/check_f1_report.py",
+            "_retrieval.py lines 70-84",
+        ),
+        ("b18313d", "scripts/evaluation/repro_h1_json.py", "config.yml lines 263-333"),
+        ("b18313d", "tests/unit/test_f2_candidate_range_red.py", "config.yml:88"),
+        (
+            "b18313d",
+            "tests/unit/test_generate_status_placeholder.py",
+            "_generate.py 160-280/458-471",
+        ),
+    ):
+        source = _git_show(rev, rel)
+        hits = [
+            match for _line, match in _pointer_hits_in_comments_and_docstrings(source)
+        ]
+        assert any(expected in match for match in hits), (rev, rel, hits)

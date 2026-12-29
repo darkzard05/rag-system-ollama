@@ -1,8 +1,9 @@
 """F3 grade short-circuit — TDD GREEN gate (evolved from RED).
 
 Ledger: reports/_plan_evidence_ledger.md section F3 (F3-1..F3-11).
-Real branch: src/core/graph/_grade_verify.py lines 241-258.
-Config: config.yml lines 256-274. README: per-engine thresholds documented.
+Real branch: src/core/graph/_grade_verify.py grade_documents.
+Config: config.yml rag.generation_validation and rag.retriever grading
+settings. README: per-engine thresholds documented.
 
 EVOLUTION RATIONALE (per task precedents F1-4b, F2-5b):
 - Original RED test used semantic-scale corpus (max 0.5722) to test 0.70 threshold,
