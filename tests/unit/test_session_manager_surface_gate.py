@@ -40,23 +40,45 @@ _PROBE_FUNCS = {"getattr", "hasattr", "setattr", "delattr"}
 _MOCK_BASES = {"MagicMock", "Mock", "NonCallableMock", "AsyncMock"}
 
 
-def _is_session_manager_ref(node: ast.AST) -> bool:
+def _sm_aliases(tree: ast.AST) -> set[str]:
+    """Names bound to SessionManager by a ``core.session`` import or by
+    direct assignment (``sm = SessionManager``), in this file."""
+    aliases = {"SessionManager"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "core.session":
+            for alias in node.names:
+                if alias.name == "SessionManager":
+                    aliases.add(alias.asname or alias.name)
+        elif isinstance(node, ast.Assign) and _is_sm_value(node.value, aliases):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    aliases.add(target.id)
+    return aliases
+
+
+def _is_sm_value(value: ast.AST, aliases: set[str]) -> bool:
+    return _is_sm_ref(value, aliases)
+
+
+def _is_sm_ref(node: ast.AST, aliases: set[str]) -> bool:
     if isinstance(node, ast.Name):
-        return node.id == "SessionManager"
+        return node.id in aliases
     if isinstance(node, ast.Attribute):
-        return node.attr == "SessionManager"
+        return node.attr == "SessionManager" or _is_sm_ref(node.value, aliases)
     return False
 
 
 def _session_manager_probes(source: str) -> list[str]:
     problems: list[str] = []
-    for node in ast.walk(ast.parse(source)):
+    tree = ast.parse(source)
+    aliases = _sm_aliases(tree)
+    for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
         func = node.func
         if not (isinstance(func, ast.Name) and func.id in _PROBE_FUNCS):
             continue
-        if not node.args or not _is_session_manager_ref(node.args[0]):
+        if not node.args or not _is_sm_ref(node.args[0], aliases):
             continue
         attr = ""
         if (
@@ -95,6 +117,38 @@ def _git_show(spec: str) -> str:
     )
 
 
+def _is_magicmock_call(node: ast.AST) -> bool:
+    if not isinstance(node, ast.Call):
+        return False
+    func = node.func
+    return (isinstance(func, ast.Name) and func.id in _MOCK_BASES) or (
+        isinstance(func, ast.Attribute) and func.attr in _MOCK_BASES
+    )
+
+
+def _session_manager_instance_mocks(source: str) -> list[str]:
+    """Flag test doubles that stand in for SessionManager.
+
+    Catches ``SessionManager = MagicMock()`` (rebinding the class name to a
+    mock instance), since such a mock silently returns mocks instead of
+    failing loudly on missing SessionManager methods.
+    """
+    problems: list[str] = []
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Assign):
+            continue
+        if not _is_magicmock_call(node.value):
+            continue
+        for target in node.targets:
+            if isinstance(target, ast.Name) and target.id == "SessionManager":
+                problems.append(
+                    f"line {node.lineno}: SessionManager rebound to MagicMock() "
+                    "— use a plain SessionManager double instead"
+                )
+    return problems
+
+
 # --- exception-form capability probes (try/except AttributeError) -----------
 #
 # The getattr detector above cannot see ``try: SessionManager.<method>(...)
@@ -120,25 +174,6 @@ _THIN_PROBE_STMTS = (
     ast.If,
     ast.Pass,
 )
-
-
-def _sm_aliases(tree: ast.AST) -> set[str]:
-    """Names bound to SessionManager by a ``core.session`` import in this file."""
-    aliases = {"SessionManager"}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module == _SM_MODULE:
-            for alias in node.names:
-                if alias.name == "SessionManager":
-                    aliases.add(alias.asname or alias.name)
-    return aliases
-
-
-def _is_sm_ref(node: ast.AST, aliases: set[str]) -> bool:
-    if isinstance(node, ast.Name):
-        return node.id in aliases
-    if isinstance(node, ast.Attribute):
-        return node.attr == "SessionManager" or _is_sm_ref(node.value, aliases)
-    return False
 
 
 def _is_sm_call(node: ast.AST, aliases: set[str]) -> bool:
@@ -234,6 +269,64 @@ def test_session_manager_doubles_do_not_subclass_mocks() -> None:
     assert not violations, "Mock-based SessionManager doubles in tests/:\n" + "\n".join(
         violations
     )
+
+
+def test_src_never_rebinds_session_manager_to_mock() -> None:
+    violations: list[str] = []
+    for path in sorted(_TESTS_ROOT.rglob("*.py")):
+        rel = path.relative_to(_ROOT).as_posix()
+        for problem in _session_manager_instance_mocks(
+            path.read_text(encoding="utf-8")
+        ):
+            violations.append(f"{rel}:{problem}")
+    assert not violations, (
+        "SessionManager rebound to MagicMock in tests/:\n" + "\n".join(violations)
+    )
+
+
+def test_session_manager_probes_catch_aliases() -> None:
+    """``sm = SessionManager`` and module aliases cannot bypass the probe."""
+    shapes = {
+        "local alias": ("sm = SessionManager\nx = getattr(sm, 'session_exists')\n"),
+        "module alias": (
+            "from core import session as s\n"
+            "x = getattr(s.SessionManager, 'session_exists')\n"
+        ),
+        "attribute alias": ("sm = SessionManager\nx = hasattr(sm, 'delete')\n"),
+    }
+    for name, source in shapes.items():
+        assert _session_manager_probes(source), name
+
+
+def test_session_manager_probes_spare_unrelated_names() -> None:
+    """Names not bound to SessionManager stay clean."""
+    clean = {
+        "unrelated getattr": "x = getattr(obj, 'session_exists')\n",
+        "session-free alias": "sm = object()\nx = getattr(sm, 'session_exists')\n",
+        "non-probe call": "x = SessionManager.session_exists\n",
+    }
+    for name, source in clean.items():
+        assert _session_manager_probes(source) == [], name
+
+
+def test_session_manager_instance_mocks_caught() -> None:
+    shapes = {
+        "rebind class": "SessionManager = MagicMock()\n",
+    }
+    for name, source in shapes.items():
+        assert _session_manager_instance_mocks(source), name
+
+
+def test_session_manager_instance_mocks_spare_real_instances() -> None:
+    clean = {
+        "real instance": "sm = SessionManager()\n",
+        "session var mock": "session_mgr = MagicMock()\n",
+        "manager var mock": "doc_manager = MagicMock()\n",
+        "unrelated mock": "mock = MagicMock()\n",
+        "mock client": "client = MagicMock()\n",
+    }
+    for name, source in clean.items():
+        assert _session_manager_instance_mocks(source) == [], name
 
 
 def test_gate_rejects_real_pre_fix_session_manager_probes() -> None:
