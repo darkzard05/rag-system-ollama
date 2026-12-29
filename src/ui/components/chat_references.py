@@ -18,6 +18,7 @@ from typing import Any
 
 import streamlit as st
 
+from common.identity import stable_instance_identity
 from common.utils import doc_stable_id, fast_hash
 from core.session import SessionManager
 from ui.components.common import (
@@ -172,7 +173,11 @@ def render_reference_list(
     # the cached rows would label and jump to the previous document's page.
     def _doc_sig_id(d: Any) -> str:
         raw_id = get_doc_metadata(d).get("doc_id")
-        return str(raw_id) if raw_id is not None else str(id(d))
+        if raw_id is not None:
+            return str(raw_id)
+        # Reuse-proof instance identity: a recycled id() address could collide
+        # with another document's cached reference rows.
+        return stable_instance_identity(d)
 
     doc_sigs = tuple(
         (
