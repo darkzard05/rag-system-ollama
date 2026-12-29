@@ -25,10 +25,14 @@ copy hashed the dict repr for dict payloads). The owner moved to
 ``src/common/doc_fields.py`` and this gate now scans ALL of ``src/``.
 
 The gate rejects any dual-format extraction shape (``.get("page_content")``
-/ ``.get("metadata")`` with a constant key, ``getattr(X, "page_content"...)``
-/ ``getattr(X, "metadata"...)``, ``hasattr(X, "metadata")``, and
-``X["page_content"]``/``X["metadata"]`` subscript reads) anywhere in
-``src/`` outside the owner module, except for the pinned allowlist below —
+/ ``.get("metadata")``, ``.pop``/``.setdefault``/``__getitem__``, ``getattr``/
+``hasattr``/``delattr``, ``X["page_content"]``/``X["metadata"]`` subscript
+reads, ``dict.get(vars(X), ...)``, and ``operator.itemgetter``/
+``attrgetter``/``getitem``) anywhere in ``src/`` outside the owner module.
+Keys are resolved through constant f-strings, string concatenation, and
+scope-local/module aliases, so a variable key, ``f"{'metadata'}"``, or
+``"page_" + "content"`` cannot bypass the detector; except for the pinned
+allowlist below —
 every entry is a payload that is NOT a document-or-dict (stream events,
 cache records, internal chunker structures) or a different contract that
 must not be forced through the owner. Entries are rot-checked: an entry
@@ -91,64 +95,185 @@ _ALLOWED_NON_DOCUMENT_READS: dict[tuple[str, str], str] = {
 }
 
 
+def _iter_assignments(node: ast.AST):
+    if isinstance(node, ast.Assign):
+        yield node.targets, node.value
+    elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
+        yield [node.target], node.value
+
+
+def _constant_string(expr: ast.AST, aliases: dict[str, str]) -> str | None:
+    """Resolve a constant string expression, including names and f-strings."""
+    if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
+        return expr.value
+    if isinstance(expr, ast.Name):
+        return aliases.get(expr.id)
+    if isinstance(expr, ast.JoinedStr):
+        parts: list[str] = []
+        for part in expr.values:
+            if isinstance(part, ast.Constant) and isinstance(part.value, str):
+                parts.append(part.value)
+            elif isinstance(part, ast.FormattedValue):
+                resolved = _constant_string(part.value, aliases)
+                if resolved is None:
+                    return None
+                parts.append(resolved)
+            else:
+                return None
+        return "".join(parts)
+    if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Add):
+        left = _constant_string(expr.left, aliases)
+        right = _constant_string(expr.right, aliases)
+        if left is not None and right is not None:
+            return left + right
+    return None
+
+
+def _field_key(expr: ast.AST | None, aliases: dict[str, str]) -> str | None:
+    if expr is None:
+        return None
+    value = _constant_string(expr, aliases)
+    return value if value in _DUAL_FORMAT_FIELDS else None
+
+
+def _scope_parts(scope: ast.AST) -> tuple[list[ast.AST], list[ast.AST]]:
+    own: list[ast.AST] = []
+    children: list[ast.AST] = []
+
+    def visit(current: ast.AST) -> None:
+        if current is not scope:
+            if isinstance(
+                current, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+            ):
+                children.append(current)
+                return
+            own.append(current)
+        for child in ast.iter_child_nodes(current):
+            visit(child)
+
+    visit(scope)
+    return own, children
+
+
+def _collect_aliases(nodes: list[ast.AST], base: dict[str, str]) -> dict[str, str]:
+    aliases = dict(base)
+    for _ in range(8):
+        changed = False
+        for node in nodes:
+            for targets, value in _iter_assignments(node):
+                resolved = _constant_string(value, aliases)
+                if resolved is None:
+                    continue
+                for target in targets:
+                    if (
+                        isinstance(target, ast.Name)
+                        and aliases.get(target.id) != resolved
+                    ):
+                        aliases[target.id] = resolved
+                        changed = True
+        if not changed:
+            break
+    return aliases
+
+
+def _callee_name(callee: ast.AST) -> str:
+    if isinstance(callee, ast.Name):
+        return callee.id
+    if isinstance(callee, ast.Attribute):
+        return callee.attr
+    return ""
+
+
+def _check_call(
+    node: ast.Call, func: str, aliases: dict[str, str]
+) -> tuple[str, str] | None:
+    callee = node.func
+    name = _callee_name(callee)
+    if isinstance(callee, ast.Attribute) and name in {
+        "get",
+        "pop",
+        "setdefault",
+        "__getitem__",
+        "__contains__",
+    }:
+        key = _field_key(node.args[0] if node.args else None, aliases)
+        if (
+            key is None
+            and isinstance(callee.value, ast.Name)
+            and callee.value.id == "dict"
+            and len(node.args) >= 2
+        ):
+            key = _field_key(node.args[1], aliases)
+        if key is not None:
+            return (
+                func,
+                f"line {node.lineno}: .{name}({key!r}) — "
+                "use common.doc_fields.doc_page_text/get_doc_metadata",
+            )
+    if name in {"getattr", "hasattr", "delattr"} and len(node.args) >= 2:
+        key = _field_key(node.args[1], aliases)
+        if key is not None:
+            return (
+                func,
+                f"line {node.lineno}: {name}(..., {key!r}, ...) — use "
+                "common.doc_fields.doc_page_text/get_doc_metadata",
+            )
+    if name in {"itemgetter", "attrgetter"}:
+        for arg in node.args:
+            key = _field_key(arg, aliases)
+            if key is not None:
+                return (
+                    func,
+                    f"line {node.lineno}: {name}({key!r}) — use "
+                    "common.doc_fields.doc_page_text/get_doc_metadata",
+                )
+    if name == "getitem" and len(node.args) >= 2:
+        key = _field_key(node.args[1], aliases)
+        if key is not None:
+            return (
+                func,
+                f"line {node.lineno}: getitem(..., {key!r}) — use "
+                "common.doc_fields.doc_page_text/get_doc_metadata",
+            )
+    return None
+
+
 def _dual_format_extractions(source: str) -> list[tuple[str, str]]:
     """Return one (function, problem) pair per dual-format extraction shape.
 
     ``function`` is the nearest enclosing function name (``<module>`` for
-    top-level code), which keys the allowlist.
+    top-level code), which keys the allowlist. Keys are resolved through
+    constant f-strings, string concatenation, and local/module aliases so
+    variable keys and computed keys cannot bypass the detector.
     """
     problems: list[tuple[str, str]] = []
+    tree = ast.parse(source)
 
-    def walk(node: ast.AST, func: str) -> None:
-        for child in ast.iter_child_nodes(node):
-            if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
-                walk(child, child.name)
-                continue
-            if isinstance(child, ast.Call):
-                callee = child.func
-                if isinstance(callee, ast.Attribute) and callee.attr == "get":
-                    if (
-                        child.args
-                        and isinstance(child.args[0], ast.Constant)
-                        and child.args[0].value in _DUAL_FORMAT_FIELDS
-                    ):
-                        problems.append(
-                            (
-                                func,
-                                f"line {child.lineno}: .get({child.args[0].value!r}) — "
-                                "use common.doc_fields.doc_page_text/get_doc_metadata",
-                            )
-                        )
-                elif (
-                    isinstance(callee, ast.Name)
-                    and callee.id in {"getattr", "hasattr"}
-                    and len(child.args) >= 2
-                    and isinstance(child.args[1], ast.Constant)
-                    and child.args[1].value in _DUAL_FORMAT_FIELDS
-                ):
+    def walk_scope(scope: ast.AST, func: str, base: dict[str, str]) -> None:
+        own, children = _scope_parts(scope)
+        aliases = _collect_aliases(own, base)
+        for node in own:
+            if isinstance(node, ast.Call):
+                problem = _check_call(node, func, aliases)
+                if problem is not None:
+                    problems.append(problem)
+            elif isinstance(node, ast.Subscript):
+                key = _field_key(node.slice, aliases)
+                if key is not None:
                     problems.append(
                         (
                             func,
-                            f"line {child.lineno}: {callee.id}(..., "
-                            f"{child.args[1].value!r}, ...) — use "
-                            "common.doc_fields.doc_page_text/get_doc_metadata",
-                        )
-                    )
-            elif isinstance(child, ast.Subscript):
-                if (
-                    isinstance(child.slice, ast.Constant)
-                    and child.slice.value in _DUAL_FORMAT_FIELDS
-                ):
-                    problems.append(
-                        (
-                            func,
-                            f"line {child.lineno}: [ {child.slice.value!r} ] read — "
+                            f"line {node.lineno}: [ {key!r} ] read — "
                             "use common.doc_fields.doc_page_text/get_doc_metadata",
                         )
                     )
-            walk(child, func)
+        for child in children:
+            if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
+                walk_scope(child, child.name, aliases)
+            else:
+                walk_scope(child, func, aliases)
 
-    walk(ast.parse(source), "<module>")
+    walk_scope(tree, "<module>", {})
     return problems
 
 
@@ -280,6 +405,83 @@ def test_detector_spares_construction_and_unrelated_reads() -> None:
         'meta = citation.get("text_span")\n'
     )
     assert _dual_format_extractions(neutral) == []
+
+
+def test_detector_catches_variable_computed_pop_vars_and_getter_shapes() -> None:
+    """Variable keys, f-string keys, .pop, vars(), and itemgetter are copies."""
+    shapes = {
+        "variable get": (
+            'def f(doc):\n    key = "metadata"\n    return doc.get(key)\n'
+        ),
+        "module alias subscript": (
+            'FIELD = "page_content"\n\n\ndef f(doc):\n    return doc[FIELD]\n'
+        ),
+        "f-string get": ("def f(doc):\n    return doc.get(f\"{'metadata'}\")\n"),
+        "concat subscript": ('def f(doc):\n    return doc["page_" + "content"]\n'),
+        "variable getattr": (
+            'def f(doc):\n    attr = "page_content"\n'
+            "    return getattr(doc, attr, None)\n"
+        ),
+        "pop": 'def f(doc):\n    return doc.pop("metadata", {})\n',
+        "vars get": ('def f(doc):\n    return vars(doc).get("page_content")\n'),
+        "dict.get over vars": (
+            'def f(doc):\n    return dict.get(vars(doc), "metadata")\n'
+        ),
+        "itemgetter": (
+            "from operator import itemgetter\n\n\n"
+            'def f(doc):\n    return itemgetter("metadata")(doc)\n'
+        ),
+        "operator.itemgetter": (
+            "import operator\n\n\n"
+            'def f(doc):\n    return operator.itemgetter("page_content")(doc)\n'
+        ),
+        "attrgetter": (
+            "import operator\n\n\n"
+            'def f(doc):\n    return operator.attrgetter("metadata")(doc)\n'
+        ),
+        "operator.getitem": (
+            "import operator\n\n\n"
+            'def f(doc):\n    return operator.getitem(doc, "metadata")\n'
+        ),
+        "setdefault": ('def f(doc):\n    return doc.setdefault("metadata", {})\n'),
+        "dunder getitem": ('def f(doc):\n    return doc.__getitem__("page_content")\n'),
+    }
+    for name, source in shapes.items():
+        assert _dual_format_extractions(source), name
+
+
+def test_detector_resolves_aliases_per_scope_and_spares_non_field_keys() -> None:
+    """Local aliases do not leak between functions; non-field keys stay clean."""
+    scoped = (
+        "def flagged(doc):\n"
+        '    key = "metadata"\n'
+        "    return doc.get(key)\n\n\n"
+        "def clean(msg):\n"
+        '    key = "content"\n'
+        "    return msg.get(key)\n"
+    )
+    problems = _dual_format_extractions(scoped)
+    assert [func for func, _problem in problems] == ["flagged"], problems
+
+    clean = {
+        "unrelated variable get": (
+            'def f(msg):\n    key = "content"\n    return msg.get(key)\n'
+        ),
+        "unrelated f-string": ("def f(msg):\n    return msg.get(f\"{'content'}\")\n"),
+        "unrelated concat": 'def f(msg):\n    return msg["text" + "_span"]\n',
+        "unrelated pop": 'def f(msg):\n    return msg.pop("content", None)\n',
+        "other itemgetter": (
+            "from operator import itemgetter\n\n\n"
+            'def f(row):\n    return itemgetter("content")(row)\n'
+        ),
+        "shadowed module alias": (
+            'KEY = "metadata"\n\n\ndef f(doc):\n'
+            '    KEY = "content"\n'
+            "    return doc.get(KEY)\n"
+        ),
+    }
+    for name, source in clean.items():
+        assert _dual_format_extractions(source) == [], name
 
 
 class _AttrDoc:
