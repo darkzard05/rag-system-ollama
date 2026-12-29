@@ -38,10 +38,12 @@ Every tracked text file (``git ls-files``) EXCEPT:
 
 Allowlist: exact character-set snapshot
 ---------------------------------------
-Three files intentionally contain foreign scripts (the Japanese prompt-injection
-defense regex in ``_generate.py`` and two multilingual test fixtures). Instead of
-blanket-exempting them, this gate PINS the exact set of foreign characters each
-one may contain (``ALLOWED_FOREIGN_CHARS``). Consequences:
+A few files intentionally reference foreign scripts (the Japanese
+prompt-injection defense regex in ``_generate.py``, the escaped CJK range
+endpoints in ``_retrieval._RE_MEANINGFUL_WORD``, and two multilingual test
+fixtures). Instead of blanket-exempting them, this gate PINS the exact set of
+foreign characters each one may contain (``ALLOWED_FOREIGN_CHARS``), including
+characters written as ``\\u``/``\\U`` escapes. Consequences:
 - New contamination inside an allowlisted file (a character outside the pinned
   set) fails the build.
 - Silently dropping intentional content from an allowlisted file (the pinned set
@@ -54,6 +56,7 @@ a deliberate, reviewable step.
 from __future__ import annotations
 
 import ast
+import re
 import subprocess
 from pathlib import Path
 
@@ -137,14 +140,34 @@ _FOREIGN_RANGES = (
 )
 
 
+_ESCAPE_RE = re.compile(r"\\u([0-9a-fA-F]{4})|\\U([0-9a-fA-F]{8})")
+
+
 def _is_foreign(ch: str) -> bool:
     cp = ord(ch)
     return any(lo <= cp <= hi for lo, hi in _FOREIGN_RANGES)
 
 
+def _escaped_foreign_chars(text: str) -> set[str]:
+    """Decode ``\\uXXXX`` / ``\\UXXXXXXXX`` escapes so obfuscated foreign
+    script inside string literals cannot bypass the scan."""
+    found: set[str] = set()
+    for match in _ESCAPE_RE.finditer(text):
+        hexpart = match.group(1) or match.group(2)
+        try:
+            ch = chr(int(hexpart, 16))
+        except (ValueError, OverflowError):
+            ch = None
+        if ch is not None and _is_foreign(ch):
+            found.add(ch)
+    return found
+
+
 def foreign_chars_in(text: str) -> frozenset[str]:
-    """Return the distinct foreign-script characters present in *text*."""
-    return frozenset(ch for ch in text if _is_foreign(ch))
+    """Return the distinct foreign-script characters present in *text*,
+    including characters hidden behind ``\\u``/``\\U`` escapes."""
+    direct = {ch for ch in text if _is_foreign(ch)}
+    return frozenset(direct | _escaped_foreign_chars(text))
 
 
 def _read_utf8_or_none(path: Path) -> str | None:
@@ -164,13 +187,16 @@ def _read_utf8_or_none(path: Path) -> str | None:
 
 # Pinned allowlist: repo-relative path -> exact set of foreign characters the
 # file may contain. These are the intentional Japanese prompt-injection defense
-# patterns and the multilingual test fixtures. Snapshots verified against the
-# tree at the time of writing; update (after review) only when one of these
-# files legitimately changes.
+# patterns, the multilingual test fixtures, and the CJK range endpoints in
+# ``_retrieval._RE_MEANINGFUL_WORD`` (written as ``\u`` escapes so the source
+# itself stays clean; the regex intentionally recognizes CJK word runs).
+# Snapshots verified against the tree at the time of writing; update (after
+# review) only when one of these files legitimately changes.
 _ALLOWED_FOREIGN_CHARS: dict[str, frozenset[str]] = {
     "src/core/graph/_generate.py": frozenset(
         "こってにのをシステトプムロン上以効従指無示視記降"
     ),
+    "src/core/graph/_retrieval.py": frozenset("一鿿"),
     "tests/unit/test_greeting_signal_gate.py": frozenset("адеиклмр"),
     "tests/unit/test_injection_defense.py": frozenset(
         "いくさしだてのを上回指無示答視記"
@@ -197,8 +223,15 @@ def _locate(text: str, found: frozenset[str]) -> str:
         for j, ch in enumerate(line, 1):
             if ch in found:
                 out.append(f"line {i} col {j} {ch!r}")
-                if len(out) >= 5:
-                    return "; ".join(out) + "; ..."
+        for match in _ESCAPE_RE.finditer(line):
+            try:
+                ch = chr(int(match.group(1) or match.group(2), 16))
+            except (ValueError, OverflowError):
+                ch = None
+            if ch is not None and ch in found:
+                out.append(f"line {i} escape {match.group(0)!r}")
+        if len(out) >= 5:
+            return "; ".join(out[:5]) + "; ..."
     return "; ".join(out)
 
 
@@ -247,12 +280,15 @@ def test_no_stray_foreign_characters() -> None:
     ``見出``-style character (or an allowlisted file gaining a new one) fails here.
     """
     violations, mismatches = _scan()
-    assert not violations and not mismatches, (
+    assert not violations, (
         "Stray CJK/kana/Cyrillic contamination in a Korean/English codebase.\n"
-        + "\n".join(f"  - {m}" for m in violations + mismatches)
+        + "\n".join(f"  - {v}" for v in violations)
         + "\nFix: replace with Korean wording. If the foreign script is truly "
         "intentional, pin its exact character set in ALLOWED_FOREIGN_CHARS "
         "after review (do not blanket-exempt the file)."
+    )
+    assert not mismatches, "Allowlist character-set snapshot drift:\n" + "\n".join(
+        f"  - {m}" for m in mismatches
     )
 
 
@@ -301,6 +337,22 @@ def test_scanner_ignores_korean_english_math_and_punctuation() -> None:
     assert foreign_chars_in(clean) == frozenset()
 
 
+def test_scanner_catches_escaped_foreign_chars() -> None:
+    """A ``\\uXXXX``/``\\UXXXXXXXX`` escape that resolves to CJK/kana/Cyrillic
+    must be caught — an obfuscated contamination cannot bypass the scan."""
+    found_cjk = foreign_chars_in('chars: "\\u6e80\\u6e80\\u6e80"')
+    assert found_cjk, "escaped CJK was not detected"
+    assert all(0x4E00 <= ord(ch) <= 0x9FFF for ch in found_cjk)
+    cyr = foreign_chars_in('cyrillic: "\\u043d\\u0435"')
+    assert cyr == {"н", "е"}, cyr
+    assert "を" in foreign_chars_in('kana: "\\u3092"')
+    # Escaped fullwidth Latin stays clean (out of scope), and an escape
+    # resolving to ASCII stays clean.
+    assert foreign_chars_in("\\u0041\\u0042") == frozenset()
+    # Unexcaped Korean stays clean.
+    assert foreign_chars_in("한글만") == frozenset()
+
+
 # --- UTF-8 / no-BOM tracked text & explicit open(..., encoding=...) gates ----
 _TEXT_EXTENSIONS = frozenset(
     {
@@ -313,14 +365,31 @@ _TEXT_EXTENSIONS = frozenset(
         ".toml",
         ".css",
         ".js",
+        ".jsx",
+        ".ts",
+        ".tsx",
         ".html",
         ".sh",
         ".ps1",
         ".cfg",
         ".ini",
+        ".rst",
+        ".sql",
     }
 )
 _BOMS = (b"\xff\xfe", b"\xfe\xff", b"\xef\xbb\xbf")
+
+
+def _is_utf8_gate_path(norm: str) -> bool:
+    """Whether a tracked path participates in the UTF-8/no-BOM check.
+
+    Matches known text suffixes plus extensionless dotenv files such as
+    ``.env.example`` (whose suffix is ``.example`` but which is a text file).
+    """
+    name = Path(norm).name.lower()
+    if name.startswith(".env"):
+        return True
+    return Path(norm).suffix.lower() in _TEXT_EXTENSIONS
 
 
 def _encoding_violation(raw: bytes) -> str | None:
@@ -335,34 +404,166 @@ def _encoding_violation(raw: bytes) -> str | None:
 
 def _open_calls_missing_encoding(source: str) -> list[int]:
     """Line numbers of bare text-mode ``open(...)`` calls lacking ``encoding=``."""
-    tree = ast.parse(source)
-    missing: list[int] = []
-    for node in ast.walk(tree):
-        if not (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "open"
-        ):
-            continue
-        mode_arg: ast.expr | None = node.args[1] if len(node.args) >= 2 else None
-        for kw in node.keywords:
-            if kw.arg == "mode":
-                mode_arg = kw.value
-        if (
-            isinstance(mode_arg, ast.Constant)
-            and isinstance(mode_arg.value, str)
-            and "b" in mode_arg.value
-        ):
-            continue
-        has_encoding = any(kw.arg == "encoding" for kw in node.keywords)
-        if not has_encoding and len(node.args) < 4:
-            missing.append(node.lineno)
-    return missing
+    return [
+        line
+        for line, kind in _implicit_encoding_calls(source)
+        if kind in {"open()", "builtins.open()", "io.open()"}
+    ]
 
 
 _SUBPROCESS_TEXT_FUNCS = frozenset(
     {"run", "check_output", "check_call", "call", "Popen"}
 )
+_IO_MODULES = frozenset({"io", "codecs", "gzip", "builtins"})
+_PATH_METHODS = frozenset(
+    {"resolve", "absolute", "expanduser", "with_suffix", "with_name", "joinpath"}
+)
+_PATH_NAME_RE = re.compile(r"(?:^|_)path$")
+# (mode_index, encoding_index, binary_default) for each text-open owner.
+_OPEN_SPECS: dict[str, tuple[int, int, bool]] = {
+    "builtins.open": (1, 3, False),
+    "io.open": (1, 3, False),
+    "codecs.open": (1, 2, True),
+    "gzip.open": (1, 3, True),
+    "Path.open": (0, 2, False),
+}
+
+
+def _collect_imports(tree: ast.AST) -> tuple[dict[str, str], dict[str, str]]:
+    """Map local names to canonical module/attribute names for tracked imports."""
+    module_alias: dict[str, str] = {}
+    attr_alias: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name in _IO_MODULES | {"pathlib", "subprocess"}:
+                    module_alias[alias.asname or alias.name] = alias.name
+        elif isinstance(node, ast.ImportFrom) and node.module in (
+            _IO_MODULES | {"pathlib", "subprocess"}
+        ):
+            for alias in node.names:
+                if alias.name == "*":
+                    continue
+                canonical = f"{node.module}.{alias.name}"
+                if node.module == "pathlib" and alias.name != "Path":
+                    continue
+                attr_alias[alias.asname or alias.name] = canonical
+    return module_alias, attr_alias
+
+
+def _canonical_name(
+    expr: ast.AST, module_alias: dict[str, str], attr_alias: dict[str, str]
+) -> str | None:
+    if isinstance(expr, ast.Name):
+        return attr_alias.get(expr.id)
+    if isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name):
+        module = module_alias.get(expr.value.id)
+        if module is not None:
+            return f"{module}.{expr.attr}"
+    return None
+
+
+def _is_path_expr(
+    expr: ast.AST,
+    path_names: set[str],
+    module_alias: dict[str, str],
+    attr_alias: dict[str, str],
+) -> bool:
+    if isinstance(expr, ast.Name):
+        return expr.id in path_names
+    if isinstance(expr, ast.Attribute):
+        return bool(_PATH_NAME_RE.search(expr.attr)) or expr.attr == "parent"
+    if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Div):
+        return _is_path_expr(expr.left, path_names, module_alias, attr_alias)
+    if isinstance(expr, ast.Call):
+        canonical = _canonical_name(expr.func, module_alias, attr_alias)
+        if canonical == "pathlib.Path":
+            return True
+        if (
+            isinstance(expr.func, ast.Attribute)
+            and expr.func.attr in _PATH_METHODS
+            and _is_path_expr(expr.func.value, path_names, module_alias, attr_alias)
+        ):
+            return True
+    return False
+
+
+def _collect_path_names(
+    tree: ast.AST, module_alias: dict[str, str], attr_alias: dict[str, str]
+) -> set[str]:
+    """Names that refer to pathlib.Path-like objects (receiver of ``.open``)."""
+    path_names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            args = node.args
+            for arg in list(args.posonlyargs) + list(args.args) + list(args.kwonlyargs):
+                if _PATH_NAME_RE.search(arg.arg):
+                    path_names.add(arg.arg)
+    for _ in range(8):
+        changed = False
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign):
+                if _is_path_expr(node.value, path_names, module_alias, attr_alias):
+                    for target in node.targets:
+                        if isinstance(target, ast.Name) and target.id not in path_names:
+                            path_names.add(target.id)
+                            changed = True
+            elif (
+                isinstance(node, ast.AnnAssign)
+                and node.value is not None
+                and isinstance(node.target, ast.Name)
+                and _is_path_expr(node.value, path_names, module_alias, attr_alias)
+                and node.target.id not in path_names
+            ):
+                path_names.add(node.target.id)
+                changed = True
+        if not changed:
+            break
+    return path_names
+
+
+def _encoding_ok(node: ast.Call, encoding_index: int) -> bool:
+    for kw in node.keywords:
+        if kw.arg == "encoding":
+            return not (isinstance(kw.value, ast.Constant) and kw.value.value is None)
+    if len(node.args) > encoding_index:
+        arg = node.args[encoding_index]
+        if isinstance(arg, ast.Starred):
+            return False
+        return not (isinstance(arg, ast.Constant) and arg.value is None)
+    return False
+
+
+def _mode_of(node: ast.Call, mode_index: int) -> str | None:
+    mode_arg: ast.expr | None = (
+        node.args[mode_index] if len(node.args) > mode_index else None
+    )
+    for kw in node.keywords:
+        if kw.arg == "mode":
+            mode_arg = kw.value
+    if isinstance(mode_arg, ast.Constant) and isinstance(mode_arg.value, str):
+        return mode_arg.value
+    return None
+
+
+def _unencoded_text_open(node: ast.Call, canonical: str) -> bool:
+    mode_index, encoding_index, binary_default = _OPEN_SPECS[canonical]
+    mode = _mode_of(node, mode_index)
+    if isinstance(mode, str) and "b" in mode:
+        return False
+    if mode is None and binary_default:
+        return False
+    return not _encoding_ok(node, encoding_index)
+
+
+def _requests_text_without_encoding(node: ast.Call) -> bool:
+    requests_text = any(
+        kw.arg in {"text", "universal_newlines"}
+        and isinstance(kw.value, ast.Constant)
+        and kw.value.value is True
+        for kw in node.keywords
+    )
+    return requests_text and not _encoding_ok(node, 1000)
 
 
 def _implicit_encoding_calls(source: str) -> list[tuple[int, str]]:
@@ -371,52 +572,68 @@ def _implicit_encoding_calls(source: str) -> list[tuple[int, str]]:
     The same Windows locale-encoding bug class recurred three times for bare
     ``open()`` (UTF-16 ``openapi.json`` in ``54a0ac0``, script write in
     ``620040b``, ``vector_cache`` reads in ``753d4f0``), and the same implicit
-    default applies to ``Path.read_text``/``write_text`` and
-    ``subprocess(..., text=True)``. Returns ``(line, kind)`` pairs.
+    default applies to ``Path.read_text``/``write_text``, ``io.open``,
+    ``codecs.open``, ``gzip.open`` (text mode), ``Path.open``, and
+    ``subprocess(..., text=True)``. Import/local aliases are resolved so
+    ``import io as iomod`` or ``from subprocess import run as r`` cannot hide
+    an unencoded call, and an explicit ``encoding=None`` positional/keyword is
+    treated as missing. Returns ``(line, kind)`` pairs.
     """
     tree = ast.parse(source)
+    module_alias, attr_alias = _collect_imports(tree)
+    for _ in range(8):
+        changed = False
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign):
+                canonical = _canonical_name(node.value, module_alias, attr_alias)
+                if canonical is None:
+                    continue
+                for target in node.targets:
+                    if (
+                        isinstance(target, ast.Name)
+                        and attr_alias.get(target.id) != canonical
+                    ):
+                        attr_alias[target.id] = canonical
+                        changed = True
+        if not changed:
+            break
+    path_names = _collect_path_names(tree, module_alias, attr_alias)
+
     missing: list[tuple[int, str]] = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
         func = node.func
-        has_encoding = any(kw.arg == "encoding" for kw in node.keywords)
-        if isinstance(func, ast.Name) and func.id == "open":
-            mode_arg: ast.expr | None = node.args[1] if len(node.args) >= 2 else None
-            for kw in node.keywords:
-                if kw.arg == "mode":
-                    mode_arg = kw.value
-            if (
-                isinstance(mode_arg, ast.Constant)
-                and isinstance(mode_arg.value, str)
-                and "b" in mode_arg.value
-            ):
-                continue
-            if not has_encoding and len(node.args) < 4:
-                missing.append((node.lineno, "open()"))
+        canonical = _canonical_name(func, module_alias, attr_alias)
+        if canonical is None and isinstance(func, ast.Name) and func.id == "open":
+            canonical = "builtins.open"
+        if canonical in _OPEN_SPECS:
+            if _unencoded_text_open(node, canonical):
+                kind = "open()" if canonical == "builtins.open" else f"{canonical}()"
+                missing.append((node.lineno, kind))
+            continue
+        if canonical is not None and canonical.startswith("subprocess."):
+            attr = canonical.split(".", 1)[1]
+            if attr in _SUBPROCESS_TEXT_FUNCS and _requests_text_without_encoding(node):
+                missing.append((node.lineno, f"subprocess.{attr}(text=True)"))
             continue
         if not isinstance(func, ast.Attribute):
             continue
         attr = func.attr
         if attr == "read_text":
-            if not has_encoding and len(node.args) < 1:
+            if not _encoding_ok(node, 0):
                 missing.append((node.lineno, "read_text()"))
             continue
         if attr == "write_text":
-            if not has_encoding and len(node.args) < 2:
+            if not _encoding_ok(node, 1):
                 missing.append((node.lineno, "write_text()"))
             continue
-        if attr in _SUBPROCESS_TEXT_FUNCS and isinstance(func.value, ast.Name):
-            if func.value.id != "subprocess":
-                continue
-            requests_text = any(
-                kw.arg in {"text", "universal_newlines"}
-                and isinstance(kw.value, ast.Constant)
-                and kw.value.value is True
-                for kw in node.keywords
-            )
-            if requests_text and not has_encoding:
-                missing.append((node.lineno, f"subprocess.{attr}(text=True)"))
+        if (
+            attr == "open"
+            and _is_path_expr(func.value, path_names, module_alias, attr_alias)
+            and _unencoded_text_open(node, "Path.open")
+        ):
+            missing.append((node.lineno, "Path.open()"))
     return missing
 
 
@@ -427,7 +644,7 @@ def test_tracked_text_files_are_utf8_without_bom() -> None:
         norm = path.replace("\\", "/")
         if norm.startswith(_EXCLUDED_PREFIXES):
             continue
-        if Path(norm).suffix.lower() not in _TEXT_EXTENSIONS:
+        if not _is_utf8_gate_path(norm):
             continue
         full = ROOT / norm
         if not full.is_file():
