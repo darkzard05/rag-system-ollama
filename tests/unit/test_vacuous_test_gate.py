@@ -13,11 +13,19 @@ but nothing stopped the swallow shape from coming back.
 
 The gate AST-scans every test file: a broad-except handler whose try BODY
 asserts and that neither re-raises, skips/fails, nor collects (``append`` /
-``extend`` — the errors-list pattern asserted later, e.g.
-``test_session_manager_concurrency``) is a swallow site and fails the run.
-The detector is proven non-vacuous on synthetic snippets (a log swallow is
-flagged; skip/collect are spared) and proof-flagged against the real
-``f680826`` pre-fix source (exactly the three sites).
+``extend`` followed by an assertion later in the same function — the
+errors-list pattern, e.g. ``test_session_manager_concurrency``) is a swallow
+site and fails the run.
+
+A name-literal audit found the bypass shapes the first detector missed, so the
+scan now treats ``assert*`` calls (``self.assertEqual``,
+``np.testing.assert_allclose``) as assertions, treats ``AssertionError`` and
+exception-group catches as broad, covers ``try*``/``except*``, and only
+exempts a collect handler when the enclosing function actually asserts after
+the try. The detector is proven non-vacuous on synthetic snippets (a log
+swallow and every bypass shape are flagged; skip and collect-then-assert are
+spared) and proof-flagged against the real ``f680826`` pre-fix source (exactly
+the three sites).
 """
 
 from __future__ import annotations
@@ -29,9 +37,20 @@ import subprocess
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TESTS = ROOT / "tests"
 
-_BROAD = frozenset({"Exception", "BaseException"})
-_STOP_CALLS = frozenset({"skipTest", "skip", "fail"})
+_BROAD = frozenset(
+    {
+        "Exception",
+        "BaseException",
+        "AssertionError",
+        "ExceptionGroup",
+        "BaseExceptionGroup",
+    }
+)
+_STOP_CALLS = frozenset({"skipTest", "skip", "fail", "xfail"})
 _COLLECT_CALLS = frozenset({"append", "extend"})
+_TRY_TYPES: tuple[type[ast.AST], ...] = (
+    (ast.Try, ast.TryStar) if hasattr(ast, "TryStar") else (ast.Try,)
+)
 
 
 def _catches_broad(handler: ast.ExceptHandler) -> bool:
@@ -45,24 +64,126 @@ def _catches_broad(handler: ast.ExceptHandler) -> bool:
     return False
 
 
+def _is_assertion_node(node: ast.AST) -> bool:
+    """True for an ``assert`` statement or a unittest/pytest assertion call.
+
+    ``self.assertEqual(...)`` / ``np.testing.assert_allclose(...)`` raise
+    ``AssertionError`` just like the ``assert`` keyword, so a broad handler
+    around them swallows the failure in the same way. A call whose
+    attribute or bare name starts with ``assert`` is treated as an assertion
+    (``isinstance`` helpers are named ``assert*`` too by convention).
+    """
+    if isinstance(node, ast.Assert):
+        return True
+    if isinstance(node, ast.Call):
+        func = node.func
+        if isinstance(func, ast.Attribute):
+            return func.attr.startswith("assert")
+        if isinstance(func, ast.Name):
+            return func.id.startswith("assert")
+    return False
+
+
+def _try_body_asserts(body: list[ast.stmt]) -> bool:
+    return any(_is_assertion_node(n) for stmt in body for n in ast.walk(stmt))
+
+
+def _collect_receivers(handler: ast.ExceptHandler) -> list[ast.AST]:
+    """Receivers of ``append``/``extend`` calls inside the handler."""
+    receivers: list[ast.AST] = []
+    for n in ast.walk(handler):
+        if isinstance(n, ast.Call):
+            func = n.func
+            if isinstance(func, ast.Attribute) and func.attr in _COLLECT_CALLS:
+                receivers.append(func.value)
+    return receivers
+
+
+def _parameter_names(scope: ast.AST) -> set[str]:
+    if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return set()
+    args = scope.args
+    names = [arg.arg for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs)]
+    if args.vararg is not None:
+        names.append(args.vararg.arg)
+    if args.kwarg is not None:
+        names.append(args.kwarg.arg)
+    return set(names)
+
+
+def _is_shared_collector(receivers: list[ast.AST], scope: ast.AST) -> bool:
+    """True when the handler appends into a parameter list passed by caller.
+
+    Helper threads/functions receive an ``errors`` list, append failures, and
+    the caller asserts ``not errors`` after joining — the concurrency test
+    pattern in ``test_session_manager_concurrency``. That shared list is the
+    legitimate collect pattern even though the assertion lives in the caller.
+    """
+    params = _parameter_names(scope)
+    return any(
+        isinstance(receiver, ast.Name) and receiver.id in params
+        for receiver in receivers
+    )
+
+
+def _assertion_lines_in(scope: ast.AST) -> list[int]:
+    """Line numbers of assertions in ``scope`` outside nested functions."""
+    lines: list[int] = []
+
+    def visit(node: ast.AST) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                continue
+            if _is_assertion_node(child):
+                lines.append(child.lineno)
+            visit(child)
+
+    visit(scope)
+    return sorted(lines)
+
+
+def _has_later_assertion(node: ast.AST, assertion_lines: list[int]) -> bool:
+    end = getattr(node, "end_lineno", node.lineno)
+    return any(line > end for line in assertion_lines)
+
+
+def _enclosing_function(
+    node: ast.AST, parents: dict[ast.AST, ast.AST], tree: ast.Module
+) -> ast.AST:
+    cur: ast.AST = node
+    while cur in parents:
+        cur = parents[cur]
+        if isinstance(cur, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            return cur
+    return tree
+
+
 def _detect_swallow_sites(source: str) -> list[tuple[int, int]]:
     """Return ``(try_line, handler_line)`` for every assertion-swallow handler.
 
-    A handler swallows when it catches a broad exception, the try body asserts,
+    A handler swallows when it catches a broad exception (including
+    ``AssertionError`` and exception groups), the try body asserts (via the
+    ``assert`` keyword or an ``assert*`` call such as ``self.assertTrue``),
     and the handler neither re-raises, skips/fails, nor collects into a list
-    (the collected-errors pattern is asserted later, so it can still fail).
+    that is asserted after the try in the same function (the collected-errors
+    pattern can still fail). An append/collect with no later assertion is not
+    an exemption.
     """
     tree = ast.parse(source)
+    parents: dict[ast.AST, ast.AST] = {}
+    for parent in ast.walk(tree):
+        for child in ast.iter_child_nodes(parent):
+            parents[child] = parent
     hits: list[tuple[int, int]] = []
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Try):
+        if not isinstance(node, _TRY_TYPES):
             continue
         # Only the try BODY matters: an assert inside the handler re-fails, so
-        # that is not a swallow.
-        if not any(
-            isinstance(n, ast.Assert) for stmt in node.body for n in ast.walk(stmt)
-        ):
+        # that is not a swallow of the try's assertion.
+        if not _try_body_asserts(node.body):
             continue
+        scope = _enclosing_function(node, parents, tree)
+        assertion_lines = _assertion_lines_in(scope)
         for handler in node.handlers:
             if not _catches_broad(handler):
                 continue
@@ -81,7 +202,13 @@ def _detect_swallow_sites(source: str) -> list[tuple[int, int]]:
                 continue
             if _STOP_CALLS.intersection(calls):
                 continue
-            if _COLLECT_CALLS.intersection(calls):
+            receivers = _collect_receivers(handler)
+            if receivers and (
+                # Collecting is only safe when the test asserts afterwards
+                # locally, or the list was passed in by the caller that asserts.
+                _has_later_assertion(node, assertion_lines)
+                or _is_shared_collector(receivers, scope)
+            ):
                 continue
             hits.append((node.lineno, handler.lineno))
     return hits
@@ -142,6 +269,88 @@ def test_detector_spares_skip_and_collect_patterns() -> None:
     """Precision: skip and collect-then-assert handlers are not swallows."""
     assert _detect_swallow_sites(_SKIP_SNIPPET) == []
     assert _detect_swallow_sites(_COLLECT_SNIPPET) == []
+    conditional_collect = """
+def test_collects_then_asserts_later():
+    errors = []
+    try:
+        assert False, "boom"
+    except Exception as exc:
+        errors.append(exc)
+    if errors:
+        assert False, errors
+"""
+    assert _detect_swallow_sites(conditional_collect) == []
+    shared_collect = """
+def worker(errors):
+    try:
+        assert False, "boom"
+    except Exception as exc:
+        errors.append(exc)
+"""
+    assert _detect_swallow_sites(shared_collect) == []
+
+
+def test_gate_rejects_bypass_shapes_around_the_assert_keyword() -> None:
+    """Equivalent swallow shapes an agent could write around the first detector."""
+    shapes = {
+        "unittest assert method": """
+def test_swallow_method():
+    try:
+        self.assertEqual(1, 2)
+    except Exception:
+        logger.warning("ignored")
+""",
+        "pytest assert helper": """
+def test_swallow_helper():
+    try:
+        np.testing.assert_allclose([1], [2])
+    except Exception:
+        pass
+""",
+        "assertion error catch": """
+def test_swallow_assertion_error():
+    try:
+        assert False, "boom"
+    except AssertionError:
+        logger.warning("ignored")
+""",
+        "exception group catch": """
+def test_swallow_group():
+    try:
+        assert False, "boom"
+    except ExceptionGroup:
+        logger.warning("ignored")
+""",
+        "try star handler": """
+def test_swallow_star():
+    try:
+        assert False, "boom"
+    except* Exception:
+        logger.warning("ignored")
+""",
+        "collect with no later assert": """
+def test_collect_no_assert():
+    errors = []
+    try:
+        assert False, "boom"
+    except Exception as exc:
+        errors.append(exc)
+""",
+        "collect with assert only in another function": """
+def test_collect_no_local_assert():
+    errors = []
+    try:
+        assert False, "boom"
+    except Exception as exc:
+        errors.append(exc)
+
+
+def test_other():
+    assert True
+""",
+    }
+    for label, snippet in shapes.items():
+        assert _detect_swallow_sites(snippet), label
 
 
 def test_proof_real_pre_fix_swallow_sites_are_flagged() -> None:
