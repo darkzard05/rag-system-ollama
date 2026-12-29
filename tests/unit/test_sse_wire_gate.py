@@ -9,14 +9,21 @@ to remember its own guard, and ``format_sse_event`` still dumped raw
 payloads. ``api.sse_helpers.json_sanitize`` is now the only sanitizer and
 ``format_sse_event`` applies it to every payload before encoding, so a
 producer-side miss cannot crash the stream. This gate fails any other raw
-wire-encoding call under ``src/api``: ``orjson.dumps`` under its real name,
-under any ``import orjson as X`` alias, as a bare ``from orjson import
-dumps`` name, and the stdlib ``json.dumps`` — the same strict-encoder
-contract (sets/cycles/arbitrary objects crash every one of them), so the
-owner choke point stays the only encoder. The alias tracking was added when
-an audit found that a name-literal-only check is one ``import orjson as oj``
-away from silence; neither alias form nor stdlib dumps exists in ``src/api``
-outside the owner today.
+wire-encoding call under ``src/api``.
+
+Resolution is scope-aware over imports and assignments, so a renamed or
+indirect encoder cannot slip through:
+
+- ``orjson.dumps`` under its real name or any ``import orjson as X`` /
+  ``import json as J`` module alias,
+- ``from orjson import dumps`` / ``from json import dumps`` bare names
+  (including ``as`` renames and local ``d = dumps`` re-aliases),
+- local module aliases (``oj = orjson``) and ``getattr(module, "dumps")``
+  call references.
+
+The stdlib ``json.dumps`` has the same strict-encoder contract
+(sets/cycles/arbitrary objects crash every one of them), so the owner
+choke point stays the only encoder.
 """
 
 from __future__ import annotations
@@ -30,44 +37,167 @@ from api.sse_helpers import ServerSentEventsHandler, json_sanitize
 
 _API_ROOT = pathlib.Path(__file__).resolve().parents[2] / "src" / "api"
 _OWNER = pathlib.Path("sse_helpers.py")
+_ENCODER_MODULES = frozenset({"orjson", "json"})
+
+
+class _Env:
+    """Per-scope aliases for encoder modules and dump callables."""
+
+    def __init__(
+        self,
+        modules: dict[str, str] | None = None,
+        callables: dict[str, str] | None = None,
+    ) -> None:
+        self.modules = dict(modules or {})
+        self.callables = dict(callables or {})
+
+    def copy(self) -> _Env:
+        return _Env(self.modules, self.callables)
+
+
+def _default_env() -> _Env:
+    # Proof fixtures may omit the import line; both module names are flagged
+    # under their real names regardless (the pre-hardening contract).
+    return _Env(modules={"orjson": "orjson", "json": "json"})
+
+
+def _is_dead_test(test: ast.expr) -> bool:
+    return isinstance(test, ast.Constant) and not test.value
+
+
+def _scope_parts(scope: ast.AST) -> tuple[list[ast.AST], list[ast.AST]]:
+    own: list[ast.AST] = []
+    children: list[ast.AST] = []
+
+    def visit(current: ast.AST) -> None:
+        if current is not scope and isinstance(
+            current, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+        ):
+            if not isinstance(current, ast.Lambda):
+                children.append(current)
+            return
+        if isinstance(current, ast.If) and _is_dead_test(current.test):
+            for child in current.orelse:
+                visit(child)
+            return
+        if isinstance(current, ast.While) and _is_dead_test(current.test):
+            for child in current.orelse:
+                visit(child)
+            return
+        if current is not scope:
+            own.append(current)
+        for child in ast.iter_child_nodes(current):
+            visit(child)
+
+    visit(scope)
+    return own, children
+
+
+def _module_ref(expr: ast.AST, env: _Env) -> str | None:
+    if isinstance(expr, ast.Name):
+        return env.modules.get(expr.id)
+    if (
+        isinstance(expr, ast.Call)
+        and isinstance(expr.func, ast.Name)
+        and expr.func.id == "__import__"
+        and expr.args
+        and isinstance(expr.args[0], ast.Constant)
+        and isinstance(expr.args[0].value, str)
+        and expr.args[0].value in _ENCODER_MODULES
+    ):
+        return expr.args[0].value
+    return None
+
+
+def _callable_ref(expr: ast.AST, env: _Env) -> str | None:
+    """Return the encoder module whose ``dumps`` ``expr`` refers to."""
+    if isinstance(expr, ast.Name):
+        return env.callables.get(expr.id)
+    if isinstance(expr, ast.Attribute):
+        if expr.attr != "dumps":
+            return None
+        return _module_ref(expr.value, env)
+    if (
+        isinstance(expr, ast.Call)
+        and isinstance(expr.func, ast.Name)
+        and expr.func.id == "getattr"
+        and len(expr.args) >= 2
+        and isinstance(expr.args[1], ast.Constant)
+        and expr.args[1].value == "dumps"
+    ):
+        return _module_ref(expr.args[0], env)
+    return None
+
+
+def _label_for(module: str) -> str:
+    if module == "orjson":
+        return "raw orjson.dumps"
+    return "raw json.dumps wire encoding (use the owner choke point)"
+
+
+def _iter_assignments(node: ast.AST):
+    if isinstance(node, ast.Assign):
+        yield node.targets, node.value
+    elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
+        yield [node.target], node.value
+
+
+def _apply_imports(nodes: list[ast.AST], env: _Env) -> None:
+    for node in nodes:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name in _ENCODER_MODULES:
+                    env.modules[alias.asname or alias.name] = alias.name
+        elif isinstance(node, ast.ImportFrom) and node.module in _ENCODER_MODULES:
+            for alias in node.names:
+                if alias.name == "*":
+                    continue
+                if alias.name == "dumps":
+                    env.callables[alias.asname or alias.name] = node.module
+
+
+def _apply_aliases(nodes: list[ast.AST], env: _Env) -> None:
+    for _ in range(8):
+        before = (dict(env.modules), dict(env.callables))
+        for node in nodes:
+            for targets, value in _iter_assignments(node):
+                names = [
+                    target.id for target in targets if isinstance(target, ast.Name)
+                ]
+                if not names:
+                    continue
+                module = _module_ref(value, env)
+                callable_module = _callable_ref(value, env)
+                for name in names:
+                    if module is not None:
+                        env.modules[name] = module
+                    if callable_module is not None:
+                        env.callables[name] = callable_module
+        if (dict(env.modules), dict(env.callables)) == before:
+            break
 
 
 def _dumps_violations(source: str) -> list[str]:
-    """Return one message per raw wire-encoding call in ``source``.
-
-    Covers ``orjson.dumps`` under the real name (implicit root — proof
-    fixtures may omit the import line), under ``import orjson as X``
-    aliases, as ``from orjson import dumps`` bare names (only when the
-    module actually imports them, so an unrelated ``dumps`` helper cannot
-    false-positive), and stdlib ``json.dumps``.
-    """
+    """Return one message per raw wire-encoding call in ``source``."""
     tree = ast.parse(source)
-    orjson_roots = {"orjson"}
-    orjson_bare: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.name == "orjson":
-                    orjson_roots.add(alias.asname or "orjson")
-        elif isinstance(node, ast.ImportFrom) and node.module == "orjson":
-            for alias in node.names:
-                orjson_bare.add(alias.asname or alias.name)
     problems: list[str] = []
-    for node in ast.walk(tree):
+    _analyze_scope(tree, _default_env(), problems)
+    return problems
+
+
+def _analyze_scope(scope: ast.AST, base_env: _Env, problems: list[str]) -> None:
+    own, children = _scope_parts(scope)
+    env = base_env.copy()
+    _apply_imports(own, env)
+    _apply_aliases(own, env)
+    for node in own:
         if not isinstance(node, ast.Call):
             continue
-        func = node.func
-        label: str | None = None
-        if isinstance(func, ast.Attribute) and func.attr == "dumps":
-            if isinstance(func.value, ast.Name) and func.value.id in orjson_roots:
-                label = "raw orjson.dumps"
-            elif isinstance(func.value, ast.Name) and func.value.id == "json":
-                label = "raw json.dumps wire encoding (use the owner choke point)"
-        elif isinstance(func, ast.Name) and func.id in orjson_bare:
-            label = f"raw {func.id}() (orjson import) wire encoding"
-        if label:
-            problems.append(f"line {node.lineno}: {label}")
-    return problems
+        module = _callable_ref(node.func, env)
+        if module is not None:
+            problems.append(f"line {node.lineno}: {_label_for(module)}")
+    for child in children:
+        _analyze_scope(child, env, problems)
 
 
 def test_only_the_sse_encoder_module_calls_orjson_dumps() -> None:
@@ -160,3 +290,66 @@ def test_gate_rejects_aliased_and_stdlib_encoder_shapes() -> None:
     clean_bare = "def dumps(x):\n    return x\n\n\ndef f(x):\n    return dumps(x)\n"
     assert _dumps_violations(clean_loads) == []
     assert _dumps_violations(clean_bare) == []
+
+
+def test_gate_rejects_stdlib_aliases_local_aliases_and_getattr_shapes() -> None:
+    """Module renames, from-import aliases, local aliases, and getattr."""
+    shapes = {
+        "stdlib module alias": (
+            "import json as j\n\n\ndef f(payload):\n    return j.dumps(payload)\n"
+        ),
+        "stdlib from import": (
+            "from json import dumps\n\n\ndef f(payload):\n    return dumps(payload)\n"
+        ),
+        "stdlib from import as": (
+            "from json import dumps as jd\n\n\ndef f(payload):\n    return jd(payload)\n"
+        ),
+        "orjson local module alias": (
+            "import orjson\n\n\nclass Enc:\n"
+            "    def f(self, payload):\n        oj = orjson\n"
+            "        return oj.dumps(payload)\n"
+        ),
+        "orjson callable alias": (
+            "from orjson import dumps\n\n\ndef f(payload):\n"
+            "    encoder = dumps\n    return encoder(payload)\n"
+        ),
+        "stdlib callable alias": (
+            "import json\n\n\ndef f(payload):\n"
+            "    encoder = json.dumps\n    return encoder(payload)\n"
+        ),
+        "getattr dumps": (
+            "import orjson as oj\n\n\ndef f(payload):\n"
+            '    return getattr(oj, "dumps")(payload)\n'
+        ),
+        "__import__ dumps": (
+            'def f(payload):\n    return __import__("orjson").dumps(payload)\n'
+        ),
+    }
+    for name, source in shapes.items():
+        assert _dumps_violations(source), name
+
+
+def test_gate_allows_non_encoding_and_dead_code_controls() -> None:
+    """Decoding, unused references, and dead branches stay clean."""
+    clean = {
+        "stdlib loads": (
+            "import json as j\n\n\ndef f(raw):\n    return j.loads(raw)\n"
+        ),
+        "orjson loads import": (
+            "from orjson import loads\n\n\ndef f(raw):\n    return loads(raw)\n"
+        ),
+        "dead branch": (
+            "def f(payload):\n"
+            "    if False:\n"
+            "        return json.dumps(payload)\n"
+            "    return payload\n"
+        ),
+        "reference not called": (
+            "import json\n\n\ndef f():\n    encoder = json.dumps\n    return encoder\n"
+        ),
+        "commented call": (
+            "def f(payload):\n    # return json.dumps(payload)\n    return payload\n"
+        ),
+    }
+    for name, source in clean.items():
+        assert _dumps_violations(source) == [], name
